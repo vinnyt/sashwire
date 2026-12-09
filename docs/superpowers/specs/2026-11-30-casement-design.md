@@ -176,9 +176,9 @@ emphasis on individual windows rather than the desktop supports it.
   of the same app lying over the shared window shows too. While the
   app's focused window is its own Open or Save panel, on the shared
   window's display, the panel is captured with every other window of
-  the app below the menu level left out, so its menus and lists show
-  (cut off at the panel's edge), and drawn centred over a dimmed,
-  blurred picture of the window, at the window's size. A sheet of the
+  the app below the menu level left out, so its menus and lists show,
+  and drawn centred over a dimmed, blurred picture of the window, at
+  the window's size. A sheet of the
   shared window (or a sheet on it or on the panel) widens the crop to
   cover the window and the sheets; every other window of the app below
   the menu level that reaches past them is left out of the capture, and
@@ -195,11 +195,18 @@ emphasis on individual windows rather than the desktop supports it.
   the app lying over the shared window still showing in the plain
   picture; its Known limits list each (CAS-89; see
   `2026-12-08-panels-in-shared-window-design.md`).
-  The tracker finds panels and sheets about once a second, and again
-  right after a posted click's release or key up. Panels drawn by
-  another process (Print, Share, Quick Look) aren't captured. Pop-ups
-  that extend past the window edge are clipped in v1. Spike E02-06
-  verifies this.
+  The app's open menus, pop-up button lists and completion lists (its
+  windows in ScreenCaptureKit's list of on-screen windows, from the
+  pop-up menu level up to, not including, the help level of tooltips)
+  widen the crop too, the window's or the panel's, so they show whole;
+  the app's other windows stay out, and where no included window lies
+  the picture is black (CAS-110; see
+  `2026-12-09-whole-menus-in-share-design.md`). The tracker reads the
+  window with its app's windows, and the panel or sheet, about once a
+  second, every 100 ms while a menu is open, about 30, 100 and 250 ms
+  after a posted button press or release, and at once after a posted
+  key up. Panels drawn by another process (Print, Share, Quick Look)
+  aren't captured. Spike E02-06 verifies this.
 - Sharing a window on another Space or minimised brings it onto the
   current Space first.
 - Frames go to the CLI as raw pixels plus `SCStreamFrameInfo` dirty rects
@@ -278,8 +285,11 @@ Limits (`WireLimits`): `maxControlBytes = 1 << 20`,
   a click made in that moment maps by the new picture. A click or
   scroll is posted only where the window server's hit test finds the
   shared window, its panel or sheet, a popover of those, or any menu of
-  the app at the pop-up menu level, that the picture shows; a drag and
-  its release stay on the window the button was pressed on.
+  the app at the pop-up menu level, that the picture shows. A drag or
+  release off the part of the window the button was pressed on is
+  decided as a click there would be, and goes there if a click may land
+  now, such as onto a menu the press opened; otherwise it stays on that
+  part.
 - **Cmd shortcuts:** the client terminal keeps many Cmd keys for itself
   (Cmd-C, Cmd-W…). When the terminal reports the Super modifier, forward
   it as Cmd. Fallback: prefix then a key sends Cmd+that key.
