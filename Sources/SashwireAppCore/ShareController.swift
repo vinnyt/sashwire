@@ -186,7 +186,8 @@ struct ShareController: Sendable {
             dependencies: dependencies.input)
         let share = ActiveShare(
             id: id, windowID: windowID, stream: stream, sink: sink, wakeup: TrackerWakeup(),
-            input: input, picture: SharePicture(backdrops: dependencies.backdrops),
+            input: input,
+            picture: SharePicture(backdrops: dependencies.backdrops, start: plan.config),
             pane: plan.pane)
         let refused = await state.install(share) { [self] installed in
             startWorkers(
@@ -371,14 +372,15 @@ struct ShareController: Sendable {
 
 extension ShareController {
     // Captures `share` as `config` from now on, and draws its picture to
-    // match; a failure ends the capture. A picture of a panel is taken
-    // before the capture changes, so no frame of the window alone, or of
-    // the change, is sent meanwhile; the window's picture after, so no
-    // frame of the panel alone is. Input follows once the first picture of
-    // `config` is sent (`forwardFrames`). Only the share's tracker calls
-    // this.
+    // match; a failure ends the capture. The picture follows first, so no
+    // frame of `config` is sent as another's (`SharePicture` tells window
+    // frames still in flight by size); but the window's follows a panel's
+    // after, so no panel frame is sent as the window's. Input follows once
+    // the first picture of `config` is sent (`forwardFrames`). Only the
+    // share's tracker calls this.
     private func reconfigure(_ share: ActiveShare, to config: CaptureConfig) async {
-        if config.panel != nil {
+        let leavesPanel = config.panel == nil ? await share.picture.showsPanel : false
+        if !leavesPanel {
             await share.picture.reconfigure(config)
         }
 
@@ -389,7 +391,7 @@ extension ShareController {
             return
         }
 
-        if config.panel == nil {
+        if leavesPanel {
             await share.picture.reconfigure(config)
         }
     }

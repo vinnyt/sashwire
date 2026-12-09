@@ -1,0 +1,66 @@
+import SashwireCore
+import SashwireTestSupport
+import Testing
+
+@testable import SashwireAppCore
+
+extension SharePictureTests {
+    // The window's picture changes as menus open and close, and the share
+    // follows it before the capture changes: frames still in flight of the
+    // configuration before keep its mapping, told apart by their size.
+    @Suite("Share picture: menus")
+    struct Menus {
+        // The 8 × 4 window, and it widened over a menu to 12 × 4.
+        static let window = SharePictureTests.windowConfig
+        static let widened = CaptureConfig(
+            displayID: 1, sourceRect: Fixtures.rect(0, 0, 12, 4),
+            outputSize: PixelSize(width: 12, height: 4))
+
+        @Test("a frame in flight of the share's first configuration keeps it until a new one comes")
+        func firstConfigInFlight() async {
+            let picture = SharePicture(backdrops: FakeBackdrops(), start: Self.window)
+            await picture.reconfigure(Self.widened)
+
+            let old = await picture.picture(of: Self.frame(1, width: 8))
+            let new = await picture.picture(of: Self.frame(2, width: 12))
+            let late = await picture.picture(of: Self.frame(3, width: 8))
+
+            #expect(old?.config == Self.window)
+            #expect(new?.config == Self.widened)
+            #expect(late?.config == Self.widened)
+        }
+
+        @Test("as a menu closes, a frame in flight of the widened picture keeps its mapping")
+        func widenedInFlight() async {
+            let picture = SharePicture(backdrops: FakeBackdrops(), start: Self.window)
+            await picture.reconfigure(Self.widened)
+            await picture.reconfigure(Self.window)
+
+            let old = await picture.picture(of: Self.frame(1, width: 12))
+            let new = await picture.picture(of: Self.frame(2, width: 8))
+
+            #expect(old?.config == Self.widened)
+            #expect(new?.config == Self.window)
+        }
+
+        // A panel's frames are told from the window's by `reconfigure`'s
+        // order instead (`ShareController`).
+        @Test("whether the picture shows a panel")
+        func showsPanel() async {
+            let picture = SharePicture(backdrops: FakeBackdrops(), start: Self.window)
+            let before = await picture.showsPanel
+            await picture.reconfigure(SharePictureTests.panelConfig)
+            let during = await picture.showsPanel
+            await picture.reconfigure(Self.window)
+
+            #expect(!before)
+            #expect(during)
+            #expect(await !picture.showsPanel)
+        }
+
+        // A 4-row frame of window 42, `width` wide.
+        static func frame(_ sequence: UInt64, width: Int) -> Frame {
+            SharePictureTests.frame(sequence, width: width, height: 4, byte: 0x40)
+        }
+    }
+}

@@ -73,6 +73,58 @@ extension AppSessionTests {
             await served
         }
 
+        // The share's picture follows the capture's before the capture
+        // changes, and a frame in flight of the window alone keeps its
+        // mapping by its size.
+        @Test("frames arriving while the capture widens over a menu keep their own mapping")
+        func framesDuringApply() async throws {
+            let sleeper = FakePollSleeper(.stepped)
+            let rig = Rig(
+                [.show(Rig.pane)], then: .staysOpen, reader: [.window(Self.snapshot)],
+                capture: FakeCapture(applies: .held), sleeper: sleeper,
+                focus: Self.focus())
+            async let served: Void = rig.session.run()
+            await rig.log.wait(for: .sharing(windowID: 42))
+            await sleeper.waitForPark()
+            let start = try rig.firstStart()
+            let widened = try Self.widened()
+
+            sleeper.advance()
+            await start.stream.applyGate.waitForArrivals(1)
+            start.sink.deliver(AppSessionTests.Panel.frame(1, start.config.outputSize))
+            await rig.connection.waitForSent { Rig.sequences($0) == [1] }
+            rig.connection.push(.input(Fixtures.mouse(.down, .left, at: Self.inWindow)))
+            rig.connection.push(.input(Fixtures.mouse(.up, .left, at: Self.inWindow)))
+            await rig.poster.waitForPosts(3)
+            start.sink.deliver(AppSessionTests.Panel.frame(2, widened.outputSize))
+            await rig.connection.waitForSent { Rig.sequences($0) == [1, 2] }
+            rig.connection.push(.input(Fixtures.mouse(.down, .left, at: Self.onMenu)))
+            await rig.poster.waitForPosts(5)
+            start.stream.applyGate.releaseOne()
+
+            let inWindow = try Self.point(Self.inWindow, in: start.config)
+            let onMenu = try Self.point(Self.onMenu, in: widened)
+            #expect(
+                rig.poster.posted == [
+                    Fixtures.postedMove(to: inWindow),
+                    Fixtures.postedMouse(.down, .left, at: inWindow, clickCount: 1),
+                    Fixtures.postedMouse(.up, .left, at: inWindow, clickCount: 1),
+                    Fixtures.postedMove(to: onMenu),
+                    Fixtures.postedMouse(.down, .left, at: onMenu, clickCount: 1),
+                ])
+            rig.connection.hangUp()
+            await served
+        }
+
+        // A pixel of the window alone's picture, in the document.
+        static let inWindow = Point(x: 200, y: 200)
+
+        // The global point `pixel` of `config`'s picture maps to.
+        static func point(_ pixel: Point, in config: CaptureConfig) throws -> Point {
+            let geometry = ShareGeometry(display: Fixtures.main.frame, config: config)
+            return try #require(geometry.screenPoint(pixel, clamp: .inside))
+        }
+
         // The document captured with the menu into the 800 × 460 pane.
         static func widened() throws -> CaptureConfig {
             try #require(
