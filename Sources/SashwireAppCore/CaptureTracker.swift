@@ -33,6 +33,10 @@ public enum CaptureTracking {
     /// over a backdrop of the window (`CaptureGeometry.panelConfiguration`);
     /// until the capture lists each of its windows, the window is captured
     /// alone.
+    /// The app's open menus among its windows at `snapshot` (`OpenMenus`),
+    /// on the window's display, that reach past the window and its sheets,
+    /// or past the panel, widen the crop to cover them too, the window's
+    /// picture as a sheet does.
     /// Placed on another display, or not at all (on no display, or no
     /// size fits `pane`), the window has left the display: a capture
     /// covers one display, so it ends rather than follow the window.
@@ -45,31 +49,52 @@ public enum CaptureTracking {
             return .closed
         }
 
-        // Sheets widen the crop; an Open or Save panel is shown on its own.
+        // Sheets and menus widen the crop; an Open or Save panel is shown
+        // on its own, with its menus.
         let sheets = panel.map { $0.kind == .sheet ? $0.frames : [] } ?? []
+        let open = onDisplay(OpenMenus.frames(in: snapshot.appWindows), of: snapshot)
+        let shown = sheets + reaching(open, past: [snapshot.frame] + sheets)
         guard
             let placed = CaptureGeometry.configuration(
                 window: snapshot.frame, displays: snapshot.displays, pane: pane,
-                including: sheets),
+                including: shown),
             placed.displayID == current.displayID
         else {
             return .leftDisplay
         }
 
         let next =
-            shownAlone(panel, over: snapshot, pane: pane)
-            ?? placed.filtered(.app(excluding: hidden(snapshot, showing: sheets)))
+            shownAlone(panel, over: snapshot, pane: pane, menus: open)
+            ?? placed.filtered(.app(excluding: hidden(snapshot, showing: shown)))
         return next == current ? .unchanged : .reconfigure(next)
+    }
+
+    // `menus` on the display showing most of the window at `snapshot`.
+    private static func onDisplay(_ menus: [Rect], of snapshot: WindowSnapshot) -> [Rect] {
+        let displayID = CaptureGeometry.displayID(
+            showingMost: snapshot.frame, among: snapshot.displays)
+        return menus.filter { menu in
+            CaptureGeometry.displayID(showingMost: menu, among: snapshot.displays) == displayID
+        }
+    }
+
+    // `menus` that reach past every frame of `kept`, within
+    // `WindowMatching.frameTolerance`.
+    private static func reaching(_ menus: [Rect], past kept: [Rect]) -> [Rect] {
+        menus.filter { menu in
+            !kept.contains { within(menu, $0) }
+        }
     }
 
     // How to capture `panel`, if it is an Open or Save panel, alone: the
     // app's windows but for those below the menu level that aren't the
-    // panel's. Its windows are found among the app's by number, or by
+    // panel's, the crop covering the panel and those of `menus` reaching
+    // past it. Its windows are found among the app's by number, or by
     // frame where Accessibility gave none (`PanelMatch.contains`). Nil for
     // a sheet, for no panel, and for a panel the capture doesn't list or
     // can't place.
     private static func shownAlone(
-        _ panel: PanelMatch?, over snapshot: WindowSnapshot, pane: PixelSize
+        _ panel: PanelMatch?, over snapshot: WindowSnapshot, pane: PixelSize, menus: [Rect]
     ) -> CaptureConfig? {
         guard let panel, panel.kind == .panel else {
             return nil
@@ -84,7 +109,8 @@ public enum CaptureTracking {
             window.layer < WindowLevel.menu && !own.contains(window)
         }
         let config = CaptureGeometry.panelConfiguration(
-            panel: panel.frames, over: snapshot.frame, displays: snapshot.displays, pane: pane)
+            panel: panel.frames + reaching(menus, past: panel.frames), over: snapshot.frame,
+            displays: snapshot.displays, pane: pane)
         return config?.filtered(.app(excluding: others.map(\.windowID).sorted()))
     }
 

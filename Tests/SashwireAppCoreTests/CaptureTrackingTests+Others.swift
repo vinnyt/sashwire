@@ -34,7 +34,12 @@ struct CaptureTrackingOtherWindowsTests {
     @Test(
         "a window that can only show over the window or the sheet stays in",
         arguments: [
-            ("a menu", Fixtures.appWindow(50, rect(105, 560, 200, 300), layer: 101)),
+            // An open menu (level 101) widens the picture instead
+            // (CaptureTrackingTests+Menus.swift).
+            (
+                "a main-menu-level window",
+                Fixtures.appWindow(50, rect(105, 560, 200, 300), layer: 24)
+            ),
             ("a tooltip", Fixtures.appWindow(51, rect(105, 560, 80, 20), layer: 25)),
             ("a pop-up inside the sheet", Fixtures.appWindow(52, rect(300, 300, 100, 100))),
             ("a window inside the document", Fixtures.appWindow(53, rect(150, 150, 200, 200))),
