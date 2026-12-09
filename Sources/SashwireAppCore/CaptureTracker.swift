@@ -126,9 +126,9 @@ public struct CaptureTracker: Sendable {
         let snapshot: WindowSnapshot?
         let panel: PanelMatch?
 
-        // Whether the app has a menu open.
+        // Whether the app has a menu open that counts.
         var isMenuOpen: Bool {
-            !OpenMenus.frames(in: snapshot?.appWindows ?? []).isEmpty
+            snapshot.map { !CaptureTracking.menus(at: $0, with: panel).isEmpty } ?? false
         }
     }
 

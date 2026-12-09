@@ -72,6 +72,24 @@ struct CaptureTrackerMenusTests {
         #expect(Array(sleeper.recorded.prefix(5)) == [second, second, tenth, tenth, second])
     }
 
+    // A window of the app at the menu level that stays open far from the
+    // window, such as another document's menu or an overlay.
+    @Test("a menu that doesn't count leaves reads a second apart")
+    func farMenuSlow() async throws {
+        let far = Fixtures.appWindow(51, Fixtures.rect(1100, 100, 200, 200), layer: 101)
+        let reader = FakeReader([
+            .window(
+                WindowSnapshot(
+                    frame: Fixtures.document, displays: [Fixtures.main],
+                    appWindows: [far, Fixtures.appWindow(42, Fixtures.document)]))
+        ])
+        let sleeper = FakePollSleeper(.immediate, limit: 3)
+
+        try await Self.track(reader: reader, sleeper: sleeper)
+
+        #expect(Array(sleeper.recorded.prefix(3)) == [.seconds(1), .seconds(1), .seconds(1)])
+    }
+
     // The app tracks its open menu: its focus stays as it is, and the
     // fast reads never wait for the app's Accessibility.
     @Test("while a menu stays open, a read doesn't ask for the panel or sheet")
