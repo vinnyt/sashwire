@@ -67,12 +67,11 @@ struct ShareController: Sendable {
     // Posts `event` into the shared window, if it is that window's: input
     // for any other window is dropped without a reply. While remote
     // viewing is off it is refused instead, and the share goes on; while
-    // setup isn't finished the share stops. A posted button release or
-    // key up wakes the share's tracker: a button acts on its release and a
-    // key (⌘O, Esc, Return) on its down, so by then a panel or sheet may
-    // have opened or closed. Returns `.ioError` when a refusal can't be sent; nil
-    // to go on. The caller awaits each event, so a press waiting for focus
-    // holds back the events after it.
+    // setup isn't finished the share stops. A posted event wakes the
+    // share's tracker as it asks (`TrackerWakeup.posted(_:)`). Returns
+    // `.ioError` when a refusal can't be sent; nil to go on. The caller
+    // awaits each event, so a press waiting for focus holds back the
+    // events after it.
     func input(_ event: InputEvent) async -> SessionEnd? {
         let windowID = Self.windowID(of: event)
         guard let share = await state.share(of: windowID) else {
@@ -88,8 +87,8 @@ struct ShareController: Sendable {
         }
 
         let result = await share.input.inject(event)
-        if result == .posted, event.isRelease {
-            share.wakeup.signal()
+        if result == .posted {
+            share.wakeup.posted(event)
         }
         return nil
     }

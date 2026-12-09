@@ -148,6 +148,18 @@ public struct CaptureTracker: Sendable {
     /// How often the window is read.
     public static let interval: Duration = .seconds(1)
 
+    /// How often it is read while its app has a menu open, so a submenu,
+    /// or the menu closing, is followed within a tenth of a second.
+    static let menuInterval: Duration = .milliseconds(100)
+
+    /// The waits before the reads that follow a posted button press or
+    /// release (`TrackerWakeup.signalPress()`): about 30, 100 and 250 ms
+    /// after it, by when a menu it opened, or a panel or sheet it opened
+    /// or closed, has likely come or gone.
+    static let followUps: [Duration] = [
+        .milliseconds(30), .milliseconds(70), .milliseconds(150),
+    ]
+
     private let windowID: UInt32
     private let reader: any WindowFrameReading
     private let sleeper: any PollSleeper
@@ -165,15 +177,22 @@ public struct CaptureTracker: Sendable {
     /// so it always knows how the window is captured.
     ///
     /// Every `interval`, or at once when `wakes` is signalled (as after a
-    /// resize), it reads the window, the panel or sheet shown with it
-    /// (`panel`, read only while the window is there) and the pane, then
-    /// acts on `CaptureTracking.action`: a panel or sheet joins the
-    /// picture up to an `interval` late, and leaves it as late. A new
-    /// configuration goes to `apply`; a closed window ends `sink` with
-    /// `.windowClosed`, one on another display with `.leftDisplay`, and a
-    /// read or a wait that fails with `.failed`. Cancelling, even during a
-    /// read or an apply, returns without applying anything more or ending
-    /// `sink`: the session that cancelled stops capture itself.
+    /// resize), it reads the window with its app's windows, the panel or
+    /// sheet shown with it (`panel`, read only while the window is there)
+    /// and the pane, then acts on `CaptureTracking.action`: a panel or
+    /// sheet joins the picture up to an `interval` late, and leaves it as
+    /// late. A press's wake (`TrackerWakeup.signalPress()`) brings reads
+    /// `followUps` later instead, without dropping those still to come for
+    /// a plain wake. While a read finds a menu of the app open
+    /// (`OpenMenus`), the next comes `menuInterval` later, and while one
+    /// stays open from one read to the next, the panel or sheet isn't
+    /// asked for again: it is as the last read found it, since the app is
+    /// tracking its menu. A new configuration goes to `apply`; a closed
+    /// window ends `sink` with `.windowClosed`, one on another display
+    /// with `.leftDisplay`, and a read or a wait that fails with
+    /// `.failed`. Cancelling, even during a read or an apply, returns
+    /// without applying anything more or ending `sink`: the session that
+    /// cancelled stops capture itself.
     public func run(
         from config: CaptureConfig,
         pane: @escaping @Sendable () async -> PixelSize,
@@ -182,9 +201,11 @@ public struct CaptureTracker: Sendable {
         sink: FrameSink,
         wakes: TrackerWakeup = TrackerWakeup()
     ) async {
+        let reads = Reads(pane: pane, panel: panel)
         var current = config
+        var pace = Pace()
         while true {
-            switch await tick(current, pane: pane, panel: panel, wakes: wakes) {
+            switch await tick(current, &pace, reads: reads, wakes: wakes) {
             case .cancelled:
                 return
             case .failed:
@@ -210,8 +231,11 @@ public struct CaptureTracker: Sendable {
 
     // How waiting for the next read ended.
     private enum Wait {
-        // Time to read: `interval` passed, or a wake came.
-        case due
+        // Time to read: the wait passed.
+        case slept
+
+        // Time to read: a wake came.
+        case woken
 
         // The task was cancelled.
         case cancelled
@@ -232,16 +256,48 @@ public struct CaptureTracker: Sendable {
         case act(TrackingAction)
     }
 
-    // Waits for the next read, then reads the window, the panel or sheet
-    // shown with it and the pane. Cancellation is checked after the reads,
-    // so a session that stopped capture meanwhile gets no apply and no
-    // end.
+    // What `run` reads besides the window.
+    private struct Reads {
+        let pane: @Sendable () async -> PixelSize
+        let panel: @Sendable () async -> PanelMatch?
+    }
+
+    // What a read found: the window (nil: gone) and the panel or sheet
+    // shown with it.
+    private struct Reading {
+        let snapshot: WindowSnapshot?
+        let panel: PanelMatch?
+
+        // Whether the app has a menu open.
+        var isMenuOpen: Bool {
+            !OpenMenus.frames(in: snapshot?.appWindows ?? []).isEmpty
+        }
+    }
+
+    // When the next reads are due: the last read, and the follow-ups of a
+    // press still to come.
+    private struct Pace {
+        var last: Reading?
+        var followUps: [Duration] = []
+
+        // The wait before the next read: the next follow-up's, if any, at
+        // most `menuInterval` while a menu is open.
+        var wait: Duration {
+            let isMenuOpen = last?.isMenuOpen ?? false
+            let rate = isMenuOpen ? CaptureTracker.menuInterval : CaptureTracker.interval
+            return followUps.first.map { min($0, rate) } ?? rate
+        }
+    }
+
+    // Waits for the next read, then reads (`read(after:_:)`) and the pane.
+    // Cancellation is checked after the reads, so a session that stopped
+    // capture meanwhile gets no apply and no end.
     private func tick(
-        _ current: CaptureConfig, pane: @Sendable () async -> PixelSize,
-        panel: @Sendable () async -> PanelMatch?, wakes: TrackerWakeup
+        _ current: CaptureConfig, _ pace: inout Pace, reads: Reads, wakes: TrackerWakeup
     ) async -> Tick {
-        switch await nextRead(wakes) {
-        case .due:
+        let wait = await waitForRead(&pace, wakes)
+        switch wait {
+        case .slept, .woken:
             break
         case .cancelled:
             return .cancelled
@@ -249,34 +305,69 @@ public struct CaptureTracker: Sendable {
             return .failed
         }
 
-        let snapshot: WindowSnapshot?
+        // A press that came as the wait passed: read now, and after it. A
+        // plain wake's read leaves the follow-ups to come.
+        if wakes.takePress() {
+            pace.followUps = Self.followUps
+        } else if wait == .slept {
+            pace.followUps = Array(pace.followUps.dropFirst())
+        }
+        let reading: Reading
         do {
-            snapshot = try await reader.snapshot(windowID: windowID)
+            reading = try await read(after: pace.last, reads)
         } catch {
             return Task.isCancelled ? .cancelled : .failed
         }
 
-        // None, and no read, once the window is gone.
-        let shown = snapshot == nil ? nil : await panel()
-        let paneSize = await pane()
+        pace.last = reading
+        let paneSize = await reads.pane()
         guard !Task.isCancelled else {
             return .cancelled
         }
 
         return .act(
             CaptureTracking.action(
-                current: current, snapshot: snapshot, pane: paneSize, panel: shown))
+                current: current, snapshot: reading.snapshot, pane: paneSize,
+                panel: reading.panel))
     }
 
-    // Waits `interval` or until `wakes` is signalled, whichever comes
+    // Reads the window, then, unless a menu stays open since the `last`
+    // read, the panel or sheet shown with it.
+    private func read(after last: Reading?, _ reads: Reads) async throws(CatalogError)
+        -> Reading
+    {
+        let snapshot = try await reader.snapshot(windowID: windowID)
+        let reading = Reading(snapshot: snapshot, panel: last?.panel)
+        if let last, last.isMenuOpen, reading.isMenuOpen {
+            return reading
+        }
+
+        // None, and no read, once the window is gone.
+        let shown = snapshot == nil ? nil : await reads.panel()
+        return Reading(snapshot: snapshot, panel: shown)
+    }
+
+    // Waits until a read is due. A press's wake starts the follow-ups
+    // instead: the first read comes the first of them later.
+    private func waitForRead(_ pace: inout Pace, _ wakes: TrackerWakeup) async -> Wait {
+        while true {
+            let wait = await nextRead(after: pace.wait, wakes)
+            guard wait == .woken, wakes.takePress() else {
+                return wait
+            }
+            pace.followUps = Self.followUps
+        }
+    }
+
+    // Waits `duration` or until `wakes` is signalled, whichever comes
     // first; the other wait is then cancelled. A signal taken as the sleep
     // ended is harmless: the read that follows sees what it signalled.
-    private func nextRead(_ wakes: TrackerWakeup) async -> Wait {
+    private func nextRead(after duration: Duration, _ wakes: TrackerWakeup) async -> Wait {
         await withTaskGroup(of: Wait.self) { group in
-            group.addTask { await sleep() }
+            group.addTask { await sleep(for: duration) }
             group.addTask {
                 await wakes.wait()
-                return Task.isCancelled ? .cancelled : .due
+                return Task.isCancelled ? .cancelled : .woken
             }
             let first = await group.next() ?? .cancelled
             group.cancelAll()
@@ -284,10 +375,10 @@ public struct CaptureTracker: Sendable {
         }
     }
 
-    private func sleep() async -> Wait {
+    private func sleep(for duration: Duration) async -> Wait {
         do {
-            try await sleeper.sleep(for: Self.interval)
-            return .due
+            try await sleeper.sleep(for: duration)
+            return .slept
         } catch is CancellationError {
             return .cancelled
         } catch {

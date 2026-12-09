@@ -88,11 +88,12 @@ extension AppSessionTests {
             await served
         }
 
-        // A button acts on its release: a click on Open, Cancel or a file
-        // can open or close a panel or sheet, which the tracker then shows
-        // at once rather than up to a second later.
-        @Test("a posted click's release wakes the tracker")
-        func releaseWakesTracker() async throws {
+        // A menu opens on a button's press; a click on Open, Cancel or a
+        // file opens or closes a panel or sheet on its release. The app acts
+        // a few milliseconds after the event is posted, so the tracker reads
+        // about 30, 100 and 250 ms later rather than up to a second later.
+        @Test("a posted press or release has the tracker read about 30, 100 and 250 ms later")
+        func pressOrReleaseWakesTracker() async throws {
             let sleeper = FakePollSleeper(.stepped)
             let rig = Rig([.show(Rig.pane)], then: .staysOpen, sleeper: sleeper)
             async let served: Void = rig.session.run()
@@ -101,11 +102,21 @@ extension AppSessionTests {
             let reads = rig.reader.requested.count
 
             rig.connection.push(Self.press())
+            await rig.poster.waitForPosts(2)
+            await sleeper.waitForParks(2)
+            let afterPress = rig.reader.requested.count
+            for _ in 1...3 {
+                sleeper.advance()
+                await sleeper.waitForPark()
+            }
             rig.connection.push(.input(Fixtures.mouse(.up, .left, at: Self.middlePixel)))
             await rig.poster.waitForPosts(3)
-            await sleeper.waitForParks(2)
+            await sleeper.waitForParks(6)
 
-            #expect(rig.reader.requested.count == reads + 1)
+            let follow: [Duration] = [.milliseconds(30), .milliseconds(70), .milliseconds(150)]
+            #expect(afterPress == reads)
+            #expect(rig.reader.requested.count == reads + 3)
+            #expect(sleeper.recorded == [.seconds(1)] + follow + [.seconds(1), .milliseconds(30)])
             rig.connection.hangUp()
             await served
         }

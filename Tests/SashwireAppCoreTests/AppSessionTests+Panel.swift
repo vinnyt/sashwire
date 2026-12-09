@@ -127,6 +127,9 @@ extension AppSessionTests {
             let pixel = try Self.centre(of: shown)
             rig.connection.push(.input(Fixtures.mouse(.down, .left, at: pixel)))
             await rig.poster.waitForPosts(2)
+
+            // The press has the tracker wait 30 ms for its next read.
+            await sleeper.waitForParks(3)
             sleeper.advance()
             await sleeper.waitForPark()
             start.sink.deliver(Self.frame(3, window.outputSize))
