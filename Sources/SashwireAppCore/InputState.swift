@@ -42,8 +42,8 @@ enum FocusCheck: Equatable {
 /// press or scroll away from the pointer's last posted point is preceded
 /// by a move there. A release or drag needs its button held and is
 /// clamped to the frame's edge, then kept on the part of the window the
-/// press was allowed on, if given. A press of a button already held is
-/// dropped.
+/// press was allowed on, if given, unless it lies on the part of a window
+/// it is itself allowed on. A press of a button already held is dropped.
 struct InputState {
     /// The most UTF-16 units of text a key event carries (CGEvent's limit).
     static let maxTextUnits = 20
@@ -84,9 +84,17 @@ struct InputState {
         /// release stay on; nil to keep them anywhere on the frame.
         let area: RoundedFrame?
 
-        /// `point` kept on `area`, if given.
-        func kept(_ point: Point) -> Point {
-            area?.clamped(point) ?? point
+        /// `point` kept on `area`, if given, unless it lies on `allowed`.
+        func kept(_ point: Point, allowed: RoundedFrame?) -> Point {
+            if let allowed, allowed.contains(point) {
+                return point
+            }
+            return area?.clamped(point) ?? point
+        }
+
+        /// Whether `point` lies off `area`.
+        func isOff(_ point: Point) -> Bool {
+            area.map { !$0.contains(point) } ?? false
         }
     }
 
@@ -126,9 +134,9 @@ struct InputState {
     }
 
     /// The events to post for `event`, mapped with `geometry`; empty when
-    /// it is dropped. A button press's drags and release stay on `area`,
-    /// the part of the window it may land on, if given. `now` times double
-    /// and triple clicks.
+    /// it is dropped. `area` is the part of a window `event` may land on,
+    /// if known: a button press's drags and release stay on its press's
+    /// unless their own holds them. `now` times double and triple clicks.
     mutating func plan(
         _ event: InputEvent, geometry: ShareGeometry, area: RoundedFrame? = nil,
         now: ContinuousClock.Instant
@@ -139,6 +147,20 @@ struct InputState {
         case .mouse(let mouse):
             return planMouse(mouse, geometry: geometry, area: area, now: now)
         }
+    }
+
+    /// Where a drag or release of a held button maps to, with `geometry`,
+    /// when that lies off the part of the window its press may land on;
+    /// nil for any other event.
+    func strayPoint(of event: InputEvent, geometry: ShareGeometry) -> Point? {
+        guard case .mouse(let mouse) = event, mouse.action == .drag || mouse.action == .up,
+            let held = heldIndex(of: mouse.button).map({ buttons[$0] }),
+            let point = geometry.screenPoint(Point(x: mouse.x, y: mouse.y), clamp: .toEdge),
+            held.isOff(point)
+        else {
+            return nil
+        }
+        return point
     }
 
     /// Ups for every button held, at the pointer, then every key held, in
@@ -246,9 +268,10 @@ struct InputState {
             let point = geometry.screenPoint(pixel, clamp: .inside)
             return pressButton(event, at: point, area: area, now: now)
         case .up:
-            return releaseButton(event, at: geometry.screenPoint(pixel, clamp: .toEdge))
+            return releaseButton(
+                event, at: geometry.screenPoint(pixel, clamp: .toEdge), allowed: area)
         case .drag:
-            return drag(event, to: geometry.screenPoint(pixel, clamp: .toEdge))
+            return drag(event, to: geometry.screenPoint(pixel, clamp: .toEdge), allowed: area)
         case .scroll:
             return scroll(event, at: geometry.screenPoint(pixel, clamp: .inside))
         }
@@ -279,23 +302,27 @@ struct InputState {
 
     /// An up that can't be mapped is still posted, where the pointer last
     /// was, so the button never stays down.
-    private mutating func releaseButton(_ event: MouseEvent, at point: Point?) -> [PostedInput] {
+    private mutating func releaseButton(
+        _ event: MouseEvent, at point: Point?, allowed: RoundedFrame?
+    ) -> [PostedInput] {
         guard let index = heldIndex(of: event.button) else {
             return []
         }
 
         let held = buttons.remove(at: index)
-        let releasePoint = point.map { held.kept($0) } ?? pointer ?? held.point
+        let releasePoint = point.map { held.kept($0, allowed: allowed) } ?? pointer ?? held.point
         pointer = releasePoint
         return [Self.mouse(.up, held, at: releasePoint, flags: event.modifiers)]
     }
 
-    private mutating func drag(_ event: MouseEvent, to point: Point?) -> [PostedInput] {
+    private mutating func drag(_ event: MouseEvent, to point: Point?, allowed: RoundedFrame?)
+        -> [PostedInput]
+    {
         guard let index = heldIndex(of: event.button), let point else {
             return []
         }
 
-        let kept = buttons[index].kept(point)
+        let kept = buttons[index].kept(point, allowed: allowed)
         pointer = kept
         return [Self.mouse(.drag, buttons[index], at: kept, flags: event.modifiers)]
     }

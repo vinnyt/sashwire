@@ -10,7 +10,7 @@ import Testing
 // hit test finds the shared window, its sheet, a popover of them or any
 // menu of the app, never in a crop corner another window may fill nor on
 // a window floating over them; its drags and release stay on the window
-// it was pressed on.
+// it was pressed on, unless they go where a press may land now.
 extension InputInjectorTests {
     @Suite("Input injector: panels", .timeLimit(.minutes(1)))
     struct Panel {
@@ -268,8 +268,10 @@ extension InputInjectorTests {
             #expect(rig.focus.elementReadCount == 0)
         }
 
+        // A drag and a release off the sheet are decided too: they may go
+        // onto a menu the press opened (InputInjectorTests+Menus.swift).
         @Test(
-            "a press or scroll asks the window server once and the app nothing; a key, neither")
+            "a press, scroll, or drag or release off its press's part asks the window server once")
         func hitReadPerPress() async throws {
             let rig = try Self.rig(match: Self.sheetMatch)
 
@@ -282,7 +284,7 @@ extension InputInjectorTests {
                 Fixtures.mouse(.scroll, .noButton, at: Self.inSheet.pixel, scrollY: 3))
 
             #expect(afterKey == 0)
-            #expect(rig.focus.windowReadCount == 2)
+            #expect(rig.focus.windowReadCount == 4)
             #expect(rig.focus.elementReadCount == 0)
         }
 

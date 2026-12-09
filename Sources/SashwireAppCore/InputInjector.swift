@@ -44,7 +44,9 @@ enum InjectionResult: Equatable {
 /// only where that may take it (`FocusReport.pressArea`), and dropped
 /// anywhere else, since another window or app would take it. The
 /// button's drags and release are kept on the window it was pressed on
-/// (`RoundedFrame.clamped`).
+/// (`RoundedFrame.clamped`), except that one off it is decided as a press
+/// there would be, and goes there if a press may land there now, such as
+/// onto a menu the press opened (`strayArea(of:by:)`).
 /// When the first check finds the panel or sheet focused in an app that
 /// isn't frontmost (`.panelBehind`), the raise only makes the app
 /// frontmost: raising the window would cover the panel. The whole wait,
@@ -197,7 +199,7 @@ actor InputInjector {
         let area: RoundedFrame?
         switch await landing(of: event) {
         case .anywhere:
-            area = nil
+            area = await strayArea(of: event, by: deadline)
         case .onto(let found):
             guard dependencies.clock.now() <= deadline else {
                 return .dropped(.unfocused)
@@ -260,16 +262,7 @@ actor InputInjector {
             return .anywhere
         }
 
-        let focus = dependencies.focus
-        let target = target
-        let hit = WindowHit(point: point, window: await focus.window(at: point))
-        let area = await lastFocus.pressArea(
-            of: hit, showing: geometry.content, leftOut: geometry.leftOut, target: target
-        ) {
-            let found = await focus.element(at: point, of: target)
-            let again = await focus.window(at: point)
-            return again?.windowID == hit.window?.windowID ? found : nil
-        }
+        let area = await pressArea(at: point)
         guard !isStopped else {
             return .refused(.stopped)
         }
@@ -278,6 +271,47 @@ actor InputInjector {
             return .refused(.outsideWindow)
         }
         return .onto(area)
+    }
+
+    /// Where a press at `point` may land (`FocusReport.pressArea`): on
+    /// the window the window server finds there, asking Accessibility what
+    /// lies there only when that is another window of the app, then the
+    /// window server again, which must give the same window.
+    private func pressArea(at point: Point) async -> RoundedFrame? {
+        let focus = dependencies.focus
+        let target = target
+        let hit = WindowHit(point: point, window: await focus.window(at: point))
+        return await lastFocus.pressArea(
+            of: hit, showing: geometry.content, leftOut: geometry.leftOut, target: target
+        ) {
+            let found = await focus.element(at: point, of: target)
+            let again = await focus.window(at: point)
+            return again?.windowID == hit.window?.windowID ? found : nil
+        }
+    }
+
+    /// Where a drag or release off the part of a window its press landed
+    /// on (`InputState.strayPoint`) may go: where a press there may land
+    /// now (`pressArea(at:)`), such as on a menu the press opened. Nil for
+    /// any other event, and when it may go nowhere, its point changes
+    /// while it is decided, or the decision ends past `deadline`: it is
+    /// then kept on its press's part (`InputState`), never dropped, so a
+    /// posted press's release always goes up. One the injector stopped or
+    /// released meanwhile has no button held, and posts nothing.
+    private func strayArea(of event: InputEvent, by deadline: ContinuousClock.Instant) async
+        -> RoundedFrame?
+    {
+        guard let point = inputState.strayPoint(of: event, geometry: geometry) else {
+            return nil
+        }
+
+        let area = await pressArea(at: point)
+        guard dependencies.clock.now() <= deadline,
+            inputState.strayPoint(of: event, geometry: geometry) == point
+        else {
+            return nil
+        }
+        return area
     }
 
     /// Where a button press or scroll maps to; `.notAPress` for any other
