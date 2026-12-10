@@ -64,9 +64,9 @@ extension InputInjectorTests.Menus {
                 == Fixtures.postedMouse(.up, .left, at: Self.besideMenu, clickCount: 1))
     }
 
-    // None of the points tried lies on a window of the app: the first on
-    // none of its menus is taken, where the up still goes to the app that
-    // took the down.
+    // None of the points tried lies on the shared window: the first on
+    // none of the app's menus is taken, where the up still goes to the app
+    // that took the down.
     @Test("with no window of the app beside a pressed menu, its release goes up beside it")
     func menuPressNothingBeside() async throws {
         let rig = try Self.rig(
@@ -112,5 +112,24 @@ extension InputInjectorTests.Menus {
         #expect(
             rig.poster.posted.last
                 == Fixtures.postedMouse(.up, .left, at: item.point, clickCount: 1))
+    }
+
+    // CAS-110 final review, item 1: another document of the app beside the
+    // menu is passed over for the shared window, which an up can't act on.
+    @Test("a pressed menu's release goes up on the shared window before another of the app's")
+    func menuPressPrefersShared() async throws {
+        let other = ScreenWindow(
+            windowID: 43, frame: Fixtures.rect(1150, 100, 290, 800), ownerPID: 100, layer: 0)
+        let rig = try Self.rig(
+            showing: [Self.contextMenu], match: nil,
+            windows: [Self.menuWindow(Self.contextMenu), other, Self.documentWindow])
+
+        _ = await rig.injector.inject(
+            Fixtures.mouse(.down, .left, at: Self.spot(1050, 600).pixel))
+        await rig.injector.releaseHeld()
+
+        #expect(
+            rig.poster.posted.last
+                == Fixtures.postedMouse(.up, .left, at: Self.besideMenu, clickCount: 1))
     }
 }

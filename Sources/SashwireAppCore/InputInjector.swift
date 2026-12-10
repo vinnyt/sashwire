@@ -52,7 +52,7 @@ import SashwireCore
 /// input; both may first ask the window server, waiting for the main
 /// actor. A press waiting for focus when the injector stops is dropped
 /// when its wait step ends, and takes no further step; any event whose
-/// landing is being decided is dropped when the decision ends. Callers
+/// landing is being decided then is dropped when the decision ends. Callers
 /// inject one event at a time, awaiting each, so events keep their order.
 actor InputInjector {
     /// One step of confirming the window is focused.
@@ -306,16 +306,16 @@ actor InputInjector {
         return landing
     }
 
-    /// Before a release left unmoved, of `button` (each button held, if
-    /// nil): finds where one pressed on a menu goes up (`MenuEscape`), and
-    /// for another whether the window server finds one of the app's menus
-    /// where the pointer last went (`InputState.noteMenu`). Asks no app.
+    /// Before an unmoved release of `button` (each held, if nil): finds
+    /// where one pressed on a menu goes up (`MenuEscape`), or whether one
+    /// of the app's menus lies where the pointer went (`noteMenu`).
     private func prepareRelease(of button: MouseButton? = nil) async {
         let focus = dependencies.focus
         if let press = inputState.menuPress(of: button) {
             inputState.noteEscape(
                 await MenuEscape.point(
-                    around: press.menu, from: press.pointer, pid: target.pid, using: focus))
+                    around: press.menu, from: press.pointer, for: target, with: lastFocus,
+                    using: focus))
         }
         if let pointer = inputState.unmovedPointer(of: button) {
             let window = await focus.window(at: pointer)

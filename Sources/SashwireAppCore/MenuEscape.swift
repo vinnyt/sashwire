@@ -8,18 +8,20 @@ import SashwireCore
 ///
 /// The points tried, in order: where the pointer last went, then beside
 /// each edge of the pressed menu, level with the pointer, and beside each
-/// corner, `margin` outside it, nearest the pointer first. The window
-/// server's hit test, asking no app, decides: the first point on a window
-/// of the app that isn't a menu (`ScreenWindow.isMenu(of:)`) is taken;
-/// else the first on none of its menus (nothing, or another app's
-/// window: the up still goes to the app that took the down); else none.
+/// corner, `margin` outside it, nearest the pointer first, on any display.
+/// The window server's hit test, asking no app, decides: the first point
+/// on the shared window, or the panel or a sheet matched with it, is
+/// taken; else the first on none of the app's menus
+/// (`ScreenWindow.isMenu(of:)`: nothing, another of its windows, or
+/// another app's: the up still goes to the app that took the down); else
+/// none.
 enum MenuEscape {
-    /// How far outside the pressed menu the points beside it lie.
-    static let margin = 1.0
+    // How far outside the pressed menu the points beside it lie.
+    private static let margin = 1.0
 
-    /// The points to try for a menu at `menu`, the pointer last at
-    /// `pointer`.
-    static func candidates(around menu: Rect, from pointer: Point) -> [Point] {
+    // The points to try for a menu at `menu`, the pointer last at
+    // `pointer`.
+    private static func candidates(around menu: Rect, from pointer: Point) -> [Point] {
         let left = menu.origin.x - margin
         let right = menu.origin.x + menu.size.width + margin
         let top = menu.origin.y - margin
@@ -36,19 +38,23 @@ enum MenuEscape {
         return [pointer] + beside.sorted { distance($0, pointer) < distance($1, pointer) }
     }
 
-    /// The point to release a button pressed on `menu` at, the app's
-    /// process ID `pid`, read with `focus`; nil when every point tried has
-    /// one of the app's menus.
+    /// The point to release a button pressed on `menu` at, sharing
+    /// `target`'s window, matched as `report` found, read with `focus`;
+    /// nil when every point tried has one of the app's menus.
     static func point(
-        around menu: Rect, from pointer: Point, pid: Int32, using focus: any WindowFocusing
+        around menu: Rect, from pointer: Point, for target: FocusTarget,
+        with report: FocusReport, using focus: any WindowFocusing
     ) async -> Point? {
         var spare: Point?
         for point in candidates(around: menu, from: pointer) {
             let window = await focus.window(at: point)
-            if let window, window.ownerPID == pid, !window.isMenu(of: pid) {
+            if let window,
+                window.windowID == target.windowID
+                    || report.match?.contains(window.windowID, at: window.frame) == true
+            {
                 return point
             }
-            if spare == nil, window?.isMenu(of: pid) != true {
+            if spare == nil, window?.isMenu(of: target.pid) != true {
                 spare = point
             }
         }
