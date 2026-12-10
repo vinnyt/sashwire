@@ -1,0 +1,80 @@
+name: Bug report
+description: Something in Sashwire doesn't work as the README or the docs say.
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting this. Please keep private things out of it: no
+        window contents, passwords or host names in screenshots or output.
+
+        Is it a security problem? Please don't report it here. Report it
+        privately, as [SECURITY.md](https://github.com/vinnyt/sashwire/blob/main/SECURITY.md)
+        describes.
+  - type: input
+    id: version
+    attributes:
+      label: Sashwire version
+      description: Sashwire's About window shows it, and so does `sashwire --version`.
+      placeholder: "1.0.0"
+    validations:
+      required: true
+  - type: input
+    id: macos
+    attributes:
+      label: macOS version
+      description: The version on the Mac whose windows you share.
+      placeholder: "macOS 26.1"
+    validations:
+      required: true
+  - type: input
+    id: terminal
+    attributes:
+      label: Terminal
+      description: The terminal you run `sashwire` in, with its version, and the system it runs on if that isn't the same Mac.
+      placeholder: "Ghostty 1.2.3 on Linux"
+    validations:
+      required: true
+  - type: dropdown
+    id: connection
+    attributes:
+      label: Where the terminal runs
+      options:
+        - On another computer, over SSH
+        - On the same Mac, over SSH to localhost
+    validations:
+      required: true
+  - type: input
+    id: app
+    attributes:
+      label: App you shared
+      description: If the problem happens with one app's windows, which app.
+      placeholder: "TextEdit"
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What you expected
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1.
+        2.
+        3.
+    validations:
+      required: true
+  - type: textarea
+    id: output
+    attributes:
+      label: Error messages or output
+      description: Anything `sashwire` or the app printed. Leave out window contents and anything private.
+      render: text
