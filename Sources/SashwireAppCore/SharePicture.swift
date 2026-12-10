@@ -37,7 +37,9 @@ public protocol BackdropMaking: Sendable {
 /// frame of the size of one applied since the last frame of its own, the
 /// latest of that size (up to `inFlightLimit` are kept), and not the new
 /// one's, is taken to show that one, being in flight from before. Frames
-/// come in order, so one of an earlier configuration ends those before.
+/// come in order, so one of an earlier configuration ends those before;
+/// one of the new one's size maps by it, ending those up to the latest of
+/// that size.
 actor SharePicture {
     /// The most configurations kept whose frames may still be in flight.
     static let inFlightLimit = 4
@@ -67,8 +69,8 @@ actor SharePicture {
     private var lastWindowFrame: Frame?
 
     // The window's configurations applied before `config`, oldest first,
-    // whose frames may still come; none once one of `config` came, or
-    // since the last that was a panel's.
+    // whose frames may still come; none once one of `config` came of a
+    // size none of them has, or since the last that was a panel's.
     private var earlier: [CaptureConfig] = []
 
     /// A picture whose backdrops `backdrops` makes, showing the window's
@@ -123,14 +125,18 @@ actor SharePicture {
 
     // The configuration window frame `frame` shows, told by its size: the
     // latest of `earlier` of that size, dropping those before it, else
-    // `config`.
+    // `config`. A frame of `config`'s size may be `config`'s or an earlier
+    // one's of that size: it maps by `config`, keeping the changes after
+    // that one in flight.
     private func windowConfig(of frame: Frame) -> CaptureConfig? {
         let size = PixelSize(width: Int(frame.width), height: Int(frame.height))
+        let index = earlier.lastIndex { $0.outputSize == size }
         if size == config?.outputSize {
-            earlier = []
+            earlier = index.map { Array(earlier[($0 + 1)...]) } ?? []
+            return config
         }
 
-        guard let index = earlier.lastIndex(where: { $0.outputSize == size }) else {
+        guard let index else {
             return config
         }
         earlier.removeFirst(index)

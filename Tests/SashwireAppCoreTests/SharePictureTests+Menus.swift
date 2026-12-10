@@ -63,6 +63,24 @@ extension SharePictureTests {
             #expect(configs == [Self.window, Self.widened, submenu, submenu, submenu])
         }
 
+        // CAS-110 review 2, Minor 1 (H2): a menu opened and closed before a
+        // frame of the widened picture came; an old frame of the window
+        // emptied the list, and the widened one then mapped as the window.
+        @Test("a frame of the current size keeps later changes in flight")
+        func changedBackInFlight() async {
+            let picture = SharePicture(backdrops: FakeBackdrops(), start: Self.window)
+            await picture.reconfigure(Self.widened)
+            await picture.reconfigure(Self.window)
+
+            var configs: [CaptureConfig?] = []
+            for (sequence, width) in [(1, 8), (2, 12), (3, 8), (4, 12)] {
+                configs.append(
+                    await picture.picture(of: Self.frame(UInt64(sequence), width: width))?.config)
+            }
+
+            #expect(configs == [Self.window, Self.widened, Self.window, Self.window])
+        }
+
         // A panel's frames are told from the window's by `reconfigure`'s
         // order instead (`ShareController`).
         @Test("whether the picture shows a panel")
