@@ -50,6 +50,10 @@ swift test --filter CLIRunnerTests    # one suite while working
   Randomised tests use a fixed seed and print it on failure.
 - **Parallel-safe:** Swift Testing runs tests in parallel. No shared
   mutable state between tests.
+- **Never block while a task works:** to wait for something a Swift task
+  does, `await` it or use `waitUntil`, never a blocking `poll` or read.
+  `scripts/test.sh` runs every test a second time with one cooperative
+  thread, where a test that blocks fails every time.
 - **Hostile input is mandatory** for anything that parses or decodes:
   truncated and oversize data, escape sequences in strings, random bytes.
 

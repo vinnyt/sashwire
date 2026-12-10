@@ -102,5 +102,47 @@ class CleanEnvironmentTests(unittest.TestCase):
         self.assertEqual(self.swift_sees({}), "unset")
 
 
+# Logs each run's pool setting and arguments, then succeeds. It prints no
+# coverage path, so test.sh stops once the test runs are done.
+LOGGING_SWIFT = """#!/bin/sh
+printf '%s|%s\\n' "${LIBDISPATCH_COOPERATIVE_POOL_STRICT-unset}" "$*" >> "MARKER"
+exit 0
+"""
+
+
+class OneThreadPoolTests(unittest.TestCase):
+    """A test that blocks one of Swift's cooperative threads while it
+    waits for a task can starve that task on a runner with few cores, and
+    fail now and then. test.sh runs the tests again with a one-thread
+    pool, where such a test fails every time."""
+
+    def swift_runs(self):
+        """Each `swift` run as (pool setting, arguments), in order."""
+        with tempfile.TemporaryDirectory() as tmp:
+            bin_dir = Path(tmp) / "bin"
+            bin_dir.mkdir()
+            log = Path(tmp) / "runs"
+            CoverageExportTests.write_tool(bin_dir / "swift", LOGGING_SWIFT.replace("MARKER", str(log)))
+            CoverageExportTests.write_tool(bin_dir / "xcrun", "#!/bin/sh\nexit 0\n")
+            env = {"HOME": os.environ.get("HOME", tmp), "PATH": f"{bin_dir}:/usr/bin:/bin"}
+
+            subprocess.run([str(TEST_SCRIPT)], capture_output=True, text=True, env=env, timeout=60)
+            if not log.exists():
+                return []
+            return [tuple(line.split("|", 1)) for line in log.read_text().splitlines()]
+
+    def test_runs_the_tests_again_with_one_thread(self):
+        strict = [args for pool, args in self.swift_runs() if pool == "1"]
+
+        # With coverage, like the first run, so it reuses that build.
+        self.assertEqual(strict, ["test --enable-code-coverage"])
+
+    def test_measures_coverage_with_the_usual_pool(self):
+        runs = self.swift_runs()
+
+        self.assertEqual(runs[0], ("unset", "test --enable-code-coverage"))
+        self.assertIn(("unset", "test --show-codecov-path"), runs)
+
+
 if __name__ == "__main__":
     unittest.main()

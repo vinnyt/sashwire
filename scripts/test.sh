@@ -23,6 +23,13 @@ UNGATED_MODULES="sashwire SashwireApp SashwireMac"
 
 swift test --enable-code-coverage
 
+# Again with Swift's cooperative thread pool cut to one thread. A test
+# that blocks one of those threads while it waits for a task fails here
+# every time; with the usual pool it fails only when the runner's few
+# cores are all busy. Coverage is on, as above, so the build is reused.
+echo "test.sh: running the tests again with one cooperative thread"
+LIBDISPATCH_COOPERATIVE_POOL_STRICT=1 swift test --enable-code-coverage
+
 # SwiftPM's own report covers one test bundle, but some build systems make
 # a bundle per test target, which would leave modules unmeasured. Export
 # every bundle's coverage instead. (Reuses the positional parameters as the

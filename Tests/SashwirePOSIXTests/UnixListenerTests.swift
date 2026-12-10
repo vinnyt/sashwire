@@ -170,7 +170,9 @@ struct UnixListenerTests {
         listener.close()
 
         // Bounds a failing test; a passing one goes on once accept returns.
-        try #require(becomesReadable(doneReader))
+        // Waits without blocking: `accepting` needs a cooperative thread
+        // to close the pipe, and this test holds one.
+        try await waitUntil("accept never returned") { isReadable(doneReader) }
         await #expect(throws: SystemError(call: "accept", code: EBADF)) {
             try await accepting.value
         }
