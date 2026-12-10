@@ -137,7 +137,12 @@ cut off, and its hidden part can't be clicked.
   picture's mapping changed) or whose decision ends past its deadline
   (300 ms from when the injector takes it up), is left unmoved
   (`.unmoved`): a drag is dropped, and a release goes up where the
-  pointer last went (its last posted point; the press's if none). A
+  pointer last went (its last posted point; the press's if none),
+  unless the button's last posted drag went onto another part, such as
+  a menu's item: then it goes up at the press point. So a drag across a
+  menu's items and off it, where the drags couldn't follow, releases
+  without picking the last item reached (owner step 9), and a drag
+  selecting text, kept on the window, still ends where it was kept. A
   release whose press was posted always goes up, so each posted down
   has its up; a share stopped or input released meanwhile has posted
   the up already (`releaseAll`), and the late release then posts
@@ -174,12 +179,13 @@ cut off, and its hidden part can't be clicked.
   (twice where nothing may take it), and over a menu Accessibility too:
   an app slow to answer slows the drag, each event at most its 300 ms
   deadline, after which the drag is dropped and a release goes up where
-  the pointer last went.
-- A release where nothing may take it, or decided late, goes up where
-  the pointer last went: after a drag across a menu's items that the
-  last drags couldn't follow, on the last item it reached, which the
-  picture shows highlighted, and which then runs. Press Esc to close a
-  menu without choosing.
+  the pointer last went, or at the press after a drag onto a menu.
+- A release where nothing may take it, or decided late, after a drag
+  reached a menu goes up at the press point: it picks nothing, even
+  when the release was meant for the item the drags last reached
+  (release on it, decided in time, to pick it). Where a pop-up
+  button's list opens over the press point, the item there, normally
+  the one already chosen, is picked again.
 - Configurations are told apart by output size: a frame in flight of
   an earlier one of the same size as a later one, as the crop moves
   without changing size, is mapped with the later one, and one from
@@ -231,8 +237,12 @@ fixture (right-press at (970, 540), the picture grows, release without
 moving) goes up at the press point, and a drag after the growth maps
 anew; stop or a refusal's release during a release's decision posts
 exactly one up; a mapping change during it leaves the release where the
-pointer last went. The session: an open menu widens the picture and a
-click on it past the window lands; one in an uncovered corner is
+pointer last went; after a drag reached a menu's item and the next was
+dropped where nothing may take it, the release goes up at the press
+point, not on the item (`releaseOffMenuAfterItem`, owner step 9), while
+after a later drag kept on the window it goes up where that was kept
+(`releaseAfterKeptDrag`). The session: an open menu widens the picture
+and a click on it past the window lands; one in an uncovered corner is
 dropped; window frames of the old and new crop keep their mappings while
 the capture changes. `SharePictureTests`: frames told by size, after two
 quick changes too; whether a panel shows.
@@ -258,8 +268,10 @@ quick changes too; whether a panel shows.
 7. Click in the pane's black area beside an open menu: nothing happens.
 8. Export as PDF: press the Where pop-up and drag to an item below the
    sheet's edge, then release: that item is chosen (same caveat as 6).
-9. Right-press in the window, drag off the menu into the pane's black
-   area above or left of it, release: the menu closes and nothing runs.
+9. Right-press in the window, drag over the menu's items, then off it
+   into the pane's black area (also into the gap beside a submenu),
+   release: nothing runs; the menu closes, or stays open with nothing
+   chosen (press Esc).
 10. Right-press near the window's bottom-right corner and hold until the
     whole menu shows (the picture grows), then release without moving:
     nothing runs, and the menu stays open (press Esc).

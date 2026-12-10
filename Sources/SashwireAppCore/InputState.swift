@@ -86,8 +86,10 @@ struct InputState {
         /// release stay on; nil to keep them anywhere on the frame.
         let area: RoundedFrame?
 
-        /// Whether the mapping changed since its press or last drag.
+        /// Whether the mapping changed since its press or last drag, and
+        /// whether its last drag went onto another part, such as a menu.
         var isRemapped = false
+        var isAway = false
 
         /// `point` kept on `area`, if given, unless it lies on `allowed`.
         func kept(_ point: Point, allowed: RoundedFrame?) -> Point {
@@ -165,9 +167,8 @@ struct InputState {
         return StrayEvent(point: point, kept: kept, part: part)
     }
 
-    /// Has every button held go up where the pointer last went, unless a
-    /// drag comes first: the picture's mapping changed, so the terminal's
-    /// pointer, unmoved, may now lie over something else.
+    /// The picture's mapping changed: each button held goes up where the
+    /// pointer last went, unless a drag comes first.
     mutating func noteRemap() {
         for index in buttons.indices {
             buttons[index].isRemapped = true
@@ -313,7 +314,8 @@ struct InputState {
 
     /// An up that can't be mapped, or left unmoved, or with no drag since
     /// the mapping changed, is still posted, where the pointer last was, so
-    /// the button never stays down.
+    /// the button never stays down; either of the first two after a drag
+    /// onto another part (a menu's item), at the press, picking nothing.
     private mutating func releaseButton(
         _ event: MouseEvent, at point: Point?, allowed: RoundedFrame?
     ) -> [PostedInput] {
@@ -323,7 +325,8 @@ struct InputState {
 
         let held = buttons.remove(at: index)
         let mapped = held.isRemapped ? nil : point.map { held.kept($0, allowed: allowed) }
-        let releasePoint = mapped ?? pointer ?? held.point
+        let unmoved = held.isAway && !held.isRemapped ? held.point : pointer
+        let releasePoint = mapped ?? unmoved ?? held.point
         pointer = releasePoint
         return [Self.mouse(.up, held, at: releasePoint, flags: event.modifiers)]
     }
@@ -337,6 +340,8 @@ struct InputState {
 
         let kept = buttons[index].kept(point, allowed: allowed)
         buttons[index].isRemapped = false
+        let isAway = allowed.map { $0 != buttons[index].area && $0.contains(kept) }
+        buttons[index].isAway = isAway ?? false
         pointer = kept
         return [Self.mouse(.drag, buttons[index], at: kept, flags: event.modifiers)]
     }

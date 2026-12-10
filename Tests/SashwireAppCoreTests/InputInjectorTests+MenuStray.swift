@@ -73,13 +73,7 @@ extension InputInjectorTests.Menus {
     func dragOffUnderMenu() async throws {
         let press = Self.spot(500, 300)
         let gap = Self.spot(1200, 350)
-        let rig = try Self.rig(
-            showing: [Self.contextMenu, Self.submenu], match: nil,
-            windows: [
-                Self.menuWindow(Self.contextMenu),
-                ScreenWindow(windowID: 51, frame: Self.submenu, ownerPID: 100, layer: 101),
-                Self.documentWindow,
-            ])
+        let rig = try Self.gapRig()
 
         _ = await rig.injector.inject(Fixtures.mouse(.down, .right, at: press.pixel))
         let drag = await rig.injector.inject(Fixtures.mouse(.drag, .right, at: gap.pixel))
@@ -90,6 +84,53 @@ extension InputInjectorTests.Menus {
         #expect(
             rig.poster.posted.last
                 == Fixtures.postedMouse(.up, .right, at: press.point, clickCount: 1))
+    }
+
+    // Owner step 9: the drags reached an item, then left the menu where
+    // the last of them couldn't follow. Released where the pointer last
+    // went, the item would run.
+    @Test("a release left unmoved after a drag reached a menu goes up at the press point")
+    func releaseOffMenuAfterItem() async throws {
+        let press = Self.spot(500, 300)
+        let item = Self.spot(1050, 600)
+        let gap = Self.spot(1200, 350)
+        let rig = try Self.gapRig()
+
+        _ = await rig.injector.inject(Fixtures.mouse(.down, .right, at: press.pixel))
+        let onto = await rig.injector.inject(Fixtures.mouse(.drag, .right, at: item.pixel))
+        let off = await rig.injector.inject(Fixtures.mouse(.drag, .right, at: gap.pixel))
+        let up = await rig.injector.inject(Fixtures.mouse(.up, .right, at: gap.pixel))
+
+        #expect([onto, off, up] == [.posted, .dropped(.nothingToPost), .posted])
+        #expect(
+            rig.poster.posted.suffix(2) == [
+                Fixtures.postedMouse(.drag, .right, at: item.point, clickCount: 1),
+                Fixtures.postedMouse(.up, .right, at: press.point, clickCount: 1),
+            ])
+    }
+
+    // A drag selecting text past the window's edge is kept on it: its
+    // release ends the selection where the drag left it.
+    @Test("a release left unmoved after a drag kept on the window goes up where it was kept")
+    func releaseAfterKeptDrag() async throws {
+        let press = Self.spot(500, 300)
+        let rig = try Self.gapRig()
+
+        _ = await rig.injector.inject(Fixtures.mouse(.down, .right, at: press.pixel))
+        _ = await rig.injector.inject(
+            Fixtures.mouse(.drag, .right, at: Self.spot(1050, 600).pixel))
+        let kept = await rig.injector.inject(
+            Fixtures.mouse(.drag, .right, at: Self.spot(1050, 200).pixel))
+        let up = await rig.injector.inject(
+            Fixtures.mouse(.up, .right, at: Self.spot(1050, 200).pixel))
+
+        let edge = Point(x: 979, y: 200)
+        #expect([kept, up] == [.posted, .posted])
+        #expect(
+            rig.poster.posted.suffix(2) == [
+                Fixtures.postedMouse(.drag, .right, at: edge, clickCount: 1),
+                Fixtures.postedMouse(.up, .right, at: edge, clickCount: 1),
+            ])
     }
 
     // Neither may take a press: a release there would drop onto another
@@ -198,6 +239,19 @@ extension InputInjectorTests.Menus {
                 laterWindows: [menuWindow(cornerMenu), documentWindow], element: .menu),
             geometry: ShareGeometry(display: Fixtures.main.frame, config: try alone()))
         return (rig, grown)
+    }
+
+    // An injector showing the document, its context menu and a submenu
+    // beside it, with a gap above the submenu where nothing may take a
+    // press, whose kept point on the document the menu covers.
+    static func gapRig() throws -> InjectorRig {
+        try rig(
+            showing: [contextMenu, submenu], match: nil,
+            windows: [
+                menuWindow(contextMenu),
+                ScreenWindow(windowID: 51, frame: submenu, ownerPID: 100, layer: 101),
+                documentWindow,
+            ])
     }
 
     // An injector showing the document and its context menu, whose

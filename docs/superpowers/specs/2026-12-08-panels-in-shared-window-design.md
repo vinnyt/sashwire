@@ -222,7 +222,8 @@ a sheet hangs from its window, so the union stays close to the window.
   CAS-110, one off it goes where a press may land now, such as onto a
   menu the press opened, if decided within its deadline; otherwise a
   drag is kept only where a press would land on the pressed part, and
-  a release goes up where the pointer last went. Keys aren't
+  a release goes up where the pointer last went, or at the press after
+  a drag onto a menu. Keys aren't
   hit-tested. A matched panel or sheet focused in an app that
   isn't frontmost is the state `panelBehind`: the injector then only
   makes the app frontmost (`activate`) instead of raising the shared

@@ -23,8 +23,9 @@ enum StrayLanding: Equatable {
     /// press would land on that part.
     case kept
 
-    /// Where the pointer last went: a release goes up there, a drag is
-    /// dropped.
+    /// Where the pointer last went: a release goes up there, or at its
+    /// press if its last drag went onto another part (a menu's item), so
+    /// nothing there is picked; a drag is dropped.
     case unmoved
 
     /// The part of a window it goes onto, if decided so.
