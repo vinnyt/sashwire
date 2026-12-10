@@ -57,31 +57,38 @@ extension CaptureTrackerMenusTests {
         #expect(panels.count == 2)
     }
 
+    // CAS-110 review 3, Minor 2: reads a second apart, the last ask is a
+    // second old when the menu comes.
     @Test("the read that first finds a menu open doesn't ask for the panel or sheet")
     func noPanelReadOnMenu() async throws {
         let panels = Panels([nil])
         let reader = FakeReader(
             [Self.document, Self.withMenu, Self.withMenu, Self.document].map { .window($0) })
+        let clock = FakeInputClock()
 
         _ = try await Self.observe(
-            panels: panels, reader: reader, sleeper: FakePollSleeper(.immediate, limit: 4))
+            panels: panels, reader: reader,
+            sleeper: FakePollSleeper(.immediate, limit: 4, advancing: clock), clock: clock)
 
         #expect(panels.count == 2)
     }
 
     // A press opens menus; a release opens or closes panels and sheets.
+    // The press comes long after the panel was last asked for.
     @Test(
         "a press's follow-up reads don't ask for the panel or sheet; a release's do",
         arguments: [(ReadRequest.press, 1), (.release, 4)])
     func followUpPanelReads(request: ReadRequest, panelReads: Int) async throws {
         let panels = Panels([nil])
-        let sleeper = FakePollSleeper(.stepped)
+        let clock = FakeInputClock()
+        let sleeper = FakePollSleeper(.stepped, advancing: clock)
         let wakeup = TrackerWakeup()
-        let task = try Self.start(panels: panels, sleeper: sleeper, wakes: wakeup)
+        let task = try Self.start(panels: panels, sleeper: sleeper, clock: clock, wakes: wakeup)
 
         await sleeper.waitForParks(1)
         sleeper.advance()
         await sleeper.waitForParks(2)
+        clock.advance(by: .seconds(2))
         wakeup.ask(request)
         await sleeper.waitForParks(3)
         for _ in 0..<3 {

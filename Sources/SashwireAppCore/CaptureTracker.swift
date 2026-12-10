@@ -57,8 +57,9 @@ public struct CaptureTracker: Sendable {
     /// later. The panel or sheet isn't asked for while a menu that counts
     /// shows, since the app is tracking its menu, nor by a press's
     /// follow-ups: it is as the last read found it, though it is asked for
-    /// again once an `interval` passed on `clock` since it last was, so a
-    /// menu kept open can't hide it, however often reads come. A new
+    /// again once an `interval` passed on `clock` since it last was and
+    /// since such reads began, so a menu kept open can't hide it, however
+    /// often reads come. A new
     /// configuration goes to `apply`; a closed window ends `sink` with
     /// `.windowClosed`, one on another display with `.leftDisplay`, and a
     /// wait that fails, or a read that fails other than right after one
@@ -161,6 +162,10 @@ public struct CaptureTracker: Sendable {
         // When the panel or sheet was last asked for.
         var panelRead: ContinuousClock.Instant?
 
+        // When the current run of reads that hold it began: quiet ones, or
+        // ones finding a menu that counts open.
+        var heldSince: ContinuousClock.Instant?
+
         // The wait before the next read: the next follow-up's, if any, at
         // most `menuInterval` while a menu is open.
         var wait: Duration {
@@ -242,16 +247,18 @@ public struct CaptureTracker: Sendable {
 
     // Reads the window, then the panel or sheet shown with it, unless the
     // read is `quiet` (a press's follow-up) or finds a menu that counts
-    // open, and it was asked for less than an `interval` ago.
+    // open, and less than an `interval` passed since it was asked for or
+    // since such reads began, whichever is later. A read with none before
+    // it (the first, or the one after a failure) always asks.
     private func read(_ pace: inout Pace, quiet: Bool, _ reads: Reads) async throws(CatalogError)
         -> Reading
     {
         let snapshot = try await reader.snapshot(windowID: windowID)
         let held = Reading(snapshot: snapshot, panel: pace.last?.panel)
         let now = clock.now()
-        if pace.last != nil, let panelRead = pace.panelRead, now - panelRead < Self.interval,
-            quiet || held.isMenuOpen
-        {
+        let since = quiet || held.isMenuOpen ? pace.heldSince ?? now : nil
+        pace.heldSince = since
+        if pace.last != nil, let since, now - max(since, pace.panelRead ?? since) < Self.interval {
             return held
         }
 
