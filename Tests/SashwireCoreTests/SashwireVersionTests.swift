@@ -11,8 +11,8 @@ struct SashwireVersionTests {
         #expect(SashwireVersion.protocolVersion == 1)
     }
 
-    @Test("release version is a development build")
+    @Test("release version is the one being released")
     func releaseVersion() {
-        #expect(SashwireVersion.release == "0.4.1-dev")
+        #expect(SashwireVersion.release == "1.0.0")
     }
 }

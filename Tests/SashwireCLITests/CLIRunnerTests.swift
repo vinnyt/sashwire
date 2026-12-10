@@ -22,7 +22,7 @@ struct CLIRunnerTests {
         let (outcome, transport) = await Self.run(["--version"])
 
         #expect(outcome.exitCode == .success)
-        #expect(outcome.standardOutput == "sashwire 0.4.1-dev (protocol 1)\n")
+        #expect(outcome.standardOutput == "sashwire 1.0.0 (protocol 1)\n")
         #expect(outcome.standardError.isEmpty)
         #expect(transport.attempts == 0)
     }
