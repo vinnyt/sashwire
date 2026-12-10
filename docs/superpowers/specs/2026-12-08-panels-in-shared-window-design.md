@@ -325,8 +325,10 @@ Matching:
 
 - A panel or sheet joins the picture, and leaves it, up to about a second
   late, unless the reads a posted button release, key up or key typed
-  as text brings (CAS-110) come after the app acted. A press's reads
-  don't ask for the panel or sheet.
+  as text brings (CAS-110) come after the app acted. A press's reads,
+  and reads while a menu is open, don't ask for the panel or sheet
+  until a second has passed since such reads began and since it was
+  last asked for.
 - An app that gives its panel its own Accessibility identifier, or a
   macOS that changes AppKit's, isn't matched: its panel stays out and
   the press is dropped.
