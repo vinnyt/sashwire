@@ -27,6 +27,10 @@ public final class FakeFocus: WindowFocusing {
     /// Accessibility call would; a test waits for arrivals and releases it.
     public let raiseGate: Gate
 
+    /// The gate every Accessibility read at a point passes before it
+    /// answers, as `raiseGate` does for raises.
+    public let elementGate: Gate
+
     private let states: Mutex<[FocusState]>
     private let then: FocusState
     private let window: Rect?
@@ -51,7 +55,8 @@ public final class FakeFocus: WindowFocusing {
     /// default, of `match`'s windows over the shared window at `window`
     /// (none when nil), all the last-checked target's, on layer 0. From
     /// the second on it answers from `laterWindows` instead, if given.
-    /// Asking Accessibility there answers `element`. Raises answer
+    /// Asking Accessibility there answers `element`, after waiting at a
+    /// gate in `elements` mode. Raises answer
     /// `raise`, after waiting at a gate in `raises` mode, and activations
     /// answer `activate`. Each of these calls moves `clock`, if given, on
     /// by `callTime` before it answers, as a slow app would, and each hit
@@ -71,6 +76,7 @@ public final class FakeFocus: WindowFocusing {
         windows: [ScreenWindow]? = nil,
         laterWindows: [ScreenWindow]? = nil,
         element: ElementHit? = nil,
+        elements: Gate.Mode = .open,
         clock: FakeInputClock? = nil,
         callTime: Duration = .zero,
         hitTime: Duration = .zero
@@ -87,6 +93,7 @@ public final class FakeFocus: WindowFocusing {
         self.element = element
         self.hitTime = hitTime
         raiseGate = Gate(raises, onCancel: .keepsWaiting)
+        elementGate = Gate(elements, onCancel: .keepsWaiting)
         self.clock = clock
         self.callTime = callTime
     }
@@ -131,9 +138,11 @@ public final class FakeFocus: WindowFocusing {
         return (listed ?? defaultWindows).first { Self.holds($0.frame, point) }
     }
 
-    /// The scripted element, `hitTime` later. Not listed in `calls`.
+    /// The scripted element, once past `elementGate`, `hitTime` later.
+    /// Not listed in `calls`.
     public func element(at _: Point, of _: FocusTarget) async -> ElementHit? {
         elementReads.withLock { $0 += 1 }
+        await elementGate.pass()
         clock?.advance(by: hitTime)
         return element
     }

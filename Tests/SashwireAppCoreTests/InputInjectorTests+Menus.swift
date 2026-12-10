@@ -9,9 +9,12 @@ import Testing
 // button is released, often past the part of the window it was pressed
 // on. A drag or release off that part is decided as a press there would
 // be (the window server's hit, the frame, Accessibility's walk) and goes
-// there if a press may land there now; otherwise, or when the decision
-// ends past its deadline, it is still kept on its press's part, so a
-// release whose press was posted is always posted.
+// there if a press may land there now. A drag that nothing may take is
+// kept on its press's part, if a press there would land on that part;
+// otherwise, or when the decision ends past its deadline, it is dropped.
+// A release left so goes up where the pointer last went, so a release
+// whose press was posted is always posted
+// (InputInjectorTests+MenuStray.swift).
 extension InputInjectorTests {
     @Suite("Input injector: menus", .timeLimit(.minutes(1)))
     struct Menus {
@@ -94,9 +97,10 @@ extension InputInjectorTests {
 
         // Released there, a drag-and-drop would drop onto whatever lies
         // under the picture's empty part: another app's window, or the
-        // desktop.
-        @Test("a release past the window where no window may take it is kept on the window")
-        func releaseOffMenuKept() async throws {
+        // desktop. A press at the kept point would land on the document.
+        @Test(
+            "a drag past the window where no window may take it is kept on it, and released there")
+        func dragOffMenuKept() async throws {
             let press = Self.spot(500, 300)
             let empty = Self.spot(1050, 200)
             let rig = try Self.rig(
@@ -104,20 +108,25 @@ extension InputInjectorTests {
                 windows: [Self.menuWindow(Self.contextMenu), Self.documentWindow])
 
             _ = await rig.injector.inject(Fixtures.mouse(.down, .right, at: press.pixel))
+            let drag = await rig.injector.inject(Fixtures.mouse(.drag, .right, at: empty.pixel))
             let release = await rig.injector.inject(
                 Fixtures.mouse(.up, .right, at: empty.pixel))
 
             let kept = Point(x: 979, y: 200)
-            #expect(release == .posted)
-            #expect(rig.focus.windowReadCount == 2)
+            #expect([drag, release] == [.posted, .posted])
+            #expect(rig.focus.windowReadCount == 4)
             #expect(
-                rig.poster.posted.last
-                    == Fixtures.postedMouse(.up, .right, at: kept, clickCount: 1))
+                rig.poster.posted.suffix(2) == [
+                    Fixtures.postedMouse(.drag, .right, at: kept, clickCount: 1),
+                    Fixtures.postedMouse(.up, .right, at: kept, clickCount: 1),
+                ])
         }
 
         // The hit test waits on the main actor, and the walk on the app.
-        // The press went down, so its release must go up.
-        @Test("a drag or release whose decision ends past its deadline is kept, never dropped")
+        // The press went down, so its release must go up: where the
+        // pointer last went, not clamped onto the document under the menu
+        // (CAS-110 review 1, Important 4: that picked another item).
+        @Test("a drag whose decision ends past its deadline is dropped; a release goes up unmoved")
         func lateDecisionKept() async throws {
             let clock = FakeInputClock()
             let press = Self.spot(500, 300)
@@ -131,12 +140,11 @@ extension InputInjectorTests {
             let drag = await rig.injector.inject(Fixtures.mouse(.drag, .right, at: item.pixel))
             let up = await rig.injector.inject(Fixtures.mouse(.up, .right, at: item.pixel))
 
-            let kept = Point(x: 979, y: 547)
-            #expect([down, drag, up] == [.posted, .posted, .posted])
+            #expect([down, drag, up] == [.posted, .dropped(.nothingToPost), .posted])
             #expect(
                 rig.poster.posted.suffix(2) == [
-                    Fixtures.postedMouse(.drag, .right, at: kept, clickCount: 1),
-                    Fixtures.postedMouse(.up, .right, at: kept, clickCount: 1),
+                    Fixtures.postedMouse(.down, .right, at: press.point, clickCount: 1),
+                    Fixtures.postedMouse(.up, .right, at: press.point, clickCount: 1),
                 ])
         }
 

@@ -269,9 +269,10 @@ extension InputInjectorTests {
         }
 
         // A drag and a release off the sheet are decided too: they may go
-        // onto a menu the press opened (InputInjectorTests+Menus.swift).
+        // onto a menu the press opened (InputInjectorTests+Menus.swift). A
+        // drag that nothing may take asks again where it would be kept.
         @Test(
-            "a press, scroll, or drag or release off its press's part asks the window server once")
+            "a press, scroll, or release off its press's part asks the window server once")
         func hitReadPerPress() async throws {
             let rig = try Self.rig(match: Self.sheetMatch)
 
@@ -284,7 +285,7 @@ extension InputInjectorTests {
                 Fixtures.mouse(.scroll, .noButton, at: Self.inSheet.pixel, scrollY: 3))
 
             #expect(afterKey == 0)
-            #expect(rig.focus.windowReadCount == 4)
+            #expect(rig.focus.windowReadCount == 5)
             #expect(rig.focus.elementReadCount == 0)
         }
 

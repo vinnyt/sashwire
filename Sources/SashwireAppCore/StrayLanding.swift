@@ -1,0 +1,37 @@
+import SashwireCore
+
+/// A drag or release of a held button that maps off the part of a window
+/// its press may land on (`InputState.stray(of:geometry:)`).
+struct StrayEvent: Equatable {
+    /// Where it maps, in global points.
+    let point: Point
+
+    /// Where a drag would be kept on its press's part; nil for a release.
+    let kept: Point?
+
+    /// The part its press may land on.
+    let part: RoundedFrame
+}
+
+/// Where the injector lets a `StrayEvent` go.
+enum StrayLanding: Equatable {
+    /// Where it maps, onto this part of a window, where a press may land
+    /// now, such as a menu the press opened.
+    case onto(RoundedFrame)
+
+    /// A drag kept on its press's part (`RoundedFrame.clamped`), where a
+    /// press would land on that part.
+    case kept
+
+    /// Where the pointer last went: a release goes up there, a drag is
+    /// dropped.
+    case unmoved
+
+    /// The part of a window it goes onto, if decided so.
+    var area: RoundedFrame? {
+        guard case .onto(let area) = self else {
+            return nil
+        }
+        return area
+    }
+}

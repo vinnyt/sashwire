@@ -43,10 +43,10 @@ enum InjectionResult: Equatable {
 /// window server again, which must give the same window; it is posted
 /// only where that may take it (`FocusReport.pressArea`), and dropped
 /// anywhere else, since another window or app would take it. The
-/// button's drags and release are kept on the window it was pressed on
-/// (`RoundedFrame.clamped`), except that one off it is decided as a press
-/// there would be, and goes there if a press may land there now, such as
-/// onto a menu the press opened (`strayArea(of:by:)`).
+/// button's drags and release stay on the window it was pressed on,
+/// except where `stray(of:by:)` lets one go (`StrayLanding`); a release
+/// with no drag since the mapping changed goes up where the pointer last
+/// went (`noteFrame`).
 /// When the first check finds the panel or sheet focused in an app that
 /// isn't frontmost (`.panelBehind`), the raise only makes the app
 /// frontmost: raising the window would cover the panel. The whole wait,
@@ -171,12 +171,17 @@ actor InputInjector {
     /// configuration it shows, if not the share's first. Input is mapped
     /// onto it from now on: the terminal shows the pictures it is sent, in
     /// order, so a configuration is followed only once its first picture
-    /// goes.
+    /// goes. A button held as the mapping changes goes up where the pointer
+    /// last went, unless dragged first (`InputState.noteRemap()`).
     func noteFrame(width: Int, height: Int, config: CaptureConfig? = nil) {
+        let before = geometry
         if let config {
             geometry.reconfigure(config)
         }
         geometry.noteFrame(width: width, height: height)
+        if geometry != before {
+            inputState.noteRemap()
+        }
     }
 
     /// Posts `event`'s input, once the window is focused if it is a press.
@@ -197,9 +202,11 @@ actor InputInjector {
         }
 
         let area: RoundedFrame?
+        var stray: StrayLanding?
         switch await landing(of: event) {
         case .anywhere:
-            area = await strayArea(of: event, by: deadline)
+            area = nil
+            stray = await self.stray(of: event, by: deadline)
         case .onto(let found):
             guard dependencies.clock.now() <= deadline else {
                 return .dropped(.unfocused)
@@ -210,7 +217,7 @@ actor InputInjector {
         }
 
         let inputs = inputState.plan(
-            event, geometry: geometry, area: area, now: dependencies.clock.now())
+            event, geometry: geometry, area: area, stray: stray, now: dependencies.clock.now())
         guard !inputs.isEmpty else {
             return .dropped(.nothingToPost)
         }
@@ -290,28 +297,28 @@ actor InputInjector {
         }
     }
 
-    /// Where a drag or release off the part of a window its press landed
-    /// on (`InputState.strayPoint`) may go: where a press there may land
-    /// now (`pressArea(at:)`), such as on a menu the press opened. Nil for
-    /// any other event, and when it may go nowhere, its point changes
-    /// while it is decided, or the decision ends past `deadline`: it is
-    /// then kept on its press's part (`InputState`), never dropped, so a
-    /// posted press's release always goes up. One the injector stopped or
-    /// released meanwhile has no button held, and posts nothing.
-    private func strayArea(of event: InputEvent, by deadline: ContinuousClock.Instant) async
-        -> RoundedFrame?
+    /// Where a drag or release off its press's part goes: onto where a
+    /// press may land now, such as a menu the press opened; a drag nothing
+    /// may take, kept on its press's part where a press would land on that
+    /// part. Else unmoved, as when its point moves, its decision ends past
+    /// `deadline`, or the injector releases it meanwhile. Nil for any other
+    /// event.
+    private func stray(of event: InputEvent, by deadline: ContinuousClock.Instant) async
+        -> StrayLanding?
     {
-        guard let point = inputState.strayPoint(of: event, geometry: geometry) else {
+        guard let stray = inputState.stray(of: event, geometry: geometry) else {
             return nil
         }
 
-        let area = await pressArea(at: point)
-        guard dependencies.clock.now() <= deadline,
-            inputState.strayPoint(of: event, geometry: geometry) == point
-        else {
-            return nil
+        let area = await pressArea(at: stray.point)
+        var landing = area.map(StrayLanding.onto) ?? .unmoved
+        if area == nil, let kept = stray.kept, await pressArea(at: kept) == stray.part {
+            landing = .kept
         }
-        return area
+        let isCurrent =
+            dependencies.clock.now() <= deadline
+            && inputState.stray(of: event, geometry: geometry) == stray
+        return isCurrent ? landing : .unmoved
     }
 
     /// Where a button press or scroll maps to; `.notAPress` for any other
