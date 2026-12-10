@@ -16,9 +16,10 @@ extension CaptureTrackerMenusTests {
             frame: Fixtures.document, displays: [Fixtures.main],
             appWindows: Self.withMenu.appWindows + [CaptureTrackingMenusTests.panelWindow])
 
+        let clock = FakeInputClock()
         let run = try await Self.observe(
             panels: panels, reader: FakeReader([.window(snapshot)]),
-            sleeper: FakePollSleeper(.immediate, limit: 11))
+            sleeper: FakePollSleeper(.immediate, limit: 11, advancing: clock), clock: clock)
 
         let widened = try Self.widened()
         let panel = try #require(
@@ -28,6 +29,32 @@ extension CaptureTrackerMenusTests {
         ).filtered(.app(excluding: [42, 50]))
         #expect(panels.count == 2)
         #expect(run.applied == [widened, panel])
+    }
+
+    // CAS-110 review 2, Minor 5: key ups, or plain wakes, less than
+    // `menuInterval` apart leave no wait slept.
+    @Test("while a menu stays open, the panel or sheet is read once a second, however woken")
+    func panelReadWhileWoken() async throws {
+        let panels = Panels([nil])
+        let sleeper = FakePollSleeper(.stepped)
+        let clock = FakeInputClock()
+        let wakeup = TrackerWakeup()
+        let task = try Self.start(
+            panels: panels, reader: FakeReader([.window(Self.withMenu)]), sleeper: sleeper,
+            clock: clock, wakes: wakeup)
+
+        await sleeper.waitForParks(1)
+        sleeper.advance()
+        for wake in 1...25 {
+            await sleeper.waitForParks(wake + 1)
+            clock.advance(by: .milliseconds(50))
+            wakeup.ask(.keyUp)
+        }
+        await sleeper.waitForParks(27)
+        task.cancel()
+        await task.value
+
+        #expect(panels.count == 2)
     }
 
     @Test("the read that first finds a menu open doesn't ask for the panel or sheet")
@@ -120,12 +147,14 @@ extension CaptureTrackerMenusTests {
     }
 
     // Runs a tracker of the document, captured alone and read by `reader`,
-    // with `panels` the panels read, until its sleeper stops it.
+    // with `panels` the panels read, telling the time by `clock`, until
+    // its sleeper stops it.
     static func observe(
-        panels: Panels = Panels([nil]), reader: FakeReader, sleeper: FakePollSleeper
+        panels: Panels = Panels([nil]), reader: FakeReader, sleeper: FakePollSleeper,
+        clock: FakeInputClock = FakeInputClock()
     ) async throws -> Observed {
         let applied = WaitableList<CaptureConfig>()
-        let tracker = CaptureTracker(windowID: 42, reader: reader, sleeper: sleeper)
+        let tracker = CaptureTracker(windowID: 42, reader: reader, sleeper: sleeper, clock: clock)
         let (sink, events) = FrameSink.make()
 
         await tracker.run(
@@ -142,12 +171,14 @@ extension CaptureTrackerMenusTests {
     }
 
     // Starts a tracker of the document, captured alone and read by
-    // `reader`, with `panels` the panels read, woken by `wakes`.
+    // `reader`, with `panels` the panels read, woken by `wakes`, telling
+    // the time by `clock`.
     static func start(
         panels: Panels = Panels([nil]), reader: FakeReader = FakeReader([.window(document)]),
-        sleeper: FakePollSleeper, wakes: TrackerWakeup
+        sleeper: FakePollSleeper, clock: FakeInputClock = FakeInputClock(),
+        wakes: TrackerWakeup
     ) throws -> Task<Void, Never> {
-        let tracker = CaptureTracker(windowID: 42, reader: reader, sleeper: sleeper)
+        let tracker = CaptureTracker(windowID: 42, reader: reader, sleeper: sleeper, clock: clock)
         let (sink, _) = FrameSink.make()
         let current = try window()
         return Task {

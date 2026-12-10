@@ -49,7 +49,8 @@ struct CaptureTrackerMenusTests {
         let applied = WaitableList<CaptureConfig>()
         let reader = FakeReader([.window(Self.withMenu), .window(Self.document)])
         let tracker = CaptureTracker(
-            windowID: 42, reader: reader, sleeper: FakePollSleeper(.immediate, limit: 2))
+            windowID: 42, reader: reader, sleeper: FakePollSleeper(.immediate, limit: 2),
+            clock: FakeInputClock())
         let (sink, _) = FrameSink.make()
 
         await tracker.run(
@@ -156,7 +157,8 @@ struct CaptureTrackerMenusTests {
     ) async throws -> [Duration] {
         let sleeper = FakePollSleeper(.stepped)
         let wakeup = TrackerWakeup()
-        let tracker = CaptureTracker(windowID: 42, reader: reader, sleeper: sleeper)
+        let tracker = CaptureTracker(
+            windowID: 42, reader: reader, sleeper: sleeper, clock: FakeInputClock())
         let (sink, _) = FrameSink.make()
         let current = try window()
 
@@ -185,7 +187,8 @@ struct CaptureTrackerMenusTests {
     static func track(
         panels: Panels = Panels([nil]), reader: FakeReader, sleeper: FakePollSleeper
     ) async throws {
-        let tracker = CaptureTracker(windowID: 42, reader: reader, sleeper: sleeper)
+        let tracker = CaptureTracker(
+            windowID: 42, reader: reader, sleeper: sleeper, clock: FakeInputClock())
         let (sink, _) = FrameSink.make()
 
         await tracker.run(

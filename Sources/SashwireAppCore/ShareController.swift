@@ -237,7 +237,8 @@ struct ShareController: Sendable {
         events: AsyncStream<CaptureEvent>
     ) -> [@Sendable () async -> Void] {
         let tracker = CaptureTracker(
-            windowID: share.windowID, reader: dependencies.reader, sleeper: dependencies.sleeper)
+            windowID: share.windowID, reader: dependencies.reader, sleeper: dependencies.sleeper,
+            clock: dependencies.input.clock)
         let target = FocusTarget(pid: pid, windowID: share.windowID)
         let focus = dependencies.input.focus
         let frames: @Sendable () async -> Void = {

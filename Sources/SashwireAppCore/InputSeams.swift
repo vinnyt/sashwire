@@ -67,7 +67,7 @@ public protocol WindowFocusing: Sendable {
 }
 
 /// Tells the time input is planned at, which times double and triple
-/// clicks.
+/// clicks, and the time the capture tracker reads at.
 public protocol InputClock: Sendable {
     /// The time now.
     func now() -> ContinuousClock.Instant
