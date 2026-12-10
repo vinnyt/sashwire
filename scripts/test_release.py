@@ -2485,9 +2485,9 @@ class PrebuiltTests(ReleaseTestCase):
 
 
 class KeychainTests(ReleaseTestCase):
-    """CI's release keychain. On a self-hosted runner the Mac's own
-    keychains may hold the same identity, which the lookup would count
-    too; so the lookup and codesign use only this keychain."""
+    """CI's release keychain. Another keychain in the search list may
+    hold the same identity, which the lookup would count too; so the
+    lookup and codesign use only this keychain."""
 
     def test_the_lookup_and_signing_use_only_the_keychain(self):
         fake = self.fake()

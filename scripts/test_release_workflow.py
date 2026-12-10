@@ -7,11 +7,9 @@ uses, with, if, env and a `run: |` script.
 """
 
 import hashlib
-import os
 import re
 import shutil
 import subprocess
-import sys
 import tempfile
 import textwrap
 import typing
@@ -20,7 +18,6 @@ from pathlib import Path, PurePosixPath
 
 import build_app
 import release
-import runner_session
 import sparkle_bundle
 import sparkle_tools
 
@@ -51,59 +48,6 @@ BUILD_OUTPUT = "sha256: ${{ steps.build.outputs.sha256 }}"
 BUILD_SHA256 = "${{ needs.build.outputs.sha256 }}"
 DOWNLOADED_ARCHIVE = '"$RUNNER_TEMP/build/sashwire-build.tar"'
 PREBUILT = '"$RUNNER_TEMP/prebuilt"'
-# How the build job's last step lists its leftovers: the runner user's
-# processes, by arguments (never environments), that name the checkout,
-# matched as a fixed string, with a PID that is neither 0 or 1, nor its
-# own shell or that shell's parent.
-LIST_PROCESSES = 'listed=$(ps -ww -U "$uid" -o pid=,args=) || return'
-IN_CHECKOUT = 'left=$(printf \'%s\\n\' "$listed" | grep -F -- "$GITHUB_WORKSPACE/" \\'
-LEFT_OUT = (
-    "| awk -v self=\"$$\" -v parent=\"$PPID\" "
-    "'$1 ~ /^[0-9]+$/ && $1 > 1 && $1 != self && $1 != parent' \\"
-)
-# Its first lines, before anything lists a process: a checkout path that
-# could name more than this job's checkout stops it (an echo line, any
-# text, comes before each exit).
-FAIL_SAFE = (
-    'case "$GITHUB_WORKSPACE/" in',
-    "*[!abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789._/-]*) workspace=bad ;;",
-    "*/./* | */../* | *//*) workspace=bad ;;",
-    "/?*/?*/) workspace=ok ;;",
-    "*) workspace=bad ;;",
-    "esac",
-    'case "$HOME/" in',
-    '"$GITHUB_WORKSPACE"/*) workspace=bad ;;',
-    "esac",
-    'if [ "$workspace" != ok ] || [ ! -d "$GITHUB_WORKSPACE/.git" ]; then',
-    "exit 1",
-    "fi",
-    'if [ "$(cd "$GITHUB_WORKSPACE" && pwd -P)" != "$GITHUB_WORKSPACE" ]; then',
-    "exit 1",
-    "fi",
-    'head=$(git -C "$GITHUB_WORKSPACE" rev-parse --verify --quiet HEAD) || head=',
-    'if [ -z "$head" ] || [ "$head" != "$GITHUB_SHA" ]; then',
-    "exit 1",
-    "fi",
-)
-# A git with no configuration but the checkout's own, and a fixed author.
-STAND_IN_GIT = {
-    "PATH": "/usr/bin:/bin",
-    "GIT_CONFIG_NOSYSTEM": "1",
-    "GIT_CONFIG_GLOBAL": "/dev/null",
-    "GIT_AUTHOR_NAME": "Stand-in",
-    "GIT_AUTHOR_EMAIL": "stand-in@example.invalid",
-    "GIT_COMMITTER_NAME": "Stand-in",
-    "GIT_COMMITTER_EMAIL": "stand-in@example.invalid",
-}
-# The only kills it may run: TERM, then KILL, to the PIDs it listed.
-ALLOWED_KILLS = (
-    "kill $(printf '%s\\n' \"$left\" | awk '{ print $1 }') || true",
-    "kill -KILL $(printf '%s\\n' \"$left\" | awk '{ print $1 }') || true",
-)
-# Programs that pick processes by name, and interpreters, which could
-# signal any process, which the step must not run.
-NAME_KILLERS = {"pkill", "pgrep", "killall"}
-INTERPRETERS = re.compile(r"(perl|python)[\d.]*|osascript")
 # GitHub runs a `shell: bash` script as this, with the script's path last.
 GITHUB_BASH = ("/bin/bash", "--noprofile", "--norc", "-eo", "pipefail")
 SECRET_NAMES = {
@@ -179,7 +123,7 @@ BUCKET_SECRET_LENGTHS = {"R2_ACCESS_KEY_ID": 32, "R2_SECRET_ACCESS_KEY": 64}
 # Where release.py copies the zip and the feed it published, and the
 # folder the release job uploads.
 PUBLISHED = '"$RUNNER_TEMP/github-release"'
-# Where release.py makes its work folder (TMPDIR), from CI and the Mac.
+# Where release.py makes its work folder (TMPDIR) on the Mac.
 WORK_ROOT = '"$HOME/.sashwire-release-work"'
 # What a release used to reach the site repository with (CAS-101): a
 # deploy key in an SSH agent, and a clone.
@@ -188,59 +132,28 @@ SITE_TRACES = ("SITE_DEPLOY_KEY", "SITE_HOST_KEY", "ssh-agent", "ssh-add", "git 
 # CI and releases build on Xcode 27.2 (27B52), the Xcode that built 0.1.0
 # on the owner's Mac. macos-26's newest Xcode, 26.6, fails the universal
 # build on the lint plugins ("reference to a missing target"), so the
-# v0.2.0 release stopped at its build. The release's Mac jobs run on the
-# owner's Mac (docs/RUNNER.md), whose Xcode 27.2 is Xcode.app;
-# DEVELOPER_DIR selects it without sudo. CI runs on GitHub's standard
-# xcode-27 image, never on the owner's Mac, where a pull request's code,
-# a fork's included, would run. Xcode 27.2 isn't that image's default, so
-# CI selects Xcode_27.2.app first. Either way the toolchain step checks
-# the version, so another Xcode stops the job.
-CI_RUNNER = "xcode-27"
-CI_SELECT_XCODE = "sudo xcode-select --switch /Applications/Xcode_27.2.app"
-# build and release run only on a just-in-time runner runner_session.py
-# starts, the only one with this label: no other runner takes them, and
-# it takes no CI job.
-RELEASE_LABEL = "sashwire-release"
-RELEASE_RUNNER = f"[self-hosted, {RELEASE_LABEL}]"
-# github-release, which holds no key, runs on GitHub's own runner.
-HOSTED_RUNNER = "ubuntu-24.04"
-# The runner's own macOS user (docs/RUNNER.md), a standard user, not the
-# owner's: a job there can't reach the owner's keychains, SSH keys or
-# home. The one name the workflows, these tests,
-# scripts/check_runner_user.py and scripts/runner_session.py use.
-RUNNER_USER = "sashwire-runner"
-RUNNER_HOME = f"/Users/{RUNNER_USER}"
-# Each job on the Mac starts with this step, before any checkout or key.
-# It takes the user and home from its env, and fails unless the job runs
-# as that user, a standard one, with that HOME, which it can list; in a
-# session of its own, not another user's login session; and unable to
-# list or enter any other person's home. RunnerUserStepTests runs it.
-RUNNER_USER_STEP = "Runner user"
-RUNNER_USER_ID = "runner-user"
-RUNNER_USER_ENV = {"EXPECTED_USER": RUNNER_USER, "EXPECTED_HOME": RUNNER_HOME}
-# A step that runs after a failure too runs only once Runner user has
-# passed: else it would run as whoever started the runner.
-AFTER_RUNNER_USER = f"always() && steps.{RUNNER_USER_ID}.outcome == 'success'"
-# What it runs, each by its absolute path: a PATH without /bin or with a
-# folder of the job's own can't change what answers.
-GUARD_TOOLS = {"/usr/bin/id", "/usr/bin/dsmemberutil", "/bin/ls", "/bin/launchctl", "/usr/bin/dscacheutil"}
-CHECK_RUNNER_USER = (
-    "user=$(/usr/bin/id -un) || user=",
-    'if [ "$user" != "$EXPECTED_USER" ]; then',
-    'membership=$(/usr/bin/dsmemberutil checkmembership -U "$EXPECTED_USER" -G admin) || membership=',
-    'if [ "$HOME" != "$EXPECTED_HOME" ] || ! /bin/ls -A -- "$HOME" > /dev/null 2>&1; then',
-    "manager=$(/bin/launchctl manageruid) || manager=",
-    'if [ "$manager" != 0 ] && [ "$manager" != "$uid" ]; then',
-    "users=$(/usr/bin/dscacheutil -q user) || users=",
-    'if [ -r "$dir" ] || [ -x "$dir" ] || /bin/ls -A -- "$dir" > /dev/null 2>&1 '
-    '|| (cd -- "$dir") 2> /dev/null; then',
-)
-SELECT_XCODE = "DEVELOPER_DIR: /Applications/Xcode.app/Contents/Developer"
+# v0.2.0 release stopped at its build. Every Mac job, CI's and the
+# release's, runs on GitHub's standard xcode-27 image, free for public
+# repositories. Xcode 27.2 isn't that image's default, so each job's
+# toolchain step selects Xcode_27.2.app first, then checks the version, so
+# another Xcode stops the job.
+MAC_RUNNER = "xcode-27"
+SELECT_XCODE = "sudo xcode-select --switch /Applications/Xcode_27.2.app"
+# github-release, which holds no key, runs on GitHub's Linux image.
+LINUX_RUNNER = "ubuntu-24.04"
+# What a job may ask for: one of GitHub's own images, where each job gets
+# a new virtual machine that is gone when it ends.
+GITHUB_RUNNERS = ([MAC_RUNNER], [LINUX_RUNNER])
+# Labels of self-hosted runners: `self-hosted`, which each has, and
+# `sashwire-release`, which this repository's release runners once had.
+# No line of any workflow names either, in any case, comments included.
+SELF_HOSTED_LABELS = ("self-hosted", "sashwire-release")
 # With it, xcrun and the /usr/bin tools it stands in for (python3, git,
-# strip) skip its lookup cache, which sandboxed SwiftPM plugins can write.
+# strip) skip its lookup cache, in the per-user temporary folder, which
+# sandboxed SwiftPM manifests and plugins can write. Only the build job
+# runs package code, so only it needs it.
 NO_XCRUN_CACHE = 'xcrun_nocache: "1"'
-# The env of both release jobs.
-RELEASE_JOB_ENV = ["      " + SELECT_XCODE, "      " + NO_XCRUN_CACHE]
+BUILD_JOB_ENV = ["      " + NO_XCRUN_CACHE]
 CHECK_XCODE = (
     "xcode=$(xcodebuild -version | sed -n 1p)",
     'if [ "$xcode" != "Xcode 27.2" ]; then',
@@ -248,7 +161,7 @@ CHECK_XCODE = (
 # The release job, which runs no xcodebuild, reads the version from the
 # selected Xcode's version.plist instead.
 CHECK_XCODE_VERSION = (
-    'xcode=$(plutil -extract CFBundleShortVersionString raw "$DEVELOPER_DIR/../version.plist")',
+    'xcode=$(plutil -extract CFBundleShortVersionString raw "$(xcode-select -p)/../version.plist")',
     'if [ "$xcode" != "27.2" ]; then',
 )
 # Programs that build or run Swift package code: SwiftPM (`swift package
@@ -586,42 +499,6 @@ def writes_file(line):
     return False
 
 
-def _lists_only_the_checkout(text):
-    """Whether a script picks processes only as the build job's last step
-    must, so StopStepTests may run it: it starts with FAIL_SAFE; runs ps
-    by name (so a stub on PATH stands in for it) and only for the runner's
-    user (-U); runs grep only for fixed strings (-F); has the word kill
-    only in ALLOWED_KILLS (so no env kill, which runs /bin/kill); and
-    names nothing that picks processes by name, passes them to kill
-    (xargs) or runs code that could (perl, python, osascript)."""
-    lines = [line.strip() for line in text.splitlines()]
-    lines = [line for line in lines if line and not line.startswith("#")]
-    opening = [line for line in lines if not line.startswith("echo ")][: len(FAIL_SAFE)]
-    if tuple(opening) != FAIL_SAFE:
-        return False
-    for line in lines:
-        words = re.split(r"[\s;&|(){}`]+", line)
-        if any(PurePosixPath(word.strip("'\"")).name == "ps" and word != "ps" for word in words):
-            return False
-        if "xargs" in words or re.search(r"\bcommand\s+-\w*p", line):
-            return False
-        if re.search(r"(?<![\w-])kill\b", line) and line not in ALLOWED_KILLS:
-            return False
-        names = [PurePosixPath(word.strip("'\"")).name for word in words]
-        if any(name in NAME_KILLERS or INTERPRETERS.fullmatch(name) for name in names):
-            return False
-        for command in simple_commands(line):
-            if command.program in NAME_KILLERS:
-                return False
-            if command.program == "kill" and line not in ALLOWED_KILLS:
-                return False
-            if command.program == "ps" and "-U" not in command.arguments:
-                return False
-            if command.program == "grep" and "-F" not in command.arguments:
-                return False
-    return True
-
-
 def step_shells(lines):
     """The lines that set a step's shell, which would override the
     workflow's bash, the shell the checks above read scripts as."""
@@ -808,9 +685,9 @@ class ReleaseWorkflowTests(unittest.TestCase):
         return self.steps[self.steps.index(self.cleanup) + 1 :]
 
     def test_github_release_runs_on_githubs_runner_one_at_a_time(self):
-        # It holds no key, so it needn't run on the owner's Mac at all.
+        # It holds no key and needs no Mac: a Linux machine of its own.
         github_release = header(self.github_release_job)
-        self.assertFalse([line for line in github_release if "self-hosted" in line])
+        self.assertEqual(labels(github_release), [LINUX_RUNNER])
         concurrency = _content(block(self.github_release_job, "    concurrency:"))
         self.assertEqual(
             concurrency, ["      group: github-release", "      cancel-in-progress: false"]
@@ -827,7 +704,7 @@ class ReleaseWorkflowTests(unittest.TestCase):
         # 90 minutes covers notarization's one-hour limit and the rest.
         expected = (
             "needs: build",
-            "runs-on: " + RELEASE_RUNNER,
+            "runs-on: " + MAC_RUNNER,
             "environment: release",
             "timeout-minutes: 90",
         )
@@ -850,7 +727,7 @@ class ReleaseWorkflowTests(unittest.TestCase):
         github_release = header(self.github_release_job)
         permissions = _content(block(github_release, "    permissions:"))
         self.assertEqual(_uncommented(permissions), ["      contents: write"])
-        for line in ("needs: release", "runs-on: " + HOSTED_RUNNER):
+        for line in ("needs: release", "runs-on: " + LINUX_RUNNER):
             with self.subTest(line=line):
                 self.assertIn("    " + line, github_release)
         self.assertFalse([line for line in github_release if "environment:" in line])
@@ -863,7 +740,7 @@ class ReleaseWorkflowTests(unittest.TestCase):
         # secret, nothing that names the secrets context (comments
         # included), and read-only access.
         build = header(self.build_job)
-        self.assertIn("    runs-on: " + RELEASE_RUNNER, build)
+        self.assertIn("    runs-on: " + MAC_RUNNER, build)
         self.assertFalse([line for line in build if "environment:" in line])
         self.assertEqual([line for line in self.build_job if SECRETS_CONTEXT.search(line)], [])
         for step in self.build_steps:
@@ -879,65 +756,43 @@ class ReleaseWorkflowTests(unittest.TestCase):
         others = self.build_job + self.github_release_job
         self.assertEqual([line for line in others if SECRETS_CONTEXT.search(line)], [])
 
-    def test_each_mac_job_first_checks_it_runs_as_the_runner_user(self):
-        # Before any checkout or key, so nothing of the repository's runs
-        # as anyone else. It holds no secret and prints no user
-        # name or path but the expected ones.
+    def test_each_mac_job_starts_with_the_checkout(self):
+        # GitHub gives each job a new machine, gone when the job ends: build
+        # and release share nothing but the artifact build uploads, so
+        # nothing needs checking before the checkout.
         for name, job_steps in (("build", self.build_steps), ("release", self.steps)):
             with self.subTest(job=name):
-                first = job_steps[0]
-                self.assertEqual(first.get("name"), RUNNER_USER_STEP)
-                self.assertEqual(first.get("id"), RUNNER_USER_ID)
-                self.assertNotIn("uses", first)
-                self.assertNotIn("if", first)
-                self.assertEqual(first["env"], RUNNER_USER_ENV)
-                lines = [line.strip() for line in first["run"]]
-                for line in CHECK_RUNNER_USER:
-                    with self.subTest(line=line):
-                        self.assertIn(line, lines)
-                self.assertEqual(job_steps[1].get("uses"), CHECKOUT)
-                self.assertEqual(script(first), script(self.build_steps[0]))
-        # github-release runs on GitHub's runner, as GitHub's user.
-        names = [step.get("name") for step in self.github_release_steps]
-        self.assertNotIn(RUNNER_USER_STEP, names)
+                self.assertEqual(job_steps[0].get("uses"), CHECKOUT)
 
-    def test_the_runner_user_step_runs_each_tool_by_its_absolute_path(self):
-        text = "\n".join(line for line in script(self.build_steps[0]).splitlines() if not _is_comment(line))
-        self.assertEqual(set(re.findall(r"(?:/usr)?/s?bin/[\w.-]+", text)), GUARD_TOOLS)
-        for tool in GUARD_TOOLS:
-            name = PurePosixPath(tool).name
-            with self.subTest(tool=name):
-                bare = re.findall(rf"(?<![\w/$.{{-]){name}(?![\w=:-])", text)
-                self.assertEqual(bare, [], f"{name} run by name, not as {tool}")
-
-    def test_steps_that_always_run_wait_for_the_runner_user_step(self):
-        # After a failed Runner user, the job runs as someone else:
-        # Stop build processes would signal their processes, and Clean up
-        # touch their keychain search list.
-        for name, job_steps in (("build", self.build_steps), ("release", self.steps)):
-            always = [step for step in job_steps if "always()" in step.get("if", "")]
+    def test_each_mac_job_selects_xcode_27_2_as_ci_does(self):
+        # The toolchain step selects Xcode_27.2.app, then checks the
+        # version; no DEVELOPER_DIR. release reads the version from the
+        # selected Xcode's version.plist: it runs no xcodebuild.
+        self.assertFalse([line for line in self.lines if "DEVELOPER_DIR" in line])
+        checks = {"build": (self.build_steps, CHECK_XCODE), "release": (self.steps, CHECK_XCODE_VERSION)}
+        for name, (job_steps, check) in checks.items():
             with self.subTest(job=name):
-                self.assertTrue(always)
-                for step in always:
-                    self.assertEqual(step["if"], AFTER_RUNNER_USER, step.get("name"))
+                toolchain = find_step(job_steps, SELECT_XCODE)
+                selected = tuple(line.strip() for line in toolchain["run"][:3])
+                self.assertEqual(selected, (SELECT_XCODE, *check))
+
+    def test_only_clean_up_runs_after_a_failure(self):
+        # Every other step runs only once the steps before it passed.
+        conditional = [step for step in self.every_step() if "if" in step]
+        self.assertEqual(conditional, [self.cleanup])
 
     def test_the_build_job_builds_the_tag(self):
-        guard, checkout, on_main, toolchain, build, upload, stop = self.build_steps
+        checkout, on_main, toolchain, build, upload = self.build_steps
 
-        self.assertEqual(guard.get("name"), RUNNER_USER_STEP)
         self.assertEqual(checkout.get("uses"), CHECKOUT)
         self.assertEqual(checkout["with"].get("fetch-depth"), "0")
         self.assertIn('git merge-base --is-ancestor "$GITHUB_SHA" origin/main', script(on_main))
+        # Xcode 27.2 is checked before anything runs Swift; the log names it.
         self.assertIn("swift package resolve", script(toolchain))
-        # Xcode 27.2 is chosen for the whole job and checked before
-        # anything runs Swift; the log names it.
-        self.assertEqual(_content(block(header(self.build_job), "    env:")), RELEASE_JOB_ENV)
-        self.assertEqual(tuple(line.strip() for line in toolchain["run"][:2]), CHECK_XCODE)
         self.assertIn("xcodebuild -version", script(toolchain))
         self.assertIs(build, self.build)
         self.assertEqual(build.get("id"), "build")
         self.assertEqual(upload.get("uses"), UPLOAD_ARTIFACT)
-        self.assertEqual(stop.get("name"), "Stop build processes")
 
     def test_the_build_uploads_only_what_prebuilt_takes(self):
         # Unsigned, as --build-only leaves it, and never .build itself: an
@@ -953,7 +808,7 @@ class ReleaseWorkflowTests(unittest.TestCase):
         ]
         self.assertEqual(lines[-len(expected) :], expected)
 
-        upload = self.build_steps[-2]
+        upload = self.build_steps[-1]
         expected = {
             "name": BUILD_ARTIFACT,
             "path": "${{ runner.temp }}/sashwire-build.tar",
@@ -964,37 +819,10 @@ class ReleaseWorkflowTests(unittest.TestCase):
         }
         self.assertEqual(upload["with"], expected)
 
-    def test_the_build_job_stops_its_processes_last(self):
-        # The runner stops what still carries the job's RUNNER_TRACKING_ID;
-        # this stops the job's processes that lost it, even after a failure
-        # or a cancel, and fails the job (so release never starts) if any is
-        # left. It never matches by name: that would reach the owner's own
-        # Xcode, editor and other checkouts. StopStepTests runs it.
-        stop = self.build_steps[-1]
-        self.assertEqual(stop.get("if"), AFTER_RUNNER_USER)
-        self.assertFalse(secret_env(stop))
-        lines = [line.strip() for line in stop["run"] if line.strip()]
-        self.assertTrue(_lists_only_the_checkout(script(stop)))
-        for line in ("uid=$(id -u)", LIST_PROCESSES, IN_CHECKOUT, LEFT_OUT):
-            with self.subTest(line=line):
-                self.assertIn(line, lines)
-        expected = [
-            "leftovers",
-            'if [ -n "$left" ]; then',
-            'echo "::error::Build processes are still running (PID and arguments):"',
-            'printf \'%s\\n\' "$left"',
-            "exit 1",
-            "fi",
-        ]
-        self.assertEqual(lines[-len(expected) :], expected)
-
     def test_the_build_is_checked_before_any_key_is_written(self):
-        guard, checkout, toolchain, download, built = self.steps[:5]
+        checkout, toolchain, download, built = self.steps[:4]
 
-        self.assertEqual(guard.get("name"), RUNNER_USER_STEP)
         self.assertEqual(checkout.get("uses"), CHECKOUT)
-        self.assertEqual(_content(block(header(self.release_job), "    env:")), RELEASE_JOB_ENV)
-        self.assertEqual(tuple(line.strip() for line in toolchain["run"][:2]), CHECK_XCODE_VERSION)
         self.assertIn("spctl --status", script(toolchain))
         self.assertEqual(download.get("uses"), DOWNLOAD_ARTIFACT)
         self.assertEqual(download["with"], {"name": BUILD_ARTIFACT, "path": "${{ runner.temp }}/build"})
@@ -1022,8 +850,7 @@ class ReleaseWorkflowTests(unittest.TestCase):
         # manifests and reads the caches other jobs write, and no
         # xcodebuild, in any of its steps (CAS-105). release.py still runs
         # `xcrun swift` on its own script (test_release.py), and xcrun's
-        # uncached lookups run `xcodebuild -find` (SECURITY-MODEL.md,
-        # Known limit 16).
+        # uncached lookups run `xcodebuild -find`.
         for step in self.steps:
             for line in step["run"]:
                 with self.subTest(step=step.get("name") or step.get("uses"), line=line):
@@ -1056,6 +883,7 @@ class ReleaseWorkflowTests(unittest.TestCase):
         harmless = [
             f"python3 -I scripts/sparkle_tools.py {SPARKLE_FOLDER}",
             f"python3 -I scripts/release.py --prebuilt {PREBUILT}",
+            SELECT_XCODE,
             CHECK_XCODE_VERSION[0],
             "gatekeeper=$(spctl --status)",
             '"$swiftlint" lint --strict --quiet',
@@ -1282,7 +1110,7 @@ class ReleaseWorkflowTests(unittest.TestCase):
                 self.assertFalse(prints_environment(line))
 
     def test_every_key_file_is_written_after_umask_077(self):
-        # Created readable only by the runner's user, from the first byte.
+        # Created readable only by the job's user, from the first byte.
         writers = []
         for step in self.secret_steps():
             lines = [line.strip() for line in step["run"]]
@@ -1424,7 +1252,8 @@ class ReleaseWorkflowTests(unittest.TestCase):
     # 4
     def test_cleanup_always_runs_and_removes_every_secret(self):
         cleanup = self.cleanup
-        self.assertEqual(cleanup.get("if"), AFTER_RUNNER_USER)
+        # Even after a failure or a cancel.
+        self.assertEqual(cleanup.get("if"), "always()")
         self.assertFalse(secret_env(cleanup))
         self.assertEqual(self.steps.index(cleanup), self.steps.index(self.release) + 1)
 
@@ -1447,18 +1276,6 @@ class ReleaseWorkflowTests(unittest.TestCase):
                 self.assertFalse(secret_env(step))
                 # No `if:`, so it runs only once every step before succeeded.
                 self.assertNotIn("if", step)
-
-    def test_build_services_are_stopped_before_any_key_is_written(self):
-        # A build service the build started could outlive its step and
-        # read the keys; "no such process" (1) is fine, other errors aren't.
-        keychain = find_step(self.steps, "security create-keychain")
-        lines = [line.strip() for line in keychain["run"]]
-        first_write = next(i for i, line in enumerate(lines) if line.startswith("umask"))
-        for service in ("SWBBuildService", "XCBBuildService"):
-            with self.subTest(service=service):
-                stop = f'pkill -f {service} || [ "$?" -eq 1 ]'
-                self.assertIn(stop, lines)
-                self.assertLess(lines.index(stop), first_write)
 
     def test_secret_files_are_private_and_written_after_the_build(self):
         keychain = find_step(self.steps, "security create-keychain")
@@ -1577,34 +1394,32 @@ class ReleaseWorkflowTests(unittest.TestCase):
         self.assertIs(self.secret_steps()[0], account)
         self.assertLess(self.steps.index(account), self.steps.index(keychain))
 
-    def test_the_release_keeps_its_work_in_the_home_folder(self):
-        # release.py makes its work folder, the verifier's module cache
-        # included, in TMPDIR. SwiftPM's sandboxed plugins can write the
-        # user's, but not the home folder; and the runner empties its own
-        # temporary folder when the job ends, while a failed release is
-        # finished by hand from the work folder (docs/RELEASING.md). Made
-        # before any key, so with no umask to set (every_key_file).
-        make = f"mkdir -p -m 700 {WORK_ROOT}"
-        made = find_step(self.steps, make)
+    def test_the_release_works_in_the_jobs_own_temporary_folder(self):
+        # release.py makes its work folder in TMPDIR: here the user's
+        # temporary folder, on a machine of the job's own where no package
+        # code ran, gone with it when the job ends (docs/RELEASING.md,
+        # Reading a failure).
         lines = [line.strip() for line in self.release["run"]]
         release = next(line for line in lines if "scripts/release.py" in line)
 
-        self.assertEqual(script(made).strip(), make)
-        self.assertEqual(made["env"], {})
-        self.assertLess(self.steps.index(made), self.steps.index(self.secret_steps()[0]))
+        self.assertTrue(release.startswith("python3 -I scripts/release.py "), release)
         self.assertNotIn("TMPDIR", self.release["env"])
-        self.assertLess(lines.index(f"work_root={WORK_ROOT}"), lines.index(release))
-        self.assertTrue(release.startswith('TMPDIR="$work_root" python3 -I scripts/release.py '))
+        self.assertNotIn(".sashwire-release-work", self.text)
 
-    def test_no_step_reads_xcruns_cache(self):
-        # Plugins can write it, and it names the tool xcrun runs: python3
-        # itself, git (actions/checkout's too), and every tool release.py
-        # runs. Set for each job; no step sets it otherwise.
-        for name, lines in {"build": self.build_job, "release": self.release_job}.items():
-            with self.subTest(job=name):
-                self.assertEqual(_content(block(header(lines), "    env:")), RELEASE_JOB_ENV)
-                for step in steps(lines):
-                    self.assertNotIn("xcrun_nocache", step["env"])
+    def test_only_the_build_job_skips_xcruns_cache(self):
+        # SwiftPM's sandboxed manifests and plugins can write it, and it
+        # names the tool xcrun runs: python3 itself, git, swift and the
+        # tools release.py runs. Set for the whole build job, as Build's
+        # lookups come after Toolchain and packages ran manifests; no step
+        # sets it otherwise. release runs no package code, on a machine
+        # where none ran, and release.py's tools skip the cache anyway
+        # (release.NO_XCRUN_CACHE).
+        self.assertEqual(_content(block(header(self.build_job), "    env:")), BUILD_JOB_ENV)
+        self.assertNotIn("    env:", header(self.release_job))
+        self.assertEqual(release.NO_XCRUN_CACHE, {"xcrun_nocache": "1"})
+        for step in self.every_step():
+            with self.subTest(step=step.get("name") or step.get("uses")):
+                self.assertNotIn("xcrun_nocache", step["env"])
 
     def test_the_live_feed_is_awaited_once_the_keys_are_gone(self):
         # Up to 10 minutes; the keys needn't wait with it. The feed it
@@ -1738,7 +1553,7 @@ class BuiltAppStepTests(unittest.TestCase):
                 self.assertFalse(self.prebuilt.exists())
 
     def test_refuses_links_and_other_kinds_at_the_top(self):
-        # A link could point --prebuilt anywhere the runner's user can read.
+        # A link could point --prebuilt anywhere the job's user can read.
         app, cli, framework = PREBUILT_ITEMS
         not_file, not_folder = "isn't a regular file", "isn't a folder"
         cases = (
@@ -1765,629 +1580,78 @@ class BuiltAppStepTests(unittest.TestCase):
                 self.assertIn(f"::error::The build artifact's {name} {error}", result.stdout)
 
 
-# Stand in for id, dsmemberutil, launchctl and dscacheutil, for
-# RunnerUserStepTests, which puts their paths in place of the step's. id
-# answers -un, -u and -Gn from the environment; dsmemberutil records its
-# arguments and answers from the environment; launchctl answers
-# manageruid; dscacheutil lists the made-up users in DIR/users. ls and cd
-# are the real ones, on folders made for each test.
-STUB_ID = """#!/bin/sh
-case "$1" in
-    -un) printf '%s\\n' "$STUB_USER" ;;
-    -u) printf '%s\\n' "$STUB_UID" ;;
-    -Gn) printf '%s\\n' "$STUB_GROUPS" ;;
-    *) exit 1 ;;
-esac
-"""
-STUB_DSMEMBERUTIL = """#!/bin/sh
-printf '%s\\n' "$*" >> 'DIR/dsmemberutil-calls'
-printf '%s\\n' "$STUB_MEMBERSHIP"
-exit "$STUB_STATUS"
-"""
-STUB_LAUNCHCTL = """#!/bin/sh
-if [ "$*" != manageruid ] || [ -z "$STUB_MANAGER" ]; then
-    exit 1
-fi
-printf '%s\\n' "$STUB_MANAGER"
-"""
-STUB_DSCACHEUTIL = """#!/bin/sh
-if [ "$*" != "-q user" ]; then
-    exit 1
-fi
-cat 'DIR/users'
-exit "$STUB_USERS_STATUS"
-"""
-# What dsmemberutil says of a user outside the group.
-NOT_ADMIN = "user is not a member of the group"
-# The made-up runner user's UID.
-RUNNER_UID = "502"
+def workflow_files():
+    """Every workflow, sorted."""
+    return sorted(path for path in WORKFLOWS.iterdir() if path.suffix in (".yml", ".yaml"))
 
 
-def user_record(name, uid, home):
-    """One user as `dscacheutil -q user` lists it."""
-    fields = (f"name: {name}", "password: ********", f"uid: {uid}", "gid: 20", f"dir: {home}")
-    return "\n".join(fields) + f"\nshell: /bin/zsh\ngecos: {name}\n\n"
+class RunnerTests(unittest.TestCase):
+    """Every job of every workflow runs on one of GitHub's own images,
+    a new machine for each job, never on a self-hosted runner."""
 
+    def test_no_workflow_names_a_self_hosted_runner(self):
+        # A self-hosted runner keeps what each job leaves for the next,
+        # and would run a pull request's code, a fork's included, on its
+        # machine. GitHub matches labels in any case, so no line of any
+        # workflow, comments included, may name one.
+        for workflow in workflow_files():
+            lines = workflow.read_text(encoding="utf-8").splitlines()
+            named = [
+                (number, line)
+                for number, line in enumerate(lines, start=1)
+                if any(label in line.lower() for label in SELF_HOSTED_LABELS)
+            ]
+            with self.subTest(workflow=workflow.name):
+                self.assertEqual(named, [])
 
-@unittest.skipUnless(Path(GITHUB_BASH[0]).exists(), "needs bash")
-@unittest.skipIf(os.geteuid() == 0, "root can list and enter any folder")
-class RunnerUserStepTests(unittest.TestCase):
-    """Runs the Mac jobs' first step as GitHub would, with stand-ins for
-    id, dsmemberutil, launchctl and (but in one test) dscacheutil, and the
-    real ls and cd on folders made for each test: it passes only for the
-    runner's own user, a standard one, with its own HOME, which it can
-    list, in a session of its own, that can neither list nor enter any
-    other person's home; of others it names only a home outside /Users
-    it can open, with its UID, never a name or a home in /Users."""
-
-    @classmethod
-    def setUpClass(cls):
-        lines = RELEASE_WORKFLOW.read_text(encoding="utf-8").splitlines()
-        cls.step = steps(job(lines, "build"))[0]
-
-    def setUp(self):
-        temp = tempfile.TemporaryDirectory()
-        self.addCleanup(temp.cleanup)
-        self.root = Path(temp.name)
-        if re.search(r"[^\w/.-]", str(self.root)):
-            self.skipTest(f"the temporary folder's path ({self.root}) won't stand in for a tool's")
-        self.stubs = self.root / "stubs"
-        self.stubs.mkdir()
-        self.home = self.folder("runner", 0o700)
-        # Another person's home, closed to everyone but its owner.
-        self.closed = self.folder("closed", 0o000)
-        self.users = [
-            user_record("_daemon", "200", "/var/empty"),
-            user_record("nobody", "-2", "/var/empty"),
-            user_record("person", "501", self.closed),
-            user_record(RUNNER_USER, RUNNER_UID, self.home),
-        ]
-
-    def folder(self, name, mode):
-        path = self.root / name
-        path.mkdir()
-        path.chmod(mode)
-        # Open again, so the temporary folder can be removed.
-        self.addCleanup(path.chmod, 0o700)
-        return path
-
-    def run_step(self, user=RUNNER_USER, uid=RUNNER_UID, groups="staff everyone", membership=NOT_ADMIN,
-                 status=0, home=None, manager="0", users_status=0, real_dscacheutil=False):
-        """Runs the step as `user` (`uid`) in `groups`, with dsmemberutil
-        saying `membership` and exiting `status`, HOME `home` (the made-up
-        runner home when None), launchctl's manageruid `manager`, and
-        dscacheutil listing self.users and exiting `users_status`, or the
-        real dscacheutil."""
-        stubs = {
-            "/usr/bin/id": STUB_ID,
-            "/usr/bin/dsmemberutil": STUB_DSMEMBERUTIL,
-            "/bin/launchctl": STUB_LAUNCHCTL,
+    def test_every_job_runs_on_githubs_images(self):
+        # An allowlist, as labels such as [macOS, ARM64] could pick a
+        # self-hosted runner too. labels() fails on a runs-on it can't
+        # read. The Mac jobs run on xcode-27, github-release on Linux.
+        expected = {
+            ("ci.yml", "test"): [MAC_RUNNER],
+            ("release.yml", "build"): [MAC_RUNNER],
+            ("release.yml", "release"): [MAC_RUNNER],
+            ("release.yml", "github-release"): [LINUX_RUNNER],
         }
-        if not real_dscacheutil:
-            stubs["/usr/bin/dscacheutil"] = STUB_DSCACHEUTIL
-        text = script(self.step)
-        for tool, stub in stubs.items():
-            path = self.stubs / PurePosixPath(tool).name
-            path.write_text(stub.replace("DIR", str(self.stubs)), encoding="utf-8")
-            path.chmod(0o700)
-            self.assertIn(tool, text)
-            text = text.replace(tool, str(path))
-            self.assertNotIn(tool, text)
-        (self.stubs / "users").write_text("".join(str(record) for record in self.users), encoding="utf-8")
+        workflows = workflow_files()
+        self.assertLessEqual({CI_WORKFLOW, RELEASE_WORKFLOW}, set(workflows))
+        seen = set()
+        for workflow in workflows:
+            lines = workflow.read_text(encoding="utf-8").splitlines()
+            for line in _content(block(lines, "jobs:")):
+                if _indent(line) != 2:
+                    continue
 
-        env = {
-            "PATH": "/usr/bin:/bin",
-            "LANG": "en_US.UTF-8",
-            "HOME": str(self.home if home is None else home),
-            "STUB_USER": user,
-            "STUB_UID": uid,
-            "STUB_GROUPS": groups,
-            "STUB_MEMBERSHIP": membership,
-            "STUB_STATUS": str(status),
-            "STUB_MANAGER": manager,
-            "STUB_USERS_STATUS": str(users_status),
-            **self.step["env"],
-            # The made-up runner home in place of /Users/sashwire-runner.
-            "EXPECTED_HOME": str(self.home),
+                name = line.strip().rstrip(":")
+                seen.add((workflow.name, name))
+                with self.subTest(workflow=workflow.name, job=name):
+                    asked = labels(job(lines, name))
+                    self.assertIn(asked, GITHUB_RUNNERS)
+                    self.assertEqual(asked, expected.get((workflow.name, name), asked))
+        self.assertLessEqual(set(expected), seen)
+
+    def test_labels_refuses_a_runs_on_it_cant_read(self):
+        # So no runs-on goes unchecked: GitHub reads each of these, and
+        # some pick a runner by group or by a value set elsewhere.
+        self.assertEqual(labels(["  a:", "    runs-on: xcode-27"]), ["xcode-27"])
+        self.assertEqual(labels(["    runs-on: [macOS, ARM64]"]), ["macOS", "ARM64"])
+        unreadable = {
+            "none": ["    name: a"],
+            "two": ["    runs-on: xcode-27", "    runs-on: [macOS, ARM64]"],
+            "block list": ["    runs-on:", "      - macOS"],
+            "group": ["    runs-on:", "      group: mac"],
+            "flow mapping": ["    runs-on: {group: mac}"],
+            "expression": ["    runs-on: ${{ matrix.os }}"],
+            "quoted": ['    runs-on: "macOS"'],
+            "quoted key": ['    "runs-on": xcode-27'],
+            "comment": ["    runs-on: xcode-27 # or macOS"],
+            "empty list": ["    runs-on: []"],
+            "nested": ["      runs-on: xcode-27"],
         }
-        path = self.stubs / "step.sh"
-        path.write_text(text, encoding="utf-8")
-        return subprocess.run([*GITHUB_BASH, str(path)], env=env, capture_output=True, text=True, timeout=60)
-
-    def calls(self, name):
-        path = self.stubs / name
-        return path.read_text(encoding="utf-8").splitlines() if path.exists() else []
-
-    def assert_refused(self, result, error, *unprinted):
-        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
-        self.assertTrue(result.stdout.startswith("::error::"), result.stdout)
-        self.assertIn(error, result.stdout)
-        for text in unprinted:
-            self.assertNotIn(str(text), result.stdout + result.stderr)
-
-    def test_passes_for_the_runner_user_that_can_open_no_other_home(self):
-        for manager in ("0", RUNNER_UID):
-            with self.subTest(manager=manager):
-                result = self.run_step(manager=manager)
-
-                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-                self.assertEqual(result.stdout + result.stderr, "")
-        self.assertEqual(self.calls("dsmemberutil-calls")[0], f"checkmembership -U {RUNNER_USER} -G admin")
-
-    def test_looks_only_at_users_homes(self):
-        # /Users/Shared, which anyone may write to, is no one's home: a
-        # folder made there can't stop a release.
-        shared = Path("/Users/Shared")
-        if not os.access(shared, os.R_OK | os.X_OK):
-            self.skipTest("/Users/Shared can't be listed here")
-        readable = self.folder("daemon-home", 0o755)
-        self.users.append(user_record("_service", "250", readable))
-
-        result = self.run_step()
-
-        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-
-    def test_refuses_any_other_user_without_naming_it(self):
-        for user in ("someone-else", "", f"{RUNNER_USER}2"):
-            with self.subTest(user=user):
-                result = self.run_step(user=user)
-
-                error = f"::error::This job doesn't run as {RUNNER_USER}"
-                self.assert_refused(result, error, *([user] if user else []))
-                self.assertEqual(self.calls("dsmemberutil-calls"), [])
-
-    def test_refuses_an_administrator(self):
-        cases = {
-            "admin by dsmemberutil": ("staff everyone", "user is a member of the group", 0),
-            "admin by id": ("staff admin everyone", NOT_ADMIN, 0),
-            "wheel by id": ("staff wheel", NOT_ADMIN, 0),
-            "operator by id": ("staff operator", NOT_ADMIN, 0),
-            "groups unreadable": ("staff", "User not found", 7),
-        }
-        for case, (groups, membership, status) in cases.items():
-            with self.subTest(case=case):
-                result = self.run_step(groups=groups, membership=membership, status=status)
-
-                self.assert_refused(result, "it must be a standard user")
-
-    def test_refuses_another_home_folder_without_naming_it(self):
-        result = self.run_step(home="/Users/someone-else")
-
-        self.assert_refused(result, f"::error::HOME isn't {RUNNER_USER}'s home folder", "someone-else")
-
-    def test_refuses_a_home_it_cant_list(self):
-        # The control: if it can't list its own home, a closed home
-        # elsewhere would prove nothing.
-        self.home.chmod(0o300)
-
-        result = self.run_step()
-
-        self.assert_refused(result, "or this job can't list it")
-
-    def test_refuses_another_users_login_session(self):
-        # sudo -u keeps the owner's (manageruid 501); a LaunchDaemon has
-        # launchd's own (0).
-        for manager in ("501", ""):
-            with self.subTest(manager=manager):
-                result = self.run_step(manager=manager)
-
-                self.assert_refused(result, "::error::This job runs in another user's login session")
-
-    def test_refuses_a_person_home_it_can_list_or_enter_without_naming_the_person(self):
-        # The made-up home is outside /Users, so the error names it
-        # (test_names_a_home_outside_users_and_why); a home in /Users it
-        # never names (test_counts_a_home_in_users_whatever_its_uid).
-        self.users[2] = user_record("made-up-person", "501", self.closed)
-        cases = {"listed": 0o755, "entered": 0o100, "listed, not entered": 0o400}
-        for case, mode in cases.items():
-            with self.subTest(case=case):
-                self.closed.chmod(mode)
-
-                result = self.run_step()
-
-                error = "::error::This job can open the home folder of UID 501"
-                self.assert_refused(result, error, "made-up-person")
-
-    def test_names_a_home_outside_users_and_why(self):
-        # Such as /var/empty, which every user may list, given to an
-        # account from UID 501 up: no person's folder, so it is named.
-        if not os.access("/var/empty", os.R_OK):
-            self.skipTest("/var/empty can't be listed here")
-        self.users.append(user_record("made-up-service", "502", "/var/empty"))
-
-        result = self.run_step()
-
-        error = (
-            "::error::This job can open the home folder of UID 502, /var/empty, outside /Users: "
-            "an account from UID 501 up counts as a person's"
-        )
-        self.assert_refused(result, error, "made-up-service")
-
-    def test_counts_a_home_in_users_whatever_its_uid(self):
-        self.users.append(user_record("hidden-admin", "400", "/Users/Shared"))
-        if not os.access("/Users/Shared", os.R_OK):
-            self.skipTest("/Users/Shared can't be listed here")
-
-        result = self.run_step()
-
-        error = "::error::This job can open another person's home folder"
-        self.assert_refused(result, error, "/Users/Shared", "hidden-admin", "UID 400")
-
-    def test_refuses_a_person_whose_home_it_cant_tell(self):
-        for home in ("", "relative/home"):
-            with self.subTest(home=home):
-                self.users[2] = user_record("person", "501", home)
-
-                result = self.run_step()
-
-                self.assert_refused(result, "::error::Can't tell where another person's home folder is")
-
-    def test_refuses_a_user_list_without_itself(self):
-        # The control for the list: a list that fails or leaves the runner
-        # out would leave every other home unchecked.
-        cases = {
-            "not listed": (self.users[:3], 0),
-            "another uid": (self.users[:3] + [user_record(RUNNER_USER, "503", self.home)], 0),
-            "another home": (self.users[:3] + [user_record(RUNNER_USER, RUNNER_UID, self.closed)], 0),
-            "list fails": ([], 1),
-        }
-        for case, (users, status) in cases.items():
-            with self.subTest(case=case):
-                self.users = users
-
-                result = self.run_step(users_status=status)
-
-                error = f"::error::The list of users doesn't show {RUNNER_USER} with this HOME"
-                self.assert_refused(result, error)
-
-    def test_the_real_list_refuses_the_user_running_these_tests(self):
-        # With the real dscacheutil, ls and cd: whoever runs the tests can
-        # open their own home, so a job running as them would be refused.
-        if str(Path.home()) == RUNNER_HOME:
-            self.skipTest("runs as the runner's user")
-
-        result = self.run_step(real_dscacheutil=True)
-
-        self.assert_refused(result, "::error::This job can open another person's home folder", Path.home())
-
-
-# Stands in for ps, first on PATH: records each call's arguments, then
-# lists the made-up processes in LISTING ("PID behaviour arguments"
-# lines) as `ps -o pid=,args=` would.
-STUB_PS = """#!/bin/sh
-printf '%s\\n' "$*" >> 'DIR/ps-calls'
-while read -r pid behaviour args; do
-    printf '%6s %s\\n' "$pid" "$args"
-done < 'DIR/listing'
-"""
-# Stands in for sleep: the step's waits take no time.
-STUB_SLEEP = "#!/bin/sh\nexit 0\n"
-# Loaded through BASH_ENV, it replaces bash's kill builtin, so the step
-# signals nothing: it records each call and drops from LISTING what that
-# signal would end. A made-up process "dies" on TERM, a "stubborn" one
-# only on KILL, and a "stuck" one never.
-STUB_KILL = """kill() {
-    local signal pid
-    printf '%s\\n' "$*" >> 'DIR/kills'
-    signal=TERM
-    if [ "$1" = -KILL ]; then
-        signal=KILL
-        shift
-    fi
-    for pid in "$@"; do
-        /usr/bin/awk -v pid="$pid" -v signal="$signal" \\
-            '$1 != pid || $2 == "stuck" || ($2 == "stubborn" && signal == "TERM")' \\
-            'DIR/listing' > 'DIR/listing.new'
-        /bin/mv 'DIR/listing.new' 'DIR/listing'
-    done
-}
-"""
-# Made-up PIDs, above macOS's PID_MAX (99999): no process has one.
-FIRST_PID = 4_000_001
-
-
-@unittest.skipUnless(
-    all(Path(tool).exists() for tool in (GITHUB_BASH[0], "/usr/bin/awk", "/usr/bin/grep")),
-    "needs bash, awk and grep",
-)
-class StopStepTests(unittest.TestCase):
-    """Runs the build job's Stop build processes script as GitHub would,
-    with a made-up checkout (a git repository of one commit), against
-    made-up processes only: ps and sleep are stubs first on PATH, and
-    kill a function that signals nothing. It never lists or signals a
-    real process. Each run first checks that the script passes
-    _lists_only_the_checkout and that ps, sleep and kill are the stubs,
-    and refuses to run otherwise."""
-
-    @classmethod
-    def setUpClass(cls):
-        lines = RELEASE_WORKFLOW.read_text(encoding="utf-8").splitlines()
-        cls.script = script(steps(job(lines, "build"))[-1])
-
-        # A git checkout of one commit, which checkout() copies.
-        template = tempfile.TemporaryDirectory()
-        cls.addClassCleanup(template.cleanup)
-        cls.template = Path(template.name) / "checkout"
-        cls.template.mkdir()
-        env = {**STAND_IN_GIT, "HOME": template.name}
-        for command in (
-            ["git", "init", "-q"],
-            ["git", "commit", "-q", "--allow-empty", "-m", "Stand-in"],
-            ["git", "rev-parse", "HEAD"],
-        ):
-            result = subprocess.run(
-                command, cwd=cls.template, env=env, capture_output=True, text=True, check=True, timeout=60
-            )
-        cls.sha = result.stdout.strip()
-
-    def setUp(self):
-        temp = tempfile.TemporaryDirectory()
-        self.addCleanup(temp.cleanup)
-        # Resolved: the step refuses a checkout reached through a link, and
-        # macOS's temporary folders are behind the /var and /tmp links.
-        self.temp = Path(temp.name).resolve()
-        if ":" in str(self.temp):
-            self.skipTest(f"a ':' in the temporary folder ({self.temp}) would break PATH")
-        # The checkouts' own folder, in characters the step accepts in a
-        # checkout path, whatever TMPDIR holds.
-        checkouts = tempfile.TemporaryDirectory(dir="/tmp")
-        self.addCleanup(checkouts.cleanup)
-        self.checkouts = Path(checkouts.name).resolve()
-        self.stubs = self.temp / "stubs"
-        self.stubs.mkdir()
-        self.home = self.temp / "home"
-        self.home.mkdir()
-        self.workspace = self.checkout(self.checkouts / "work" / "sashwire")
-        self.listing = []
-
-    def checkout(self, path):
-        """Makes `path` a git checkout at self.sha; returns `path`."""
-        path.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copytree(self.template, path, symlinks=True)
-        return path
-
-    def process(self, arguments, behaviour="dies"):
-        """Adds a made-up process; returns its PID."""
-        pid = FIRST_PID + len(self.listing)
-        self.listing.append(f"{pid} {behaviour} {arguments}")
-        return pid
-
-    def write_stubs(self):
-        def write(name, text, mode):
-            path = self.stubs / name
-            path.write_text(text.replace("DIR", str(self.stubs)), encoding="utf-8")
-            path.chmod(mode)
-            return path
-
-        write("listing", "".join(line + "\n" for line in self.listing), 0o600)
-        return {
-            "ps": write("ps", STUB_PS, 0o700),
-            "sleep": write("sleep", STUB_SLEEP, 0o700),
-            "kill": write("kill.bash", STUB_KILL, 0o600),
-        }
-
-    def run_step(self, workspace=None, home=None, sha=None):
-        """Runs the script with the stubs, GITHUB_WORKSPACE set to
-        `workspace` (the checkout when None), GITHUB_SHA to `sha` (its
-        commit when None), either unset when UNSET, and HOME to `home`
-        (the made-up home folder when None). Fails, running nothing,
-        unless ps, sleep and kill are the stubs."""
-        if not _lists_only_the_checkout(self.script):
-            self.fail("Stop build processes picks processes another way; not running it")
-        stubs = self.write_stubs()
-        env = {
-            "PATH": f"{self.stubs}:/usr/bin:/bin",
-            "LANG": "en_US.UTF-8",
-            "HOME": str(home or self.home),
-            "BASH_ENV": str(stubs["kill"]),
-        }
-        if workspace is not UNSET:
-            env["GITHUB_WORKSPACE"] = str(self.workspace if workspace is None else workspace)
-        if sha is not UNSET:
-            env["GITHUB_SHA"] = self.sha if sha is None else sha
-
-        probe = subprocess.run(
-            [*GITHUB_BASH, "-c", "command -v ps; command -v sleep; type -t kill"],
-            env=env,
-            capture_output=True,
-            text=True,
-            timeout=60,
-        )
-        expected = [str(stubs["ps"]), str(stubs["sleep"]), "function"]
-        # By line: a stub's path may hold a space.
-        if probe.stdout.splitlines() != expected:
-            found = f"{probe.returncode}, {probe.stdout!r}, {probe.stderr!r}"
-            self.fail(f"the stubs aren't what the step would run ({found}); not running it")
-
-        step = self.temp / "step.sh"
-        step.write_text(self.script, encoding="utf-8")
-        return subprocess.run(
-            [*GITHUB_BASH, str(step)],
-            env=env,
-            cwd=self.checkouts,
-            capture_output=True,
-            text=True,
-            timeout=60,
-        )
-
-    def calls(self, name):
-        path = self.stubs / name
-        return path.read_text(encoding="utf-8").splitlines() if path.exists() else []
-
-    def left(self):
-        return [int(line.split()[0]) for line in self.calls("listing")]
-
-    def test_stops_only_what_names_the_checkout(self):
-        plugin = self.process(f"{sys.executable} {self.workspace}/.build/plugins/lint")
-        swift_build = self.process(f"swift-build --scratch-path {self.workspace}/.build -c release")
-        elsewhere = self.process(f"{sys.executable} {self.temp}/other/.build/plugins/lint")
-        # Without a slash after the checkout, it names no file in it.
-        package_path = self.process(f"swift-build --package-path {self.workspace} -c release")
-
-        result = self.run_step()
-
-        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-        self.assertEqual(self.calls("kills"), [f"{plugin} {swift_build}"])
-        self.assertEqual(self.left(), [elsewhere, package_path])
-        self.assertEqual(set(self.calls("ps-calls")), {f"-ww -U {os.getuid()} -o pid=,args="})
-
-    def test_kills_what_ignores_term_and_fails_on_what_survives(self):
-        stubborn = self.process(f"swift-build --scratch-path {self.workspace}/.build", "stubborn")
-        stuck = self.process(f"{sys.executable} {self.workspace}/.build/plugins/lint", "stuck")
-        dies = self.process(f"swift-build --scratch-path {self.workspace}/.build")
-
-        result = self.run_step()
-
-        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
-        self.assertEqual(
-            self.calls("kills"), [f"{stubborn} {stuck} {dies}", f"-KILL {stubborn} {stuck}"]
-        )
-        lines = result.stdout.splitlines()
-        error = "::error::Build processes are still running (PID and arguments):"
-        self.assertEqual(lines[0], error)
-        self.assertEqual([line.split()[0] for line in lines[1:]], [str(stuck)])
-        self.assertEqual(self.left(), [stuck])
-
-    def test_reads_the_checkout_path_literally(self):
-        # A "." in it matches only a ".", not any character.
-        self.workspace = self.checkout(self.checkouts / "work" / "sash.wire")
-        lookalike = self.process(f"{sys.executable} {self.checkouts}/work/sashXwire/.build/x")
-
-        result = self.run_step()
-
-        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-        self.assertEqual(self.calls("kills"), [])
-        self.assertEqual(self.left(), [lookalike])
-
-    def unsafe_checkouts(self):
-        """Each case's GITHUB_WORKSPACE, HOME, GITHUB_SHA and error: a
-        path that could match more than this job's checkout ("/" matches
-        every process), one reached through a link, or another commit.
-        Only the one thing a case names is wrong."""
-        not_a_folder = self.checkouts / "file"
-        not_a_folder.write_text("", encoding="utf-8")
-        above_home = self.checkout(self.checkouts / "above")
-        link = self.checkouts / "link"
-        link.symlink_to(self.workspace.parent)
-        unsafe = "isn't a checkout this step can safely search for"
-        return {
-            "unset": (UNSET, None, None, unsafe),
-            "empty": ("", None, None, unsafe),
-            "relative": ("work/sashwire", None, None, unsafe),
-            "root": ("/", None, None, unsafe),
-            "one folder deep": ("/Users", None, None, unsafe),
-            "the home folder": (self.workspace, self.workspace, None, unsafe),
-            "above the home folder": (above_home, above_home / "user", None, unsafe),
-            "with ..": (f"{self.workspace}/../sashwire", None, None, unsafe),
-            "with .": (f"{self.workspace}/.", None, None, unsafe),
-            "with //": (str(self.workspace).replace("/work/", "/work//"), None, None, unsafe),
-            # A newline would make grep -F search for two strings.
-            "with a newline": (self.checkout(self.checkouts / "a\nb" / "c"), None, None, unsafe),
-            "with a space": (self.checkout(self.checkouts / "a b" / "c"), None, None, unsafe),
-            "with a +": (self.checkout(self.checkouts / "a+b" / "c"), None, None, unsafe),
-            # bash 3.2's [a-z] takes it in a UTF-8 locale.
-            "with an \u00e9": (self.checkout(self.checkouts / "caf\u00e9" / "c"), None, None, unsafe),
-            "not a folder": (not_a_folder, None, None, unsafe),
-            "not a checkout": (self.checkouts, None, None, unsafe),
-            "through a link": (link / "sashwire", None, None, "goes through a symbolic link"),
-            "another commit": (None, None, "0" * 40, "isn't checked out at GITHUB_SHA"),
-            "no commit": (None, None, UNSET, "isn't checked out at GITHUB_SHA"),
-            "not a commit id": (None, None, "HEAD", "isn't checked out at GITHUB_SHA"),
-        }
-
-    def test_refuses_a_checkout_it_cannot_search_safely(self):
-        # Nothing is listed and nothing is signalled.
-        for case in self.unsafe_checkouts():
-            with self.subTest(case=case):
-                self.setUp()
-                workspace, home, sha, error = self.unsafe_checkouts()[case]
-                for path in ("/", "/Users/", f"{self.checkouts}/", f"{self.workspace}/"):
-                    self.process(f"{sys.executable} {path}x")
-
-                result = self.run_step(workspace, home, sha)
-
-                self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
-                self.assertTrue(result.stdout.startswith("::error::GITHUB_WORKSPACE"), result.stdout)
-                self.assertIn(error, result.stdout)
-                self.assertEqual(self.calls("ps-calls"), [])
-                self.assertEqual(self.calls("kills"), [])
-
-    def test_runs_nothing_unless_the_stubs_stand_in(self):
-        stubs_with_ps = self.write_stubs
-
-        def without_ps():
-            stubs = stubs_with_ps()
-            stubs["ps"].unlink()
-            return stubs
-
-        self.write_stubs = without_ps
-
-        with self.assertRaisesRegex(self.failureException, "not running it"):
-            self.run_step()
-        self.assertFalse((self.temp / "step.sh").exists())
-
-    def test_the_guard_refuses_other_ways_to_pick_processes(self):
-        # Each refused line goes in just after the fail-safe.
-        body = self.script.splitlines()
-        opening = next(index for index, line in enumerate(body) if line.strip() == "uid=$(id -u)")
-
-        def with_line(line):
-            return "\n".join(body[:opening] + [line] + body[opening:])
-
-        refused = (
-            "pkill -f swift-build",
-            "pgrep -f SWBBuildService",
-            "/usr/bin/killall swift-frontend",
-            "kill -9 -1",
-            "kill 0",
-            "kill -- -4000001",
-            "kill -TERM -4000001",
-            "kill 4000001",
-            "printf '%s\\n' 4000001 | xargs kill",
-            "sudo kill 4000001",
-            # env runs /bin/kill, past the stub.
-            "env kill -9 -1",
-            "/usr/bin/env kill -9 -1",
-            "env pkill -f swift-build",
-            "launchctl kill 9 gui/501/x",
-            "perl -e 'kill 9, -1'",
-            "python3 -c 'import os'",
-            "osascript -e 'quit'",
-            "ps -ww -o pid=,args=",
-            "/bin/ps -ww -U 501 -o pid=,args=",
-            "command -p ps -ww -U 501 -o pid=,args=",
-            'printf x | grep -- "$GITHUB_WORKSPACE/"',
-        )
-        for line in refused:
-            with self.subTest(line=line):
-                self.assertFalse(_lists_only_the_checkout(with_line(line)))
-        without_fail_safe = "\n".join(body[opening:])
-        self.assertFalse(_lists_only_the_checkout(without_fail_safe))
-        self.assertTrue(_lists_only_the_checkout(self.script))
-
-
-# run_step's workspace or sha to leave its variable unset.
-UNSET = object()
-
-
-class StopStepTemporaryFolderTests(unittest.TestCase):
-    """StopStepTests runs, and passes, with a space in TMPDIR, where its
-    stubs live."""
-
-    def test_passes_with_a_space_in_the_temporary_folder(self):
-        with tempfile.TemporaryDirectory() as temp:
-            spaced = Path(temp) / "with space"
-            spaced.mkdir()
-            env = {"PATH": "/usr/bin:/bin", "HOME": temp, "LANG": "en_US.UTF-8", "TMPDIR": str(spaced)}
-            command = [sys.executable, "-I", "-m", "unittest", "discover", "-s", str(SCRIPTS)]
-            command += ["-p", Path(__file__).name, "-k", "StopStepTests"]
-
-            result = subprocess.run(command, env=env, capture_output=True, text=True, timeout=300)
-
-        self.assertEqual(result.returncode, 0, result.stderr[-3000:])
-        count = len(unittest.TestLoader().getTestCaseNames(StopStepTests))
-        self.assertIn(f"\nRan {count} tests in ", result.stderr)
-        self.assertNotIn("skipped", result.stderr)
+        for case, lines in unreadable.items():
+            with self.subTest(case=case), self.assertRaises(ValueError):
+                labels(lines)
 
 
 class CIWorkflowTests(unittest.TestCase):
@@ -2400,93 +1664,17 @@ class CIWorkflowTests(unittest.TestCase):
         cls.test_job = job(cls.lines, "test")
         cls.steps = steps(cls.test_job)
 
-    def test_never_runs_where_a_release_does(self):
-        # CI asks for GitHub's image and not RELEASE_LABEL, so a release
-        # runner takes no CI job (test_runner_session.py checks the labels
-        # a release runner asks for).
-        ci = labels(header(self.test_job))
-        release = labels(header(job(RELEASE_WORKFLOW.read_text(encoding="utf-8").splitlines(), "release")))
-        self.assertNotIn(RELEASE_LABEL, ci)
-        self.assertIn(RELEASE_LABEL, release)
-        self.assertFalse(set(ci) <= set(release), ci)
-
-    def test_never_runs_on_the_owners_mac(self):
-        # A pull request's code, a fork's included, would run there.
-        # GitHub matches labels in any case, so no line, comments
-        # included, may name either.
-        for line in self.lines:
-            for label in ("self-hosted", RELEASE_LABEL):
-                with self.subTest(line=line, label=label):
-                    self.assertNotIn(label, line.lower())
-
-    def test_only_the_release_jobs_run_on_the_owners_mac(self):
-        # An allowlist, as labels such as [macOS, ARM64] could pick the
-        # owner's Mac too. Every job of every workflow asks for one of
-        # GitHub's images, but release.yml's build and release, which ask
-        # for a release runner; serve's runners take exactly those two
-        # (runner_session.takes). labels() fails on a runs-on it can't read.
-        hosted = ([CI_RUNNER], [HOSTED_RUNNER])
-        release = ["self-hosted", RELEASE_LABEL]
-        release_jobs = {("release.yml", "build"), ("release.yml", "release")}
-        workflows = sorted(path for path in WORKFLOWS.iterdir() if path.suffix in (".yml", ".yaml"))
-        self.assertLessEqual({CI_WORKFLOW, RELEASE_WORKFLOW}, set(workflows))
-        on_mac = set()
-        for workflow in workflows:
-            lines = workflow.read_text(encoding="utf-8").splitlines()
-            for line in _content(block(lines, "jobs:")):
-                if _indent(line) != 2:
-                    continue
-
-                name = line.strip().rstrip(":")
-                with self.subTest(workflow=workflow.name, job=name):
-                    asked = labels(job(lines, name))
-                    if (workflow.name, name) in release_jobs and asked == release:
-                        on_mac.add((workflow.name, name))
-                    else:
-                        self.assertIn(asked, hosted)
-                    self.assertEqual(runner_session.takes(asked), (workflow.name, name) in on_mac)
-        self.assertEqual(on_mac, release_jobs)
-
-    def test_labels_refuses_a_runs_on_it_cant_read(self):
-        # So no runs-on goes unchecked: GitHub reads each of these, and
-        # some pick a runner by group or by a value set elsewhere.
-        self.assertEqual(labels(["  a:", "    runs-on: xcode-27"]), ["xcode-27"])
-        self.assertEqual(labels(["    runs-on: [self-hosted, sashwire-release]"]), ["self-hosted", RELEASE_LABEL])
-        unreadable = {
-            "none": ["    name: a"],
-            "two": ["    runs-on: xcode-27", "    runs-on: [self-hosted, macOS]"],
-            "block list": ["    runs-on:", "      - self-hosted"],
-            "group": ["    runs-on:", "      group: mac"],
-            "flow mapping": ["    runs-on: {group: mac}"],
-            "expression": ["    runs-on: ${{ matrix.os }}"],
-            "quoted": ['    runs-on: "self-hosted"'],
-            "quoted key": ['    "runs-on": xcode-27'],
-            "comment": ["    runs-on: xcode-27 # or self-hosted"],
-            "empty list": ["    runs-on: []"],
-            "nested": ["      runs-on: xcode-27"],
-        }
-        for case, lines in unreadable.items():
-            with self.subTest(case=case), self.assertRaises(ValueError):
-                labels(lines)
-
-    def test_doesnt_need_the_runner_user(self):
-        # CI runs on GitHub's runners, never as the release runner's own
-        # user, so it has no Runner user step.
-        names = [step.get("name") for step in self.steps]
-        self.assertNotIn(RUNNER_USER_STEP, names)
-        self.assertNotIn(RUNNER_USER, "\n".join(self.test_job))
-
     def test_runs_on_githubs_xcode_27_image(self):
         # GitHub's standard image, free for public repositories (not
         # xcode-27-xlarge, a larger runner, which is billed). Xcode 27.2
         # is there, but isn't its default: the toolchain step selects it.
-        self.assertEqual(labels(header(self.test_job)), [CI_RUNNER])
+        self.assertEqual(labels(header(self.test_job)), [MAC_RUNNER])
         self.assertNotIn("    env:", header(self.test_job))
         self.assertFalse([line for line in self.lines if "DEVELOPER_DIR" in line])
 
         toolchain = find_step(self.steps, "swift --version")
         selected = tuple(line.strip() for line in toolchain["run"][:3])
-        self.assertEqual(selected, (CI_SELECT_XCODE, *CHECK_XCODE))
+        self.assertEqual(selected, (SELECT_XCODE, *CHECK_XCODE))
         first_swift = next(step for step in self.steps if "swift " in script(step))
         self.assertIs(first_swift, toolchain)
 
@@ -2535,9 +1723,9 @@ def sh_commands(text):
 
 
 class MacFallbackTests(unittest.TestCase):
-    """Releasing from the Mac runs as CI does: no token or Sparkle tool on
-    disk while SwiftPM builds, no xcrun cache, and the work folder where
-    build's plugins can't write."""
+    """Releasing from the Mac keeps what CI's two machines keep apart
+    apart: no token or Sparkle tool on disk while SwiftPM builds, no xcrun
+    cache, and the work folder where build's plugins can't write."""
 
     @classmethod
     def setUpClass(cls):
@@ -2581,8 +1769,8 @@ class MacFallbackTests(unittest.TestCase):
         expected = f'--updates-auth "$auth_dir/r2.curlrc" --r2-account {KEYCHAIN_ACCOUNT}'
         self.assertIn(expected, release)
 
-    def test_the_work_folder_is_cis(self):
-        # In the home folder, kept once the token is deleted.
+    def test_the_work_folder_is_in_the_home_folder(self):
+        # Kept once the token is deleted, for finishing a step by hand.
         named = self.index(f"work_root={WORK_ROOT}")
         release = self.commands[self.index("scripts/release.py --prebuilt")]
         python = "xcrun_nocache=1 /usr/bin/python3 -I scripts/release.py"

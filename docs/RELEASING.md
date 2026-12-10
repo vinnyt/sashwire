@@ -32,9 +32,8 @@ names on purpose: the notary profile `casement-notary` and the Sparkle
 key's account `org.vinnyt.casement`. They're labels in the owner's
 keychain, read only by a release from the Mac (`NOTARY_PROFILE` and
 `SPARKLE_ACCOUNT` in `scripts/release_sign.py`), and renaming them means
-entering the secrets again. CI uses key files instead. The CI key made
-on 2026-12-04 keeps its name too: the App Store Connect API key
-`casement-ci`.
+entering the secrets again. CI uses key files instead; its notary key
+is the App Store Connect API key `sashwire-ci`, made on 2026-12-10.
 
 None of these ever go into the repository or a log. CI holds a copy of
 the certificate, of the Sparkle key and of the R2 token, plus its own
@@ -243,7 +242,7 @@ neither does any other workflow except for a tag the admin pushed.
    |---|---|
    | `DEVELOPER_ID_P12` | base64 of a `.p12` holding only the Developer ID Application identity and the intermediate that issued it |
    | `DEVELOPER_ID_P12_PASSWORD` | that `.p12`'s password |
-   | `NOTARY_API_KEY` | the App Store Connect API key `casement-ci` (team key, Developer access): the `.p8` file's contents |
+   | `NOTARY_API_KEY` | the App Store Connect API key `sashwire-ci` (team key, Developer access): the `.p8` file's contents |
    | `NOTARY_API_KEY_ID`, `NOTARY_API_ISSUER` | its key ID and issuer ID; not secret, kept with the key |
    | `SPARKLE_PRIVATE_KEY` | the Sparkle EdDSA private key, as `generate_keys -x` writes it |
    | `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY` | the update bucket's R2 token: its S3 access key ID and secret |
@@ -356,8 +355,9 @@ neither does any other workflow except for a tag the admin pushed.
    ```
 
    **Notary key.** In App Store Connect, Users and Access → Integrations →
-   App Store Connect API → Team Keys, generate a key named `casement-ci`
-   with Developer access. Download `AuthKey_<key ID>.p8` into the folder
+   App Store Connect API → Team Keys, generate a key named `sashwire-ci`
+   with Developer access (made on 2026-12-10; it replaced `casement-ci`,
+   made on 2026-12-04). Download `AuthKey_<key ID>.p8` into the folder
    (Apple offers it once); the page shows the key ID and the issuer ID.
    Check that the key works, then set the secrets (`gh` prompts for the
    two IDs without echoing them):
@@ -438,9 +438,6 @@ neither does any other workflow except for a tag the admin pushed.
    gh secret delete SITE_DEPLOY_KEY --env release --repo vinnyt/sashwire
    ```
 
-   An API key made later may use a `sashwire` name: that name is a label
-   only.
-
    Then delete every file and the folder. On current macOS, `rm -P` no
    longer overwrites; the folder was private throughout:
 
@@ -448,6 +445,25 @@ neither does any other workflow except for a tag the admin pushed.
    cd "$checkout"
    rm -P "$dir"/* && rmdir "$dir"
    unset GH_REPO
+   ```
+
+5. **The public repository's settings.** Right after the repository is
+   made public, turn on what GitHub refuses while a repository is
+   private, or what matters only once it is public:
+
+   - private vulnerability reporting, where SECURITY.md sends reporters;
+   - for fork pull request workflows, "Require approval for all external
+     contributors";
+   - for Actions, "Require actions to be pinned to a full-length commit
+     SHA" (pinning, not a list of allowed actions: any action pinned to a
+     commit SHA may still run);
+   - secret scanning and push protection.
+
+   Then check two of them; each prints `true`:
+
+   ```sh
+   gh api repos/vinnyt/sashwire/private-vulnerability-reporting --jq .enabled
+   gh api repos/vinnyt/sashwire/actions/permissions --jq .sha_pinning_required
    ```
 
 ## Check that signing and notarization work
@@ -507,18 +523,7 @@ requests and a tag:
 
 1. A pull request, "set version X.Y.Z", sets `SashwireVersion.release` to
    `X.Y.Z`; squash-merge it.
-2. Serve the two jobs, in a Terminal window of its own:
-   `caffeinate -i /Library/Developer/CommandLineTools/usr/bin/python3 -I -S /opt/sashwire-runner-scripts/runner_session.py serve`
-   *(admin password)*, as in [RUNNER.md](RUNNER.md), Running it for a
-   release. It asks GitHub for one just-in-time runner per job, each of
-   which takes one job, and runs them in turn as `sashwire-runner`, the
-   runner's own user, in a session of its own. The `build` and `release`
-   jobs each stop at their first step unless they run so (Runner user,
-   below). They ask for the label `sashwire-release`, which only those
-   runners carry: until the runner's user is set up (RUNNER.md, Setting
-   it up), the jobs wait for one, and GitHub fails them after 24
-   hours.
-3. Tag the merge commit, signed, and push the tag. Only the repository
+2. Tag the merge commit, signed, and push the tag. Only the repository
    admin can push a `v*` tag.
 
    ```sh
@@ -527,59 +532,37 @@ requests and a tag:
    git push origin vX.Y.Z
    ```
 
-4. The push starts the Release workflow. Follow it with
+3. The push starts the Release workflow. Follow it with
    `gh run list --workflow release.yml` and `gh run watch <run id>`.
    Once it passes,
    `https://sashwire.homelab.digital/updates/appcast.xml` lists X.Y.Z (its
    Live feed step waits for that), and `gh release view vX.Y.Z` shows the
    GitHub release.
-5. Once the `release` job has passed or failed, `runner_session.py`
-   ends by itself. `github-release` runs on GitHub's runner. A failed
-   release that you re-run needs serving again: `--jobs 1` when only
-   `release` runs again (`gh run rerun <run id> --failed` after a
-   `release` failure).
-6. A pull request sets `SashwireVersion.release` to `X.Y.(Z+1)-dev`.
+4. A pull request sets `SashwireVersion.release` to `X.Y.(Z+1)-dev`.
 
 ### What the jobs do
 
-The `build` and `release` jobs run on the owner's Mac (a self-hosted
-runner, [RUNNER.md](RUNNER.md)) as `sashwire-runner`, a standard user of
-its own, with Xcode 27.2 and read-only access to the repository. No key is on the runner while SwiftPM runs, since its
-build plugins could read it: `build` builds with no environment and no
-secret, and only `release`, in the `release` environment, gets the keys.
-`release` checks the tag out again, runs no SwiftPM and builds
-nothing, so no package code: it fetches Sparkle's `sign_update` from
-Sparkle's own archive, pinned by SHA-256 (`scripts/sparkle_tools.py`),
-and signs only the archive whose SHA-256 `build` recorded. `build`'s
-plugins, sandboxed as they are, can still write the per-user temporary
-and cache folders, where xcrun keeps its lookup cache and Swift its
-module cache. So both jobs set `xcrun_nocache=1`: xcrun, and the
-tools in `/usr/bin` that run through it (`python3`, `git`, `strip`),
-skip that cache, and each lookup runs `xcodebuild -find` instead, which
-still reads Xcode's per-user caches (Known limit 16 in
-[SECURITY-MODEL.md](SECURITY-MODEL.md)). `verify_sparkle.swift` gets a
-new module cache in the release's work folder, in the home folder,
-which plugins can't write.
+The `build` and `release` jobs run on GitHub's `xcode-27` image, each
+on a new machine that GitHub discards when the job ends, with Xcode
+27.2 and read-only access to the repository. No key is on the runner
+while SwiftPM runs, since its build plugins could read it: `build`
+builds with no environment and no secret, and only `release`, in the
+`release` environment, gets the keys. `release` checks the tag out
+again, on a machine of its own, runs no SwiftPM and builds nothing, so
+no package code: it fetches Sparkle's `sign_update` from Sparkle's own
+archive, pinned by SHA-256 (`scripts/sparkle_tools.py`), and signs only
+the archive whose SHA-256 `build` recorded. Nothing else `build` leaves,
+its caches and processes included, reaches `release`: its machine is
+gone by then.
 
-The split doesn't keep all that `build` leaves behind from meeting the
-keys. Each job gets a runner of its own, unpacked afresh and root's,
-whose credentials take that job alone. When a job ends, the runner stops
-every process that still carries its `RUNNER_TRACKING_ID`, which every
-tool `release.py` runs keeps. `build`'s last step stops the job's
-processes that lost it but name a file in the checkout in their
-arguments, as `swift build` does through `--scratch-path`, and
-`.build`'s plugins. Then `runner_session.py` boots out the runner
-user's launchd domain, stops every process the user still runs, and
-starts no job while one comes back within 11 seconds; then, as that
-user, it empties the user's home, but for the release work folders, and
-its temporary and cache folders, so SwiftPM's caches or a
-`~/.gitconfig` that `build` leaves don't reach `release`. What it
-leaves elsewhere (`/tmp`, `/Users/Shared`, the per-user folder next to
-those two) stays. And the runners take whichever jobs wait: another
-tag's `build` may run between the two jobs. All of it runs as the
-runner's own user, so it can meet `release`'s keys, but not the owner's
-keychains, SSH keys or home, nor anyone else's (Known limit 16 in
-[SECURITY-MODEL.md](SECURITY-MODEL.md)).
+Within `build`, its plugins, sandboxed as they are, can still write the
+per-user temporary and cache folders, where xcrun keeps its lookup cache
+and Swift its module cache. So `build` sets `xcrun_nocache=1`: xcrun,
+and the tools in `/usr/bin` that run through it (`python3`, `git`,
+`strip`), skip that cache, and each lookup runs `xcodebuild -find`
+instead, which still reads Xcode's per-user caches. The keys meet
+GitHub's machine and image, so a release trusts GitHub (Known limit 16
+in [SECURITY-MODEL.md](SECURITY-MODEL.md)).
 
 No action runs while a key is on the runner. Releases run one at a time: a tag pushed during a
 release waits, and a running release is never cancelled. GitHub keeps
@@ -588,71 +571,39 @@ cancels a second one that is still waiting: push one tag at a time.
 
 `build`, for at most 40 minutes:
 
-1. **Runner user** stops the job unless it runs as `sashwire-runner`
-   ([RUNNER.md](RUNNER.md)), a standard user (in none of `admin`,
-   `wheel`, `operator`) whose HOME is `/Users/sashwire-runner`, which it
-   can list; in launchd's session or one of its own, not another user's
-   login session; and unable to list or enter any person's home (each
-   user's from UID 501 up, or in `/Users`). It runs each tool by its
-   absolute path, before the checkout, so nothing of the repository's
-   runs as anyone else, and it names no user or path but
-   `sashwire-runner`'s. The job's later steps that always run, such as
-   **Stop build processes** and **Clean up**, run only once it has
-   passed.
-2. **Checkout** of the tag, with full history and no credentials.
-3. **Tag on main** stops unless the tagged commit is on `origin/main`.
-4. **Toolchain and packages** checks that the job's Xcode
-   (`DEVELOPER_DIR`) is 27.2, as CI's is on GitHub's runner
-   (`macos-26`'s Xcode 26.6 fails the universal build), prints the Xcode
-   and Swift versions, and resolves the packages.
-5. **Build** runs `release.py --build-only`: it checks the clean tree and
+1. **Checkout** of the tag, with full history and no credentials.
+2. **Tag on main** stops unless the tagged commit is on `origin/main`.
+3. **Toolchain and packages** selects Xcode 27.2 (`sudo xcode-select`),
+   as CI does: it isn't the image's default, and `macos-26`'s Xcode 26.6
+   fails the universal build. It stops if the Xcode there is another
+   version, prints the Xcode and Swift versions, and resolves the
+   packages.
+4. **Build** runs `release.py --build-only`: it checks the clean tree and
    the tag against the version, and builds the universal app, unsigned.
    Then it archives only what `--prebuilt` takes from SwiftPM's bin
    folder, both executables and `Sparkle.framework`, into
    `sashwire-build.tar` outside `.build`, and records the archive's
    SHA-256 as the job's output.
-6. **The upload** puts the archive into an artifact named `build`, kept
+5. **The upload** puts the archive into an artifact named `build`, kept
    for 7 days.
-7. **Stop build processes** runs last, even after a failure or a cancel.
-   First it stops unless `GITHUB_WORKSPACE` is an absolute path at least
-   two folders deep, in ASCII letters, digits, `.`, `_`, `-` and `/`
-   only, with no empty, `.` or `..` folder, not the home folder or above
-   it; a git checkout reached through no symbolic link; and checked out
-   at `GITHUB_SHA`, the tagged commit, which the checkout step checks
-   out. `/` would match every process, a newline would make the search
-   look for two strings, and through a link it would find nothing. Then
-   it catches the job's processes that lost `RUNNER_TRACKING_ID`: those
-   of the runner's user whose arguments name a file in the checkout
-   (`ps -U`, the path matched as a fixed string), leaving out its own
-   shell and that shell's parent. It sends them TERM, gives them 10
-   seconds, then sends KILL. Nothing is picked by name, so the owner's
-   Xcode, editors and other checkouts are left alone. If any is still
-   listed, the job fails and `release` doesn't start. Everything that
-   kept the variable is the runner's to stop when the job ends: on the
-   first real release, read `build`'s **Complete job** log, where
-   `Terminate orphan process: pid (…) (…)` lines, under `Cleaning up
-   orphan processes`, name each process it stopped.
 
 `release`, once `build` passed, for at most 90 minutes:
 
-1. **Runner user**, as in `build`.
-2. **Checkout** of the same commit, as in `build`.
-3. **Toolchain and Gatekeeper** checks Xcode 27.2 again, reading the
-   version from `Xcode.app/Contents/version.plist`: this job runs no
-   SwiftPM and builds nothing. It stops if Gatekeeper's assessments
-   are off on the runner, because the release's Gatekeeper check would
-   then fail after notarization.
-4. **The download** of the `build` artifact into the runner's temporary
-   folder, which the runner empties when a job starts.
-5. **Built app** stops unless the archive's SHA-256 is the one `build`
+1. **Checkout** of the same commit, as in `build`.
+2. **Toolchain and Gatekeeper** selects Xcode 27.2 and checks it again,
+   reading the version from the selected Xcode's `version.plist`: this
+   job runs no SwiftPM and builds nothing. It stops if Gatekeeper's
+   assessments are off on the runner, because the release's Gatekeeper
+   check would then fail after notarization.
+3. **The download** of the `build` artifact into the job's temporary
+   folder.
+4. **Built app** stops unless the archive's SHA-256 is the one `build`
    recorded, then unpacks it into a new folder. It stops unless
    `SashwireApp` and `sashwire` are regular files there and
    `Sparkle.framework` a folder, none of them a link. This runs before
    any key is on the runner. It shows the archive is unchanged from when
-   `build` hashed it to this check; not that the build itself was sound,
-   nor that the unpacked folder stays so: a process running as the
-   runner's user could still change it before `release.py` signs it.
-6. **Sparkle tools** runs `scripts/sparkle_tools.py` into a new folder,
+   `build` hashed it to this check; not that the build itself was sound.
+5. **Sparkle tools** runs `scripts/sparkle_tools.py` into a new folder,
    readable only by the runner's user, in the runner's temporary folder.
    With `/usr/bin/curl`, over HTTPS only, it downloads the archive
    SwiftPM itself fetches for Sparkle at the version `Package.resolved`
@@ -663,81 +614,66 @@ cancels a second one that is still waiting: push one tag at a time.
    and `sign_update`'s own. Sparkle signs it ad hoc, with no team ID, so
    the script pins its code directory hashes. This runs before any key
    is on the runner, and replaces `swift package resolve`, which
-   compiles and runs the packages' manifests and reads the caches other
-   jobs write as the same user. A Sparkle update needs the pins in the
-   script updated with it: `scripts/test_sparkle_tools.py` fails until
-   `SPARKLE_VERSION` is
+   compiles and runs the packages' manifests. A Sparkle update needs the
+   pins in the script updated with it: `scripts/test_sparkle_tools.py`
+   fails until `SPARKLE_VERSION` is
    `Package.resolved`'s Sparkle, and, in CI, until `TOOL_REQUIREMENT` is
    the requirement of the `sign_update` SwiftPM fetched for it
    (`codesign -d -r- sign_update`). Update `ARCHIVE_SHA256` with them,
    to the checksum in Sparkle's `Package.swift` at that version, or this
    step refuses the archive.
-7. **Work folder** makes `.sashwire-release-work` in the runner user's
-   home, `/Users/sashwire-runner/.sashwire-release-work`, readable only
-   by the runner's user, if it isn't there. Release sets it as `release.py`'s
-   `TMPDIR`, where it makes its work folder: in the home folder, which
-   `build`'s plugins can't write, unlike the user's temporary folder, and
-   kept when the job ends, unlike the runner's, so a failed release can
-   be finished by hand (Reading a failure, below).
-8. **R2 account** stops unless the secret `R2_ACCOUNT_ID`, the
+6. **R2 account** stops unless the secret `R2_ACCOUNT_ID`, the
    Cloudflare account the bucket is in, is 32 lowercase hex digits
    (`Secret R2_ACCOUNT_ID isn't 32 lowercase hex digits`), never showing
    it. It names the bucket's S3 URL; no file in the repository does.
    This runs before any key is on the runner.
-9. **Keychain** first stops any Swift Build or Xcode build service the
-   runner's user still runs (`SWBBuildService`, `XCBBuildService`),
-   which could otherwise read the keys. The owner's own Xcode runs as
-   another user: the job can't signal it (`pkill` may log `Operation not
-   permitted`), and it can't read the runner user's key files. Then it
-   imports
-   the Developer ID identity into a temporary keychain with a random
-   password, first in the search list. Only codesign may use the key,
-   so nothing prompts.
-10. **Key files** writes the notary key, the Sparkle key and a curl config
-    holding the update bucket's R2 token (`user = "ID:SECRET"`) to files
-    only the runner's user can read. It first refuses an R2 secret that
-    isn't lowercase hex of its length: `Secret NAME isn't N lowercase hex
-    digits`. The shell's own `printf` writes them,
-    so no key is on a command line.
-11. **Release** runs `release.py --prebuilt <unpacked folder>
-    --updates-auth <curl config> --r2-account <account id>`, with the
-    `R2_ACCOUNT_ID` secret, the key files' paths, the two IDs,
-    `--sign-update` naming the tool Sparkle tools fetched, `--keychain`
-    naming the temporary keychain, and `--published` naming the folder
-    the upload takes, with `TMPDIR` set to Work folder's. It runs the
-    release preflight, the bucket's checks included, checks the tool's
-    signature again, as it does just before each use (step `sparkle
-    tools`), and stops early, naming the file, if a key file or the
-    keychain is missing. Then it does everything a Mac
-    release does except the build: it assembles and signs the app from
-    the unpacked folder, and signs the zip and then the feed with the
-    Sparkle key file. It refuses to publish a feed that isn't signed (step
-    `sign feed`), or a zip or feed whose signature doesn't verify with the
-    key installed copies hold (step `verify signatures`). With
-    `--no-wait`, it stops once the feed is in the bucket and both files
-    are copied to `--published`.
-    It finds and signs with the identity in the temporary keychain only:
-    another keychain in the search list may hold the same identity (the
-    owner's login keychain did, when the runner ran as the owner), and
-    searching both counts it more than once (`expected one Developer ID
-    Application identity … found 4`).
-12. **Clean up** always runs, even after a failure or a cancel, once
-    Runner user has passed. It deletes the keychain and removes the key
-    files and the curl config.
-13. **Live feed** runs `release.py --wait-live --published <folder>`, once
+7. **Keychain** imports the Developer ID identity, with the intermediate
+   the `.p12` carries, into a temporary keychain with a random password,
+   first in the search list. So codesign builds the chain with nothing
+   added to the System keychain. Only codesign may use the key, so
+   nothing prompts.
+8. **Key files** writes the notary key, the Sparkle key and a curl config
+   holding the update bucket's R2 token (`user = "ID:SECRET"`) to files
+   only the runner's user can read. It first refuses an R2 secret that
+   isn't lowercase hex of its length: `Secret NAME isn't N lowercase hex
+   digits`. The shell's own `printf` writes them, so no key is on a
+   command line.
+9. **Release** runs `release.py --prebuilt <unpacked folder>
+   --updates-auth <curl config> --r2-account <account id>`, with the
+   `R2_ACCOUNT_ID` secret, the key files' paths, the two IDs,
+   `--sign-update` naming the tool Sparkle tools fetched, `--keychain`
+   naming the temporary keychain, and `--published` naming the folder
+   the upload takes. It runs the release preflight, the bucket's checks
+   included, checks the tool's signature again, as it does just before
+   each use (step `sparkle tools`), and stops early, naming the file, if
+   a key file or the keychain is missing. Then it does everything a Mac
+   release does except the build: it assembles and signs the app from
+   the unpacked folder, and signs the zip and then the feed with the
+   Sparkle key file. It refuses to publish a feed that isn't signed (step
+   `sign feed`), or a zip or feed whose signature doesn't verify with the
+   key installed copies hold (step `verify signatures`). With
+   `--no-wait`, it stops once the feed is in the bucket and both files
+   are copied to `--published`.
+   It finds and signs with the identity in the temporary keychain only:
+   another keychain in the search list may hold the same identity (a
+   Mac's login keychain may), and searching both counts it more than
+   once (`expected one Developer ID Application identity … found 4`).
+10. **Clean up** always runs, even after a failure or a cancel. It
+    deletes the keychain and removes the key files and the curl config.
+11. **Live feed** runs `release.py --wait-live --published <folder>`, once
     the keys are gone: it waits up to 10 minutes for the site to serve the
     feed the release copied there (step `live feed`), as a Mac release
     does. It needs no token: it fetches the feed's public URL.
-14. **The upload**, once the steps before it passed, puts that folder,
+12. **The upload**, once the steps before it passed, puts that folder,
     `Sashwire-X.Y.Z.zip` and the signed `appcast.xml` as the release
     published them and nothing else, into an artifact named `release`,
     kept for 7 days.
 
-Steps 8 to 11 each stop first if one of their secrets is empty:
+Steps 6 to 9 each stop first if one of their secrets is empty:
 `Secret NAME is empty or not set`.
 
-Then the `github-release` job, on GitHub's `ubuntu-24.04` runner rather
-than the Mac, downloads that artifact
+Then the `github-release` job, on GitHub's `ubuntu-24.04` runner, a
+machine of its own, downloads that artifact
 and runs `gh release create vX.Y.Z Sashwire-X.Y.Z.zip appcast.xml
 --verify-tag --generate-notes`, titled "Sashwire X.Y.Z": the release
 keeps a lasting copy of the signed feed (If the bucket's feed can't be
@@ -751,45 +687,24 @@ write to the repository (to create the release).
 
 The run's page names the failed job and step. Nothing is published
 until the Release step's `upload zip` succeeds, and installed copies see
-nothing new until its `upload feed` does. The key files, the curl config
-and the published folder are in the runner's temporary folder, which
-the runner empties at the start and end of every job, and which
-`runner_session.py` deletes with the runner folder after it. `release.py`'s
-work folder (`release: work files are in …` after a failure) stays in
-the runner user's home, in `/Users/sashwire-runner/.sashwire-release-work`
-(Work folder, above), which you can't open; it holds no key. To finish
-by hand from it, copy its files to a folder of yours, as the runner's
-user, before serving another release, whose jobs could change it:
+nothing new until its `upload feed` does. GitHub discards each job's
+machine when the job ends, with the key files, the curl config, the
+published folder and `release.py`'s work folder (`release: work files
+are in …` after a failure), which holds no key. So, unless a bullet
+says otherwise, fix the cause and re-run. Re-running the failed jobs
+(`gh run rerun <run id> --failed`) runs `release` again on the build
+`build` uploaded, while its artifact is kept (7 days); re-running all
+jobs (`gh run rerun <run id>`) builds again. Either notarizes afresh.
 
-```sh
-sudo /Library/Developer/CommandLineTools/usr/bin/python3 -I -S /opt/sashwire-runner-scripts/runner_session.py work copy sashwire-release-XXXXXXXX "$HOME"   # (admin)
-```
-
-It prints the copy's path, `~/.sashwire-release-work/sashwire-release-XXXXXXXX`:
-that is `<work>` in When a step fails, below. `work list` lists CI's
-work folders, and once a release is live, `work delete NAME…` deletes
-its folder there, and `rm -r` your copy (RUNNER.md, Release work
-folders). So, unless a bullet says otherwise,
-fix the cause and re-run. Re-running the failed jobs (`gh run rerun <run
-id> --failed`) runs `release` again on the build `build` uploaded, while
-its artifact is kept (7 days); re-running all jobs (`gh run rerun <run
-id>`) builds again. Either notarizes afresh.
-
-- **Runner user:** the job isn't running as `sashwire-runner`, a
-  standard user with its own HOME, in a session of its own, unable to
-  open any person's home (the error says which). Nothing was checked out
-  and nothing ran with a key. Serve the jobs with `runner_session.py`
-  as RUNNER.md says; close any home it names (RUNNER.md, Setting it up,
-  step 2); run the check (step 5), which names each home the runner's
-  user can open; and re-run.
 - **Tag on main:** the tag isn't on `main`. Nothing ran with a key.
   Delete the tag (`git tag -d vX.Y.Z`, `git push origin
   :refs/tags/vX.Y.Z`) and tag the merge commit.
 - **Toolchain and packages, Toolchain and Gatekeeper:**
-  `This runner's Xcode is …` means Xcode.app on the runner isn't 27.2
-  (see RUNNER.md); in `release`, `plutil` saying `version.plist`
-  couldn't be opened means there is no Xcode.app at all. If
-  Gatekeeper's assessments are off on the runner, turn them back on.
+  `This runner's Xcode is …`, a failed `xcode-select`, or, in
+  `release`, `plutil` saying `version.plist` couldn't be opened, means
+  GitHub's image no longer has Xcode 27.2 at
+  `/Applications/Xcode_27.2.app`. If Gatekeeper's assessments are off on
+  the image, release from the Mac (below) until GitHub fixes it.
 - **Build:** `release.py` names its failed step (`release: <step>:
   <reason>`): a dirty tree, a tag that doesn't match
   `SashwireVersion.release`, or a build error. Nothing was signed.
@@ -816,24 +731,6 @@ id>`) builds again. Either notarizes afresh.
   find out what changed. `tools folder: … File exists` means the folder
   was there before the step, which the runner's fresh temporary folder
   rules out: find out what made it.
-- **Stop build processes:** after its three `GITHUB_WORKSPACE` errors,
-  nothing was listed or signalled. If an earlier step failed before the
-  checkout finished, read that step's error first: this one follows
-  from it. `GITHUB_WORKSPACE (…) isn't a checkout this step can safely
-  search for` means the runner gave the job a checkout path that could
-  match other processes, or that holds a character outside ASCII
-  letters, digits, `.`, `_`, `-` and `/`. `GITHUB_WORKSPACE (…) goes
-  through a symbolic link` means a folder on the work folder's path is
-  a link. For either, check the runner's work folder (RUNNER.md) before
-  re-running all jobs. `GITHUB_WORKSPACE (…) isn't checked out at
-  GITHUB_SHA (…)` means the checkout isn't the tagged commit: a step
-  moved it, or the checkout step changed. Find out which before
-  re-running all jobs. `Build processes are still running (PID and
-  arguments):`, followed by their lines, means a process naming the
-  checkout was still listed after TERM and KILL: one stuck in the
-  kernel, or one started again meanwhile. Nothing ran with a key. Find
-  out from its arguments what it is and what starts it, stop it, and
-  re-run all jobs.
 - **R2 account:** `Secret R2_ACCOUNT_ID is empty or not set`, or `…
   isn't 32 lowercase hex digits`: set the secret again (One-time CI
   setup, Update bucket). No key was on the runner yet.
@@ -842,7 +739,18 @@ id>`) builds again. Either notarizes afresh.
   (One-time CI setup). `security import` fails when the `.p12` or its
   password is wrong.
 - **Release:** `release.py`'s stderr, read as on the Mac (When a step
-  fails, below). The work folder it names is on the runner's Mac.
+  fails, below). The work folder it names went with the job's machine.
+  - Signing, before anything is published: `expected one Developer ID
+    Application identity … found 0` means the temporary keychain holds
+    no valid identity: `find-identity -v` lists only those whose chain
+    it can build, so the `.p12` lacks the key or the intermediate that
+    issued the certificate (One-time CI setup, Developer ID).
+    `unable to build chain to self-signed root` with
+    `errSecInternalComponent` means the intermediate is missing too.
+    `errSecInternalComponent` alone means codesign couldn't use the key:
+    the keychain is locked, or the key's partition list isn't set, both
+    of which Keychain sets. `User interaction is not allowed` means the
+    keychain wanted a prompt no one can answer.
   - `sparkle tools: … isn't Sparkle X.Y.Z's sign_update` or `… isn't an
     executable file`: the tool Sparkle tools checked changed or went
     away before the release used it, in the same job. Nothing was
@@ -870,21 +778,31 @@ id>`) builds again. Either notarizes afresh.
     X.Y.Z would move installs back. Nothing was published. Cut a new
     version instead: a new "set version" pull request above A.B.C, and a
     new tag.
-  - From `upload zip` on, finish from the Mac rather than re-run: a re-run
-    refuses once the zip is in the bucket. When a step fails, below, says
-    how to finish from each step, with the files in your copy of the work
-    folder (above),
-    including `upload feed: the bucket's appcast.xml changed since the
-    recheck`, which means something else put a feed meanwhile.
+  - From `upload zip` on, the zip may be in the bucket, and the signed
+    zip and feed went with the job's machine: there is nothing to finish
+    by hand from, and a re-run refuses once the zip is in the bucket. If
+    the site's feed lists X.Y.Z (`curl -fsS
+    https://sashwire.homelab.digital/updates/appcast.xml | grep
+    sparkle:version`), the release is out: add the GitHub release by
+    hand (below). If not, check whether the bucket holds the zip (`s3
+    --head "$bucket/Sashwire-X.Y.Z.zip"`, with `s3` and `$bucket` as in
+    When a step fails, below). If it doesn't, nothing was published:
+    fix the cause and re-run the failed jobs. If it does, X.Y.Z stays
+    unlisted, so no copy installs it: release `X.Y.(Z+1)`. `upload feed:
+    the bucket's appcast.xml changed since the recheck` means something
+    else put a feed meanwhile: read When a step fails, `upload feed`,
+    first.
   - `published files`: the release is out, but its copy for the upload
     failed, so Live feed and github-release didn't run. Check the live
     feed, then add the GitHub release by hand (both below).
   - When the bucket's feed can't be read, see below.
 - **Live feed:** the release is out, but the site didn't serve the new
   feed within 10 minutes, so the upload and github-release didn't
-  run. Read it as on the Mac (When a step fails, below), then add the
-  GitHub release by hand (below). A re-run would refuse, since the zip
-  is published.
+  run. Check the site's Worker and any cache in front of it (When a step
+  fails, below, `live feed`). It is live once `curl -fsS
+  https://sashwire.homelab.digital/updates/appcast.xml | grep
+  sparkle:version` prints X.Y.Z; then add the GitHub release by hand
+  (below). A re-run would refuse, since the zip is published.
 - **Clean up or the upload:** the release itself passed if the Release
   step did. A re-run would refuse, since the zip is published, so add the
   GitHub release by hand (below). A failed Clean up also skips Live feed,
@@ -917,8 +835,8 @@ id>`) builds again. Either notarizes afresh.
   only the GitHub release is left to add by hand (above). If it doesn't,
   but `curl -fsI
   https://sashwire.homelab.digital/updates/Sashwire-X.Y.Z.zip` finds the
-  zip, a cancel during `upload zip` or `check zip` put it: finish from
-  the Mac (When a step fails, below).
+  zip, a cancel during `upload zip` or `check zip` put it: release
+  `X.Y.(Z+1)` (Release, above).
 
 ## Releasing from the Mac (fallback)
 
@@ -983,8 +901,8 @@ The release takes the same two pull requests and tag as from CI:
      the other tools in `/usr/bin` that run through it, skip xcrun's
      lookup cache, which is in the temporary folder.
    - `TMPDIR` puts the release's work folder (`<work>` below) in your
-     own `~/.sashwire-release-work` (CI's is in the runner user's home),
-     where it stays once the token is gone: finishing a step by hand
+     own `~/.sashwire-release-work`, where it stays once the token is
+     gone: finishing a step by hand
      (When a step fails, below) needs it, and writes the config again
      the same way. Delete old `sashwire-release-*` folders there once
      their release is live: `rm -r
@@ -1075,10 +993,9 @@ bucket's account, unlike the token, is in `release.py`'s and curl's
 arguments, which `ps` shows while they run: it isn't a credential. Work
 files (the app, the zip, its unzipped copy, the feed and the feed as the
 site last served it, `live-appcast.xml`) go to a new `sashwire-release-*`
-folder in `TMPDIR`: `.sashwire-release-work` in the home of the user
-running it, from CI (the runner's) and as step 3 runs it (yours), the
-temporary folder otherwise. A failed run prints its path
-last.
+folder in `TMPDIR`: `.sashwire-release-work` in your home as step 3
+runs it, the temporary folder otherwise (in CI, the job's, which goes
+with its machine). A failed run prints its path last.
 
 ### How installed copies update
 
@@ -1171,8 +1088,8 @@ key`).
 ### When a step fails
 
 stderr names the failed step and, once there is one, ends with the work
-folder (`<work>` below). After a CI release, `<work>` is your copy of
-its work folder (Reading a failure, above).
+folder (`<work>` below). A CI release's work folder went with its
+machine (Reading a failure, above).
 
 **Up to `verify signatures`, nothing is published**, and nothing
 outside the work folder has changed. Fix the cause and run the release
@@ -1416,7 +1333,7 @@ older ones too.
 
 - **App-specific password leaked:** revoke it at account.apple.com, create
   a new one and run step 1 of the one-time setup on the Mac again.
-- **App Store Connect API key leaked:** revoke `casement-ci` in App Store
+- **App Store Connect API key leaked:** revoke `sashwire-ci` in App Store
   Connect, make a new key and set the three `NOTARY_API_*` secrets again
   (One-time CI setup).
 - **Update bucket's R2 token leaked:** in the Cloudflare dashboard (R2 →

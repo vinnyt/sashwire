@@ -55,7 +55,7 @@ DIR only waits until the feed's URL serves DIR's feed, which needs no
 token. Keys come as files (an App Store Connect API key with its IDs, the
 EdDSA key), or without those options from the Mac's keychain. CI's
 --keychain FILE, its temporary keychain, is the only one the identity
-lookup and codesign search: a self-hosted runner's own keychains may
+lookup and codesign search: another keychain in the search list may
 hold the same identity, which would make it look like several.
 
 --dry-run needs no tag and builds the X.Y.Z of any
@@ -72,9 +72,10 @@ site never serves (put, a second put the bucket must refuse, head, get,
 delete), and prints what it found.
 
 Every tool runs with a scrubbed environment (build_app.clean_env) and
-without xcrun's lookup cache (NO_XCRUN_CACHE). CI and docs/RELEASING.md
-set TMPDIR, where the work folder goes, to ~/.sashwire-release-work,
-which SwiftPM's sandboxed plugins can't write.
+without xcrun's lookup cache (NO_XCRUN_CACHE). A release from the Mac
+(docs/RELEASING.md) sets TMPDIR, where the work folder goes, to
+~/.sashwire-release-work, which SwiftPM's sandboxed plugins can't write;
+CI's release job runs on a machine where no package code ran.
 
 Exit codes: 0 released (or built, dry run done, feed live, smoke test
 passed), 1 a step failed (stderr names it, shows the failed tool's lines
@@ -132,9 +133,7 @@ MODULE_CACHE = "module-cache"
 # (/usr/bin/git, strip, otool) and swift's own lookups.
 NO_XCRUN_CACHE = {"xcrun_nocache": "1"}
 # git reads only the repository's own config and runs no hook or
-# fsmonitor, whatever its user's global config says: in CI, the build
-# job runs as the same user and could write that config
-# (docs/SECURITY-MODEL.md, Known limit 16).
+# fsmonitor, whatever its user's global config says.
 GIT = [
     "/usr/bin/env",
     "GIT_CONFIG_GLOBAL=/dev/null",

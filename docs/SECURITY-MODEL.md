@@ -94,11 +94,11 @@ run with the owner's rights or to reach the release keys. Main takes
 only signed, reviewed, checked commits; a release runs only from a `v*`
 tag that only the admin may push, on a commit on main; the keys live
 only in the `release` environment and reach the runner in the `release`
-job, after the `build` job has ended. CI runs pull requests on GitHub's
-runners, never on the owner's Mac (since the review), with read-only
-access and no secret. What is left: a fork's pull request can change a
-workflow to ask for a release runner, which GitHub's approval setting,
-the owner and `serve`'s checks keep off (Known limit 16).
+job, on a machine of its own, after the `build` job has ended. Every
+job runs on GitHub's runners, a new machine for each, never on a
+machine of the owner's, and CI runs pull requests with read-only access
+and no secret. What is left: the keys meet GitHub's machines, so
+releases trust GitHub (Known limit 16).
 
 ## Trust boundaries
 
@@ -225,14 +225,14 @@ Test names are `Suite.test` (Swift, under `Tests/`) or `file::test`
 
 | Defence | Code | Test |
 |---|---|---|
-| A release runs only from a `v*` tag on main; only the admin may push `v*` tags; the `release` environment admits only `v*` tags | `.github/workflows/release.yml:8-10`, `:179-184`, `:311`; rulesets "Protect main" and "Protect release tags" | `test_release_workflow.py::test_runs_only_on_v_tags_one_at_a_time` |
-| SwiftPM builds in the `build` job, which has no environment, no secret and read-only access; only the `release` job, in the `release` environment, gets keys. So no key is on the runner while SwiftPM runs, and `release` runs no SwiftPM and builds nothing, so no package code (CAS-105). `build`'s plugins, sandboxed as they are, can still write the per-user temporary and cache folders, so both jobs, and every tool `release.py` runs, skip xcrun's lookup cache (`xcrun_nocache: "1"` in each job's `env`, `xcrun --no-cache` and `release.py`'s `NO_XCRUN_CACHE`, for xcrun and the tools it stands in for, such as `/usr/bin/python3` and `/usr/bin/git`); each lookup then runs `xcodebuild -find`, which reads Xcode's per-user caches (Known limit 16). `verify_sparkle.swift` runs with a new module cache in the release's work folder rather than the per-user one, removed once both signatures verify, and the work folder is in `~/.sashwire-release-work` (Release's `TMPDIR`, from CI and the Mac), in the home folder, which plugins can't write. Before any key, it fetches Sparkle's `sign_update` with `/usr/bin/curl`, over HTTPS only, from the archive SwiftPM fetches for `Package.resolved`'s Sparkle (a test checks the pinned version is that one), into a new folder only its user may read in its temporary folder. It refuses the archive unless its SHA-256 is the pinned one, before unpacking anything, and the tool unless `codesign` finds its signature intact and `sign_update`'s own (its pinned code directory hashes: Sparkle signs it ad hoc, with no team ID); `release.py` checks that signature again in its preflight and just before each use, and refuses a link or a file in `.build`, `.build` resolved too. When a job ends, the runner stops every process that still carries its `RUNNER_TRACKING_ID`, which the release tools and `scripts/test.sh` keep. `build`'s last step, after a failure or a cancel too, once Runner user has passed, first refuses a checkout path that could match more than the job's checkout (empty, relative, `/`, one folder deep, with a character outside ASCII letters, digits, `.`, `_`, `-` and `/`, such as a newline, with an empty, `.` or `..` folder, the home folder or above it, or not a git checkout), one reached through a symbolic link, and a checkout not at `GITHUB_SHA`. Then it stops the job's processes that lost the variable but name a file in the checkout in their arguments (the runner user's only, the path matched as a fixed string, nothing picked by name), as `swift build` does through `--scratch-path`, and fails the job if any is left. Compiler jobs may not name it (`swift-driver` hands `swift-frontend` a response file); they keep the variable. Its tests run it only with stand-ins for `ps`, `sleep` and `kill`, and refuse to run it otherwise. Each job has a just-in-time runner of its own, and before each, `runner_session.py` boots out the runner user's launchd domain, stops every process the user runs, and starts no job while one comes back within 11 seconds or the user has a crontab. What a build leaves in the runner user's home, and the other jobs that may run between `build` and `release`, are Known limit 16. `release` builds nothing: it signs the archive `build` uploaded only once its SHA-256 matches the one `build` recorded and its top level holds two regular files and a folder, no link, checked before any key is written. That shows the archive is unchanged from `build`'s hash to that check, not that the build was sound or that the unpacked folder stays so. Before the first key it also stops any Swift Build or Xcode build service the runner's user still runs. `release`'s own steps before the keys (checkout, the downloads) share its job, so nothing reaps what they leave. No action runs while a key is on the runner; keys go into a temporary keychain and private files, created after `umask 077`, and are removed even after a failure (CAS-102) | `.github/workflows/release.yml:44-305`, `:318-324`, `:432-443`, `:457-484`, `:493-501`, `:527-598`, `:625-626`, `:637-646`; `scripts/sparkle_tools.py` `fetch`, `check_tool`; `scripts/release.py` `NO_XCRUN_CACHE`, `_preflight`, `_release`, `verifier`, `main`; `scripts/release_sign.py` `XCRUN`; `scripts/build_app.py:101`, `:221-234`; `scripts/test.sh:6-14`; `scripts/runner_session.py` (`Session.stop_processes`, `Session.refuse_scheduled_work`) | `test_release_workflow.py::test_the_build_job_holds_no_key`, `::test_only_the_release_job_holds_secrets`, `::test_the_build_uploads_only_what_prebuilt_takes`, `::test_the_build_job_stops_its_processes_last`, `::test_the_build_is_checked_before_any_key_is_written`, `BuiltAppStepTests`, `::test_the_release_job_builds_nothing`, `::test_the_release_job_runs_no_swift_package_code`, `::test_sparkle_tools_are_fetched_and_checked_before_any_key`, `::test_no_action_runs_while_a_key_is_on_the_runner`, `::test_secret_files_are_private_and_written_after_the_build`, `::test_every_key_file_is_written_after_umask_077`, `::test_the_write_check_catches_every_way_to_write_a_file`, `::test_cleanup_always_runs_and_removes_every_secret`, `::test_build_services_are_stopped_before_any_key_is_written`, `::test_steps_that_always_run_wait_for_the_runner_user_step`, `::test_no_step_reads_xcruns_cache`, `::test_the_release_keeps_its_work_in_the_home_folder`, `MacFallbackTests`, `StopStepTests`, `StopStepTemporaryFolderTests`; `test_runner_session.py` `StopProcessesTests`; `test_build_app.py::test_passes_the_runners_tracking_id_when_set`, `::test_build_commands`; `test_test_sh.py::CleanEnvironmentTests`; `test_sparkle_tools.py::PinTests`, `FetchTests`, `CheckToolTests`, `SwiftPMCopyTests`, `SparklePackageTests`; `test_release.py::test_refuses_a_sign_update_signed_otherwise_before_building`, `::test_refuses_a_link_to_sign_update_before_building`, `::test_refuses_swiftpms_sign_update`, `::test_sign_update_is_checked_after_the_build_before_each_use`, `::test_a_sign_update_changed_during_the_build_is_never_run`, `::test_every_xcrun_call_skips_its_cache`, `::test_the_verifier_gets_a_new_module_cache_of_its_own`, `::test_the_module_cache_is_removed_once_verified`, `::test_a_module_cache_made_meanwhile_is_refused`, `::test_refuses_sign_update_in_a_linked_swiftpm_folder`, `::test_the_work_folder_is_made_after_the_build`, `::test_runs_nothing_from_swiftpms_folder`, `::test_takes_no_tool_from_swiftpms_folder` |
+| A release runs only from a `v*` tag on main; only the admin may push `v*` tags; the `release` environment admits only `v*` tags | `.github/workflows/release.yml:8-10`, `:63-68`, `:116`; rulesets "Protect main" and "Protect release tags" | `test_release_workflow.py::test_runs_only_on_v_tags_one_at_a_time` |
+| SwiftPM builds in the `build` job, which has no environment, no secret and read-only access; only the `release` job, in the `release` environment, gets keys. So no key is on the runner while SwiftPM runs, and `release` runs no SwiftPM and builds nothing, so no package code (CAS-105). Each job runs on a new machine of GitHub's, discarded when the job ends, so nothing `build` leaves (files, caches, processes) reaches `release`; only the archive it uploads does. `build`'s plugins, sandboxed as they are, can still write the per-user temporary and cache folders of `build`'s machine, so `build`, and every tool `release.py` runs, skip xcrun's lookup cache (`xcrun_nocache: "1"` in `build`'s `env`, `xcrun --no-cache` and `release.py`'s `NO_XCRUN_CACHE`, for xcrun and the tools it stands in for, such as `/usr/bin/python3` and `/usr/bin/git`); each lookup then runs `xcodebuild -find`, which reads Xcode's per-user caches (Known limit 16). `verify_sparkle.swift` runs with a new module cache in the release's work folder rather than the per-user one, removed once both signatures verify; from the Mac, the work folder is in `~/.sashwire-release-work`, in the home folder, which plugins can't write. Before any key, `release` fetches Sparkle's `sign_update` with `/usr/bin/curl`, over HTTPS only, from the archive SwiftPM fetches for `Package.resolved`'s Sparkle (a test checks the pinned version is that one), into a new folder only its user may read in its temporary folder. It refuses the archive unless its SHA-256 is the pinned one, before unpacking anything, and the tool unless `codesign` finds its signature intact and `sign_update`'s own (its pinned code directory hashes: Sparkle signs it ad hoc, with no team ID); `release.py` checks that signature again in its preflight and just before each use, and refuses a link or a file in `.build`, `.build` resolved too. `release` builds nothing: it signs the archive `build` uploaded only once its SHA-256 matches the one `build` recorded and its top level holds two regular files and a folder, no link, checked before any key is written. That shows the archive is unchanged from `build`'s hash to that check, not that the build was sound. No action runs while a key is on the runner; keys go into a temporary keychain and private files, created after `umask 077`, and are removed even after a failure (CAS-102) | `.github/workflows/release.yml:34-110`, `:147-196`, `:216-291`, `:318-325`, `:327-338`; `scripts/sparkle_tools.py` `fetch`, `check_tool`; `scripts/release.py` `NO_XCRUN_CACHE`, `_preflight`, `_release`, `verifier`, `main`; `scripts/release_sign.py` `XCRUN` | `test_release_workflow.py::test_the_build_job_holds_no_key`, `::test_only_the_release_job_holds_secrets`, `::test_the_build_uploads_only_what_prebuilt_takes`, `::test_the_build_is_checked_before_any_key_is_written`, `BuiltAppStepTests`, `::test_the_release_job_builds_nothing`, `::test_the_release_job_runs_no_swift_package_code`, `::test_sparkle_tools_are_fetched_and_checked_before_any_key`, `::test_no_action_runs_while_a_key_is_on_the_runner`, `::test_secret_files_are_private_and_written_after_the_build`, `::test_every_key_file_is_written_after_umask_077`, `::test_the_write_check_catches_every_way_to_write_a_file`, `::test_cleanup_always_runs_and_removes_every_secret`, `::test_only_the_build_job_skips_xcruns_cache`, `::test_the_release_works_in_the_jobs_own_temporary_folder`, `RunnerTests`, `MacFallbackTests`; `test_sparkle_tools.py::PinTests`, `FetchTests`, `CheckToolTests`, `SwiftPMCopyTests`, `SparklePackageTests`; `test_release.py::test_refuses_a_sign_update_signed_otherwise_before_building`, `::test_refuses_a_link_to_sign_update_before_building`, `::test_refuses_swiftpms_sign_update`, `::test_sign_update_is_checked_after_the_build_before_each_use`, `::test_a_sign_update_changed_during_the_build_is_never_run`, `::test_every_xcrun_call_skips_its_cache`, `::test_the_verifier_gets_a_new_module_cache_of_its_own`, `::test_the_module_cache_is_removed_once_verified`, `::test_a_module_cache_made_meanwhile_is_refused`, `::test_refuses_sign_update_in_a_linked_swiftpm_folder`, `::test_the_work_folder_is_made_after_the_build`, `::test_runs_nothing_from_swiftpms_folder`, `::test_takes_no_tool_from_swiftpms_folder` |
 | The update bucket's R2 token (Object Read & Write, that bucket only) reaches the release only as a curl config file only the runner's user can read, written only once each value is lowercase hex of R2's lengths, which nothing that would corrupt the config is. Only curl reads it (`--config`, after `--disable`, over HTTPS only): never on a command line, in an environment or in the script, and no failure shows it. The release refuses a config others may read. Nothing reaches the site's repository (CAS-101) | `.github/workflows/release.yml` (Key files, Release, Clean up); `scripts/release_site.py` `Bucket._request`, `_check_auth` | `test_release_workflow.py::test_the_bucket_token_goes_only_into_curls_config`, `::test_the_bucket_token_is_checked_as_hex_before_it_is_written`, `::test_nothing_reaches_the_site_repository`; `test_release.py::test_the_token_is_never_read_and_reaches_curl_only_as_its_configs_path`, `::test_a_failed_request_never_shows_the_token`, `::test_refuses_a_token_file_others_may_use_before_any_request` |
-| CI runs on GitHub's standard `xcode-27` runner, never on the owner's Mac, so a pull request's code, a fork's included, never runs there; it has read-only access and no secret. No line of `ci.yml`, comments included, names `self-hosted` or `sashwire-release`, in any case, and every job of every workflow asks for GitHub's `xcode-27` or `ubuntu-24.04`, but `release.yml`'s `build` and `release`, which ask for a release runner; the tests fail on a `runs-on` they can't read (since the review) | `.github/workflows/ci.yml:12-13`, `:19-28` | `test_release_workflow.py::test_never_runs_on_the_owners_mac`, `::test_only_the_release_jobs_run_on_the_owners_mac`, `::test_labels_refuses_a_runs_on_it_cant_read`, `::test_runs_on_githubs_xcode_27_image`, `::test_never_runs_where_a_release_does` |
-| Actions are pinned to commit SHAs; checkout keeps no credentials; only `github-release` may write, and it holds no key and runs on GitHub's runner, not the owner's Mac. `build` and `release` run there as `sashwire-runner`, a standard user of their own, in a LaunchDaemon's session, so they can't open the owner's keychains, SSH keys or home, nor any other person's home, nor reach a login session. Each job's first step, before any checkout or key, stops it unless it runs as that user; in none of `admin`, `wheel`, `operator` (dsmemberutil, and `id -Gn`); with HOME `/Users/sashwire-runner`, which it must be able to list (the control); with `launchctl manageruid` 0 or its own UID; and unable to list or enter any person's home: each user's from UID 501 up or in `/Users`, from `dscacheutil`, which must list the runner's user with that HOME. It runs each tool by its absolute path; of another account it names only a home outside `/Users` it can open, with its UID, never a name or a home in `/Users`; and the steps that always run wait for it to pass. Until the owner has closed every person's home (RUNNER.md), every job stops there. Both jobs ask for the label `sashwire-release`, which only `runner_session.py`'s runners carry, and those carry no label CI's `test` job asks for: so no other runner takes a release job, and no release runner takes a CI job; `runner_session.py` starts none whose labels GitHub reports otherwise. Root runs only the copies of `runner_session.py` and `check_runner_user.py` installed in `/opt/sashwire-runner-scripts`, with the Command Line Tools' Python by its full path, with `-I -S`, and each command refuses to run from anywhere else, or while a copy, a folder above it, or anything its Python runs or imports from isn't root's and writable by root alone (for the next run: that Python has started by then). `scripts/runner_session.py` asks GitHub for one just-in-time runner per job, whose credentials take that job alone, and hands its config to root on standard input, never printed or on a command line. Root unpacks each runner afresh from the archive whose SHA-256 it pins, into a sticky folder of root's, inside a folder of root's that only the runner's user may pass through (mode 700 and an ACL); writes the config to a file only that user can read, which the daemon deletes as it starts; and runs it in a LaunchDaemon with `UserName`, `SessionCreate`, only `HOME`, `USER`, `LOGNAME`, `LANG`, `PATH` and the user's own `TMPDIR`, never at load or again; then boots it out and deletes the folder, with Ctrl-C held off, and removes the runners. Before registering any runner, `serve` reads GitHub's open runs (requested, pending, waiting, queued, in progress) and refuses, naming the run quoted for a shell, while one other than the release's own has a job a release runner would take (its runs-on labels all among `self-hosted` and `sashwire-release`, in any case, or none), or while one isn't the owner's own (its head repository the repository itself, started and any re-run by the owner), since such a run may start that job later. The release's own is a push of a `v*` tag from `release.yml`, the owner's own, with the tag there at the run's commit and no branch of its name, since GitHub names a tag as it names a branch. While root runs the jobs, `serve` lists the runners every 2 seconds and checks, by the same rules, the run of each job one of its runners takes; if the run fails them, or `serve` can't tell (a runner gone before it saw its job, no job named within 10 seconds), it closes root's input, and root, which looks at it each second and before each job, stops the job by the same cleanup as Ctrl-C and starts no other; `serve` then removes that runner. Both use only GETs, as the owner, and an API error, an answer they can't read, or none within 30 seconds stops them too (CAS-108; that this can't stop a job's first seconds is Known limit 16). `jobs`, `check` and `clear` each hold an exclusive lock, `session.lock` in root's folder (root's, mode 600, opened through no link), so `clear` can't empty the home between two jobs. Before each job it boots out the user's launchd domain and refuses while it lists a service, whatever its label, from a file not root's alone or from none, or a listing it can't read; stops the user's processes; refuses a crontab or an at job; as that user, with root's Python resolved (never the `/usr/bin/python3` shim), refuses while a volume is mounted in its home or folders, or one it mounted is anywhere, and unmounts nothing; empties its home, but for release.py's work folders, and its temporary and cache folders, each a real folder of the user's, through no link and onto no other volume, and closes the home; then does all of it again before writing the job's runner. `check` first loads a probe agent into the domain and stops unless the bootout removes it. For what a job left, the owner runs `runner_session.py clear`, which boots out each such service by its label as an argument, never through a shell, and empties the folders as before a job; each path and label either names is quoted for a shell. `release.py`'s git reads no global or system config and runs no hook or fsmonitor. `scripts/check_runner_user.py`, which `runner_session.py check` runs in that same daemon, checks the account, every person's home, the session (`manageruid`, the pasteboard, opening an app), the tools and signing in a temporary keychain set up as the release's (since the review, CAS-95; what it leaves open is Known limit 16) | `.github/workflows/ci.yml:35-37`; `.github/workflows/release.yml:13-14`, `:46-49`, `:77-170`, `:239`, `:310`, `:328-421`, `:638`, `:669-698`; `scripts/runner_session.py` (`LABELS`, `serve`, `refuse_open_runs`, `not_release`, `Watch`, `JobsChild`, `serve_stopped`, `Session.run_jobs`, `Session.exclusive`, `work`, `require_installed`, `Session.empty_home`, `Session.refuse_scheduled_work`, `Session.probe_bootout`, `Session.clear`, `shell_word`, `mounts`, `INTERPRETER`, `interpreter_paths`); `scripts/release.py` (`GIT`); `scripts/check_runner_user.py` | `test_release_workflow.py::test_only_pinned_actions_and_checkout_without_credentials`, `::test_only_github_release_may_write_and_it_holds_no_key`, `::test_github_release_runs_on_githubs_runner_one_at_a_time`, `::test_each_mac_job_first_checks_it_runs_as_the_runner_user`, `::test_the_runner_user_step_runs_each_tool_by_its_absolute_path`, `::test_steps_that_always_run_wait_for_the_runner_user_step`, `::test_never_runs_where_a_release_does`, `RunnerUserStepTests` (`::test_names_a_home_outside_users_and_why`); `test_release.py::test_git_reads_no_global_config_and_runs_no_hook_or_fsmonitor`; `test_check_runner_user.py`; `test_runner_session.py` (`::test_takes_release_jobs_and_no_ci_job`, `::test_refuses_a_runner_github_gave_other_labels`, `OpenRunsTests`, `WatchTests`, `ServeStopsTests`, `LockTests`, `StopProcessesTests`, `::test_empties_the_runner_users_home_as_that_user_before_each_job`, `::test_stops_what_emptying_the_home_left_before_the_job_starts`, `::test_the_check_first_shows_the_bootout_removes_an_agent_the_runner_user_loaded`, `::test_the_check_runs_the_python_root_runs_never_usr_bin_python3`, `::test_refuses_a_mount_in_the_runner_users_folders_and_shows_how_to_unmount_it`, `EmptyHomeTests`, `ClearTests`, `ShellWordTests`, `InstalledTests`, `::test_when_a_job_cant_start_the_owner_runs_only_fixed_commands`, `::test_the_docs_run_only_the_installed_copy_with_roots_python`, `WorkTests`) |
+| Every job of every workflow runs on GitHub's own runners, a new machine for each job: `ci.yml`'s `test` and `release.yml`'s `build` and `release` on `xcode-27`, `github-release` on `ubuntu-24.04`. So a pull request's code, a fork's included, never runs on a machine of the owner's; CI has read-only access and no secret. No line of any workflow, comments included, names `self-hosted` or `sashwire-release`, in any case; every job asks for one of those two images; and the tests fail on a `runs-on` they can't read | `.github/workflows/ci.yml:12-13`, `:19-28`; `.github/workflows/release.yml:37`, `:115`, `:363` | `test_release_workflow.py::RunnerTests` (`::test_no_workflow_names_a_self_hosted_runner`, `::test_every_job_runs_on_githubs_images`, `::test_labels_refuses_a_runs_on_it_cant_read`), `CIWorkflowTests::test_runs_on_githubs_xcode_27_image` |
+| Actions are pinned to commit SHAs; checkout keeps no credentials; only `github-release` may write, and it holds no key and runs on a machine of its own, so no action there meets the keys. `build` and `release` each start on a new machine with the tag's checkout, select Xcode 27.2 themselves (`xcode-select`, as CI does) and stop on any other; only Clean up runs after a failure. `release.py`'s git reads no global or system config and runs no hook or fsmonitor. What the keys still meet, GitHub's machine and image, is Known limit 16 | `.github/workflows/ci.yml:35-37`; `.github/workflows/release.yml:13-14`, `:56-61`, `:70-84`, `:124-145`, `:329-330`, `:355-370`; `scripts/release.py` (`GIT`) | `test_release_workflow.py::test_only_pinned_actions_and_checkout_without_credentials`, `::test_only_github_release_may_write_and_it_holds_no_key`, `::test_github_release_runs_on_githubs_runner_one_at_a_time`, `::test_each_mac_job_starts_with_the_checkout`, `::test_each_mac_job_selects_xcode_27_2_as_ci_does`, `::test_only_clean_up_runs_after_a_failure`; `test_release.py::test_git_reads_no_global_config_and_runs_no_hook_or_fsmonitor` |
 | Dependabot proposes a new Sparkle or action release only a week after it is published | `.github/dependabot.yml` | `test_release_workflow.py::test_waits_a_week_before_proposing_a_new_release` |
 | Release tools run with a scrubbed environment, which adds only the runner's `RUNNER_TRACKING_ID` to what they need (and, for `release.py`'s tools, `xcrun_nocache=1`), and never print it. A lint refuses a workflow script line that runs a command printing the environment or every variable (`env`, `printenv`, `set`/`export`/`declare`/`typeset`/`readonly` listings, `set -x`, `shopt -so xtrace`, `ps` with environments), in any position on the line, behind wrappers such as `command`, `sudo -u root` (or `-uroot`), `timeout 5` or `sh -c` (named by path too), in a `trap` string, or found with `which`; and a shell run with `-x` or `-o xtrace`, its options read as bash reads them. Every script runs in bash, which no step overrides. It reads each line alone and ignores quoting, except that a quoted `#`, `<` or `>` is text: a check on the scripts as written, not a proof | `scripts/build_app.py:97-101`, `:193-218`; `scripts/test_release_workflow.py` `prints_environment` | `test_build_app.py::test_subprocess_env_is_scrubbed`, `::test_the_runner_adds_only_the_variables_given`, `::test_failed_tool_output_never_shows_the_environment`; `test_release_workflow.py::test_no_step_prints_the_environment`, `::test_the_environment_check_catches_every_way_to_print_it`, `::test_every_script_runs_in_bash` |
-| Both programs are signed with the hardened runtime and no entitlements, so library validation is on; Sparkle is signed inside out | `scripts/build_app.py:94-95`, `:309-330`; `scripts/sparkle_bundle.py` `sign` | `test_build_app.py::test_sign_commands_exact`, `::test_dev_signing_flags`; `test_sparkle_bundle.py::test_signs_nested_code_inside_out_then_the_framework` |
+| Both programs are signed with the hardened runtime and no entitlements, so library validation is on; Sparkle is signed inside out | `scripts/build_app.py:94-95`, `:308-329`; `scripts/sparkle_bundle.py` `sign` | `test_build_app.py::test_sign_commands_exact`, `::test_dev_signing_flags`; `test_sparkle_bundle.py::test_signs_nested_code_inside_out_then_the_framework` |
 | Key files and secrets are blocked at commit and in CI (gitleaks over the full history) | `.githooks/pre-commit`; `.gitleaks.toml`; `.github/workflows/ci.yml:40-53` | `test_pre_commit_hook.py::test_secret_is_blocked_by_gitleaks`, `::test_key_file_is_blocked_even_when_force_added`; `test_gitleaks_rules.py` |
 
 ## Known limits
@@ -372,176 +372,56 @@ Test names are `Suite.test` (Swift, under `Tests/`) or `file::test`
     its runtime or entitlements: a Developer ID app that lets code in
     would lend its own Screen Recording and Accessibility to that code
     directly, which no check by the CLI can stop.
-16. **Releases run on the owner's Mac, as the runner's own user**
-    (since the review, CAS-95). The owner serves each release's `build`
-    and `release` jobs by hand with `runner_session.py`.
-    `github-release`, which holds no key, runs on GitHub's runner.
-    `build` and `release` run only on the just-in-time runners
-    `runner_session.py` starts, the only ones labelled
-    `sashwire-release`. It checks that GitHub gave each exactly the
-    labels it asked for, `self-hosted` and `sashwire-release` (GitHub's
-    docs don't say whether it adds the default ones, an OS and an
-    architecture), so none takes a job that asks for those. CI runs on
-    GitHub's runners, never here. The owner's old runner, which ran CI
-    as the owner, serves no workflow here; until the owner removes it
-    (RUNNER.md, Removing the old runner), a job that asks for its labels
-    runs as the owner, able to read the owner's keychains, SSH keys and
-    home, use the owner's `gh` login, and change what the owner runs
-    next. Root runs only the copies of
-    `runner_session.py` and `check_runner_user.py` installed in
-    `/opt/sashwire-runner-scripts`, and each command refuses to run
-    while a copy or a folder above it isn't root's alone, so whatever
-    runs as the owner can't change them once installed; it could still
-    change what the owner installs, or the shell the owner installs from
-    (RUNNER.md, Setting it up, step 4). Root runs them with the Command
-    Line Tools' Python, by its full path, with `-I -S`, so it reads no
-    `.pth` file, nothing from the current folder and nothing from the
-    environment: Xcode's Python is in `/Applications`, which every admin
-    user, and so whatever runs as the owner, can change. Each command also
-    refuses while anything that Python runs or imports from (the
-    interpreter, its prefix, each folder on `sys.path` and each
-    site-packages folder, or the nearest folder above one not there yet)
-    isn't root's alone; that Python has started by then, so the check
-    finds a setup to fix before the next run, and guards none under way:
-    the full path is what does. The
-    runner's user can be set up any time (RUNNER.md); until it is, a
-    release's jobs wait for a runner, and GitHub fails them after 24
-    hours. The jobs run as `sashwire-runner`, a
-    standard user, and stop at their first step otherwise (Defences, 6).
-    What that guarantees: a job can't open the owner's keychains, SSH
-    keys or home, nor any other person's home: it stops while it can
-    list or enter one, so every person's home must be `chmod 700`
-    (RUNNER.md, Setting it up, step 2). Another person's home is theirs
-    to close; until they do, no job runs. A job runs in a LaunchDaemon's
-    session, not the owner's login session, so it can't reach the
-    owner's pasteboard, apps or windows, nor signal the owner's
-    processes. Each job's runner is new and root's, reachable only by
-    root and that user, and its credentials take that one job, so a job
-    that copies them can't take `release` and its secrets. A job can
-    still read what every local user can, and write where every local
-    user can (`/tmp`, `/Users/Shared`).
-    What it doesn't: the runner's user is shared by every job, and
-    during `release` the job holds the Developer ID identity in a
-    temporary keychain and the key files. Before each job, as that user,
-    `runner_session.py` empties its home, but for release.py's work
-    folders, and its temporary and cache folders (`getconf
-    DARWIN_USER_TEMP_DIR` and `DARWIN_USER_CACHE_DIR`, each refused
-    unless a real folder of that user's, never a link), through no link
-    and onto no other volume, closes the home (mode 700), and starts no
-    job while anything is left, or while a volume is mounted in the home
-    or those folders, or one the user mounted is anywhere: it unmounts
-    nothing. It runs that as
-    the user with root's Python, resolved, never `/usr/bin/python3`, an
-    xcrun shim that picks the Python to run from the user's own temporary
-    folder's cache, which a job can write; and then checks the user's
-    launchd domain, processes and scheduled work again, before the job's
-    runner and config are written. So SwiftPM's caches, the user's
-    preferences
-    (its keychain search list among them), a LaunchAgent, or a
-    `~/.gitconfig` whose hook or `core.fsmonitor` would run in
-    `release`'s checkout don't reach the next job. `release.py`'s git
-    also reads no global or system config and runs no hook or fsmonitor
-    (`GIT_CONFIG_GLOBAL=/dev/null`, `GIT_CONFIG_NOSYSTEM=1`,
-    `core.fsmonitor=false`, `core.hooksPath=/dev/null`). What still
-    carries over: the work folders, which `release` makes afresh and a
-    later job could change before the owner copies one; the per-user
-    folder next to the temporary and cache ones (`DARWIN_USER_DIR`); what
-    the user can write outside its home, such as `/tmp` and
-    `/Users/Shared`; and a service a job loaded from a file only root can
-    change, such as one of Apple's in `/System`, which the bootout should
-    remove: after it, `runner_session.py` refuses any service in the
-    user's domain, whatever its label, whose file (`launchctl print
-    user/UID/LABEL`'s `path`) isn't there and root's alone up to `/`, or
-    that names none, and a listing it can't read. Within a job, package
-    code needs no escape for some of that: SwiftPM sandboxes plugins, but
-    they may still write the runner user's per-user temporary folder
-    (`$TMPDIR`, where xcrun keeps the lookup cache that names the tool it
-    runs) and its per-user cache folder's Clang module cache, whose text
-    modules name where CryptoKit's and Foundation's code is. `release` runs
-    no SwiftPM and builds nothing, so no package code, and fetches
+16. **Releases run on GitHub's machines.** `build` and `release` run on
+    GitHub's `xcode-27` image, `github-release` on `ubuntu-24.04`, each
+    on a new virtual machine that GitHub discards when the job ends; no
+    job of any workflow runs on a machine of the owner's. The keys are
+    secrets of the `release` environment: GitHub holds them, and gives
+    them only to the `release` job of a run for a `v*` tag, which only the
+    admin may push. There they meet a fresh macOS machine, where the
+    job's user is an administrator with sudo and no password. So the
+    release trusts GitHub: how it keeps the secrets, its images and the
+    tools on them, and its runner. A fork's pull request gets no secret:
+    a fork's runs get none, and CI runs pull requests with read-only
+    access.
+    What the split gives: SwiftPM compiles and runs the packages'
+    manifests and plugins only in `build`, which holds no key, and
+    `build`'s machine is gone before `release` starts, so nothing it
+    leaves (in the home, temporary or cache folders, a process, a
+    `~/.gitconfig`) reaches `release`. Only the archive it uploads does,
+    checked against the SHA-256 `build` recorded. That shows the archive
+    unchanged from `build`'s hash, not that the build was sound: package
+    code in `build` decides what is built, and `release` signs and
+    notarizes it.
+    Within `build`, SwiftPM sandboxes plugins, but they may still write
+    the user's temporary folder (`$TMPDIR`, where xcrun keeps the lookup
+    cache that names the tool it runs) and its per-user cache folder
+    (Clang's module cache, and `com.apple.DeveloperTools`, which holds
+    Xcode's plug-in caches and cached specifications). So `build` skips
+    xcrun's cache (`xcrun_nocache`, for `/usr/bin/python3`, `git`,
+    `strip` and swift's own lookups), and each lookup runs `xcodebuild
+    -find` (and `-version`) instead, which reads those Xcode caches:
+    `xcodebuild`'s library validation keeps them from loading code into
+    it, and whether they can change what it finds is untested. Swift and
+    Apple's other tools may read per-user caches not named here. All of
+    that can change only what `build` builds, which package code decides
+    anyway.
+    `release` runs no SwiftPM and builds nothing, on a machine where no
+    package code ran. Before the keys it runs the pinned checkout and
+    download actions and the tag's scripts, which fetch Sparkle's
     `sign_update` from Sparkle's archive, checked by SHA-256 and code
-    signature (CAS-105). Both jobs, and every tool `release.py` runs,
-    skip xcrun's cache (`xcrun_nocache` for `/usr/bin/python3`, `git`,
-    `strip`, `otool` and swift's own lookups, and `xcrun --no-cache`),
-    and `scripts/verify_sparkle.swift` gets a new module cache in the
-    work folder, which is in `.sashwire-release-work` in the home of the
-    user running the release: the runner's from CI, the owner's from the
-    Mac (RELEASING.md, Releasing from the Mac, step 3, which also writes
-    the token and fetches `sign_update` only once the build is done).
-    CI's work folders stay in the runner user's home, where a later job
-    could change them; `runner_session.py work copy` copies one's files
-    to the owner, as the runner's user, for finishing a release by
-    hand, before another release is served (RUNNER.md, Release work
-    folders). An uncached lookup runs `xcodebuild -find` (and
-    `-version`), which reads Xcode's per-user caches
-    (`com.apple.DeveloperTools` in the per-user cache folder, which
-    holds plug-in caches and cached specifications), and plugins can
-    write those. `xcodebuild`'s library validation keeps them from
-    loading code into it; whether they can change what it finds is
-    untested. Swift and Apple's other tools may read per-user caches not
-    named here. A process that outlives its job or the build may also
-    change the unpacked build after Built app checks it, the work
-    folder, or `sign_update` between `release.py`'s last check and its
-    use. Before each job,
-    `runner_session.py` boots out the user's launchd domain, stops every
-    process it runs, and doesn't go on while one comes back within 11
-    seconds or the user has a crontab or an at job; cron and at are
-    closed to the user. A process started as that user later by anything
-    else isn't caught.
-    Just-in-time runners take whichever waiting job comes first, so
-    another tag's `build` may run between `build` and `release`.
-    Once the repository is public, a fork's pull request can change a
-    workflow to ask for `sashwire-release` (CAS-108). Its run gets no
-    secret: a fork's runs get none, and the `release` environment admits
-    only `v*` tags. But on a release runner its code would run on the
-    owner's Mac as `sashwire-runner`, reaching what that user can
-    (above), and the release's own job would wait for a runner. What
-    keeps it off is GitHub's approval setting, "Require approval for all
-    external contributors" for fork pull request workflows; the owner
-    approving no outside contributor's run while `serve` runs, and
-    reading any pull request that touches `.github/` before approving
-    its run (RUNNER.md, Running it for a release); and `serve`
-    registering no runner while an open run other than the release's
-    own has a job a release runner would take, or isn't the owner's own
-    (Defences, 6). While root runs the jobs, `serve` also checks the run
-    of each job its runners take, and has root stop the job if it isn't
-    the release's own; but it sees a job only once a runner has taken
-    it. It looks every 2 seconds, then needs a few GETs to find and
-    check the job's run, and root looks at its input once a second
-    before booting the daemon out: so a job approved or queued while
-    `serve` runs has its first seconds as `sashwire-runner` before it is
-    stopped, which no check after the fact can take back. That is a few
-    seconds as a rule; 15 to 20 if GitHub is slow to name the job
-    (`serve` waits up to 10 seconds for it); and up to 30 seconds a call
-    if GitHub stalls, as `serve` gives each call that long.
-    What it left, the emptying before the next job meets, as above; and
-    `serve` has then stopped, so the release's own job waits until the
-    owner serves again. That check trusts GitHub's API for which job a
-    runner took, and the owner's `gh` login, which a job on the old
-    runner could use until the owner removes it (above).
-    A just-in-time runner writes its credentials and work folder into
-    its own folder, so that folder can't be closed to the user: it is
-    sticky instead (the user can add files, and change none of root's),
-    and new for each job. The runner can't update itself, and
-    `--disableupdate` is `config.sh`'s, which a just-in-time runner
-    never runs: `RUNNER_VERSION` must be kept current by hand (RUNNER.md,
-    Updating the runner). Not yet run on a real Mac, since only the
-    owner can set it up: the LaunchDaemon's session, signing in it
-    (`runner_session.py check` reproduces both, and empties the home
-    first, as before a job); `serve` stopping a job by closing root's
-    input, through sudo, and how soon GitHub lists a runner busy and
-    names its job; and emptying the user's folders, where
-    something the user can't remove would stop every job until the owner
-    deals with it. For what a job left, the owner runs `runner_session.py
-    clear`, never a command on a name a job chose: it boots out each
-    service by its label as an argument, and empties the folders as
-    before a job; every path and label it or a job's refusal names is
-    quoted for a shell, on one line (RUNNER.md, When a job can't start).
-    Booting out the
-    user's launchd domain is untried too, but `check` tries it first: it
-    loads a harmless agent into the domain, as a job could, and stops
-    unless the bootout removes it. The next step would be a second user
-    for `release` alone, whose home no other job uses.
+    signature (CAS-105). While the keys are on the runner, only the tag's
+    scripts, the image's tools they run and `sign_update` run, and no
+    action; a tool on GitHub's image that misbehaves then could read
+    them.
+    A public repository's artifacts can be downloaded by anyone who can
+    read it: `build`'s holds the unsigned app, `release`'s the zip and
+    feed it published, and neither holds a key.
+    `release.py`'s work folder is in the job's temporary folder and goes
+    with its machine, so a release that fails from `upload zip` on can't
+    be finished by hand from it: if the bucket holds the zip but the
+    feed doesn't list it, the next version goes out instead
+    (RELEASING.md, Reading a failure).
 17. **The timing line hints at typing, live.** Anyone streaming the
     Mac's debug log while a session runs, for example with
     `log stream --level debug`, sees a summary every 5 seconds: when

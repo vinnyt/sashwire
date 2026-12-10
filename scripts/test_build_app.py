@@ -319,9 +319,7 @@ class BuildTests(unittest.TestCase):
 
                 bin_dir = build_app.build(fake, root, configuration)
 
-                # The scratch path (.build, as by default) names a file in
-                # the checkout in swift build's arguments, where the
-                # release's build job finds it.
+                # The scratch path, .build, as by default, is given.
                 scratch = str(root / ".build")
                 base = ["swift", "build", "--scratch-path", scratch, "-c", configuration]
                 expected = [
@@ -565,8 +563,8 @@ class SignTests(unittest.TestCase):
         self.assertEqual(fake.commands(), self.expected_commands("--timestamp"))
 
     def test_signs_only_with_a_given_keychain(self):
-        # CI's release keychain: on the owner's Mac the login keychain may
-        # hold the same identity.
+        # CI's release keychain: another keychain in the search list, such
+        # as a Mac's login keychain, may hold the same identity.
         fake = FakeRunner(outputs={"otool": FINDS_SPARKLE})
 
         build_app.sign(fake, self.APP, DEVELOPER_ID_HASH, build_app.Timestamp.SECURE, KEYCHAIN)
