@@ -1,29 +1,5 @@
 import SashwireCore
 
-/// A shortcut never posted: `keyCode` with at least `modifiers` held.
-struct BlockedShortcut: Equatable {
-    /// The key's virtual key code.
-    let keyCode: UInt16
-
-    /// The modifiers that make it the shortcut; more may be held.
-    let modifiers: Modifiers
-}
-
-/// How sure the injector must be that the shared window is focused before
-/// it posts an event.
-enum FocusCheck: Equatable {
-    /// No check: a release, drag or move follows its press.
-    case notNeeded
-
-    /// One check, with no raise and no wait; if the window isn't focused
-    /// the event is dropped. A key repeat: its key stays held.
-    case once
-
-    /// Check, raise and check again until the window is focused or time
-    /// runs out. A press.
-    case untilFocused
-}
-
 /// Plans the events to post for one share's wire input, remembering the
 /// keys and buttons it pressed so each is released exactly once.
 ///
