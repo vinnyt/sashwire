@@ -293,7 +293,11 @@ Limits (`WireLimits`): `maxControlBytes = 1 << 20`,
   release off the part of the window the button was pressed on is
   decided as a click there would be, and goes there if a click may land
   now, such as onto a menu the press opened; otherwise it stays on that
-  part.
+  part. A drag or release past the picture's edge is sent clamped to
+  it and marked (`MouseEvent.isPastEdge`, an optional `"edge":"past"`
+  key), and nothing may take its point. A release nothing may take
+  goes up where the pointer last went, or at its press after a drag
+  onto a menu or with a menu there, so it picks no item.
 - **Cmd shortcuts:** the client terminal keeps many Cmd keys for itself
   (Cmd-C, Cmd-W…). When the terminal reports the Super modifier, forward
   it as Cmd. Fallback: prefix then a key sends Cmd+that key.

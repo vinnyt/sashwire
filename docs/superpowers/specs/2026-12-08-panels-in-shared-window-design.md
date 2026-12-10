@@ -324,8 +324,9 @@ Presses dropped though the picture shows something there:
 Matching:
 
 - A panel or sheet joins the picture, and leaves it, up to about a second
-  late, unless the reads a posted button press or release brings
-  (CAS-110), or a key up's, come after the app acted.
+  late, unless the reads a posted button release, key up or key typed
+  as text brings (CAS-110) come after the app acted. A press's reads
+  don't ask for the panel or sheet.
 - An app that gives its panel its own Accessibility identifier, or a
   macOS that changes AppKit's, isn't matched: its panel stays out and
   the press is dropped.

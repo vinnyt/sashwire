@@ -63,9 +63,11 @@ cut off, and its hidden part can't be clicked.
   reads (`ReadRequest`, told from the event alone; `TrackerWakeup`): a
   button's press or release, of any button, for reads about 30, 100
   and 250 ms later (waits of 30, 70 and 150 ms), as menus open on a
-  press and panels open or close on a release; a key's up for one at
-  once, as a key acts on its down, and one 250 ms later, for a menu or
-  completion list that comes late. Anything else asks nothing. This
+  press and panels open or close on a release; a key's up, or a key
+  typed as text (no key code: down and up at once, with no up from the
+  CLI), for one at once, as a key acts on its down, and one 250 ms
+  later, for a menu or completion list that comes late. Anything else
+  asks nothing. This
   replaces CAS-89's immediate read after a release. A plain wake (a
   resize) between follow-ups reads at once; the follow-ups still to
   come then run from that read. While a read finds a menu that counts
@@ -73,9 +75,9 @@ cut off, and its hidden part can't be clicked.
   that finds one open, and a press's follow-ups, don't ask the app for
   its panel or sheet: that is as the last read found it, so the fast
   reads don't wait on an app's Accessibility while it tracks its menu.
-  While menus stay open it is still asked after each second of reads,
-  so a panel that comes while a menu-level window never closes is
-  followed. Each read is ScreenCaptureKit's list and the pane: up to
+  It is still asked once a second has passed since it last was, timed
+  by the input's clock (`InputClock`), however often reads come, so a
+  panel that comes while a menu-level window never closes is followed. Each read is ScreenCaptureKit's list and the pane: up to
   ten a second while a menu is open, plus one per filter change. That
   list's cost wasn't timed (it needs the signed app; the review's
   probe of the window server's comparable list: 100 calls, mean 2 ms,
@@ -115,7 +117,11 @@ cut off, and its hidden part can't be clicked.
   own (the latest of that size; up to four kept), and not the new
   one's, is in flight from before and keeps that one's mapping
   (`SharePicture`). Frames come in order, so one of an earlier
-  configuration ends those before it. Leaving the panel picture keeps
+  configuration ends those before it. A frame of the new one's size may
+  be its or an earlier one's of that size: it maps by the new one, and
+  ends only those up to the latest of that size, so a menu opening and
+  closing before a frame of the grown picture came leaves that frame
+  its mapping. Leaving the panel picture keeps
   CAS-89's order: the window's picture follows after the capture.
 - **Input.** A press or scroll is decided as in CAS-89, unchanged here:
   the window server's hit test, the frame, Accessibility's walk for
@@ -139,10 +145,31 @@ cut off, and its hidden part can't be clicked.
   (`.unmoved`): a drag is dropped, and a release goes up where the
   pointer last went (its last posted point; the press's if none),
   unless the button's last posted drag went onto another part, such as
-  a menu's item: then it goes up at the press point. So a drag across a
-  menu's items and off it, where the drags couldn't follow, releases
-  without picking the last item reached (owner step 9), and a drag
-  selecting text, kept on the window, still ends where it was kept. A
+  a menu's item, or a menu lies where the pointer went: then it goes up
+  at the press point. For the second the release asks the window
+  server once, without Accessibility, what lies at the pointer
+  (`InputInjector.lookForMenu(at:)`); one of the app's windows at the
+  pop-up menu level or above is a menu (`ScreenWindow.isMenu(of:)`).
+  A drag over a menu lying on the pressed window is on the pressed
+  part, posted without a hit test, so only that read tells. So a drag
+  across a menu's items and off it, where the drags couldn't follow,
+  releases without picking the last item reached (owner steps 9 and
+  18), and a drag selecting text, kept on the window, still ends where
+  it was kept. The CLI clamps a drag or release past the picture's
+  edge to it, and marks it (`MouseEvent.isPastEdge`); nothing may take
+  a marked point. A marked drag on the pressed part is posted there,
+  and one off it is kept or dropped, as above, so text selection past
+  the edge goes on; a marked release is left unmoved, on the pressed
+  part too, so a release beside a menu at the picture's edge picks
+  nothing (step 19). The mark is an optional JSON key, `"edge":"past"`,
+  sent only when set: an unmarked event's bytes are as before, an app
+  that predates the key ignores it (`JSONDecoder` skips unknown keys),
+  and an event from a CLI that predates it decodes unmarked, so the
+  protocol keeps version 1, whose handshake the CLI and the app still
+  check. Buttons the injector releases itself (`stop`, `releaseHeld`:
+  the share ends, or input is refused) follow the same rule, ignoring a
+  mapping change: at the press after a drag onto a menu or with a menu
+  at the pointer, else at the pointer (step 20). A
   release whose press was posted always goes up, so each posted down
   has its up; a share stopped or input released meanwhile has posted
   the up already (`releaseAll`), and the late release then posts
@@ -176,16 +203,29 @@ cut off, and its hidden part can't be clicked.
 - While a menu is open ScreenCaptureKit's list is read ten times a
   second; its cost wasn't timed.
 - A drag off its press's part asks the window server on each event
-  (twice where nothing may take it), and over a menu Accessibility too:
-  an app slow to answer slows the drag, each event at most its 300 ms
-  deadline, after which the drag is dropped and a release goes up where
-  the pointer last went, or at the press after a drag onto a menu.
-- A release where nothing may take it, or decided late, after a drag
-  reached a menu goes up at the press point: it picks nothing, even
-  when the release was meant for the item the drags last reached
-  (release on it, decided in time, to pick it). Where a pop-up
+  (twice where nothing may take it), and over a menu Accessibility too;
+  a release left unmoved asks it once more, at the pointer. An app slow
+  to answer slows the drag, each event at most its 300 ms deadline,
+  after which the drag is dropped and a release goes up where the
+  pointer last went, or at the press after a drag onto a menu or with a
+  menu there.
+- A release where nothing may take it, past the picture's edge, or
+  decided late, after a drag reached a menu or with a menu where the
+  pointer went, goes up at the press point: it picks nothing, even when
+  the release was meant for the item the drags last reached (release on
+  it, inside the picture, decided in time, to pick it). Where a pop-up
   button's list opens over the press point, the item there, normally
   the one already chosen, is picked again.
+- A release with no drag since the mapping changed goes up where the
+  pointer last went, asking nothing: after a drag onto an item and a
+  change (a submenu grew the picture), that item runs.
+- A reader that fails every other read while a menu is open never ends
+  the share: each failure follows a read that found a menu open, and
+  is retried. The picture then follows a second late.
+- A window at a menu's level that never closes and touches the window
+  (a persistent overlay) keeps the crop from shrinking while it shows,
+  and if the window moves meanwhile the crop keeps covering its old
+  places too.
 - Configurations are told apart by output size: a frame in flight of
   an earlier one of the same size as a later one, as the crop moves
   without changing size, is mapped with the later one, and one from
@@ -241,11 +281,30 @@ pointer last went; after a drag reached a menu's item and the next was
 dropped where nothing may take it, the release goes up at the press
 point, not on the item (`releaseOffMenuAfterItem`, owner step 9), while
 after a later drag kept on the window it goes up where that was kept
-(`releaseAfterKeptDrag`). The session: an open menu widens the picture
+(`releaseAfterKeptDrag`). Review 2: a release left unmoved, or decided
+late, after a drag over a menu lying on the window goes up at the press,
+asking no Accessibility (`releaseAfterDragOverMenu`,
+`lateReleaseAfterDragOverMenu`); stop and releaseHeld release a button
+dragged onto a menu, or with a menu at the pointer, at its press, and
+one off any menu where the pointer went (`forcedRelease…`); a drag and
+release marked past a menu at the picture's edge are dropped and go up
+at the press (`pastMenuEdge`); a selection dragged past the edge is kept
+and released at the kept point, without a hit test where it maps
+(`selectionPastEdge`); a marked release on the window where a menu lies
+over it goes up at the press (`pastEdgeOverMenu`). The CLI
+(`InputForwarderPointerTests`): drags and releases past the edge are
+marked, a drag back inside isn't, and a release sent where the button
+last was carries that drag's mark. The wire (`MouseEdgeTests`): a marked
+event round-trips; an unmarked one has no edge key; a body without the
+key decodes unmarked; an older app's fields decode from a marked one.
+The tracker: the panel is read once a second while a menu stays open
+and key ups come every 50 ms (`panelReadWhileWoken`); a key typed as
+text asks for a key up's reads. The session: an open menu widens the picture
 and a click on it past the window lands; one in an uncovered corner is
 dropped; window frames of the old and new crop keep their mappings while
 the capture changes. `SharePictureTests`: frames told by size, after two
-quick changes too; whether a panel shows.
+quick changes too, and after a change and back before a frame came
+(`changedBackInFlight`); whether a panel shows.
 
 ## Owner check
 
@@ -263,8 +322,8 @@ quick changes too; whether a panel shows.
    panel shifts while it is open and returns when it closes. TextEdit
    is sandboxed: its panel's menus are drawn by the panel service and
    may not show (CAS-89's step 11 caveat). If so, note it, press Esc,
-   and repeat in a non-sandboxed app's panel (Terminal: Shell › Export
-   Text As…, its format pop-up).
+   and repeat in a non-sandboxed app's Open panel (Xcode: ⌘O, its
+   location pop-up).
 7. Click in the pane's black area beside an open menu: nothing happens.
 8. Export as PDF: press the Where pop-up and drag to an item below the
    sheet's edge, then release: that item is chosen (same caveat as 6).
@@ -292,3 +351,20 @@ quick changes too; whether a panel shows.
 17. With Full Keyboard Access on (System Settings › Keyboard ›
     Keyboard navigation), Tab to a pop-up button and press Space: its
     list shows whole within about a quarter of a second.
+18. Make the shared window large. Right-click in its middle so the menu
+    opens over the window, drag onto an item, then off the menu into
+    the gap beside a submenu (Font) or quickly into the pane's black
+    area, release: nothing runs.
+19. Right-click near the window's right edge so the menu reaches past
+    it and forms the picture's right edge. Drag over its items, then
+    past the picture's right edge beside the menu, release: nothing
+    runs. Then select text by dragging past the picture's bottom or
+    right edge: the selection extends (the document scrolls) and ends
+    where it was when released.
+20. Right-press, drag onto a menu item and hold the button; at the Mac
+    uncheck Allow remote viewing in Sashwire's menu: nothing runs (the menu closes, or stays
+    open with nothing chosen: press Esc).
+21. Open a second TextEdit document beside or below the shared one.
+    Right-click near the shared window's corner facing it, so the
+    grown picture covers part of the second document: that part shows
+    black, and a click there does nothing.
