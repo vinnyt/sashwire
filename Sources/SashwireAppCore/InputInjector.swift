@@ -53,15 +53,6 @@ import SashwireCore
 /// dropped when its wait step ends, and takes no further step. Callers
 /// inject one event at a time, awaiting each, so events keep their order.
 actor InputInjector {
-    /// How many times the window is checked after it is raised.
-    static let focusChecks = 10
-
-    /// The wait before each check after the raise.
-    static let focusInterval: Duration = .milliseconds(20)
-
-    /// The longest a press waits for its window, from its first check.
-    static let focusBudget: Duration = .milliseconds(300)
-
     /// One step of confirming the window is focused.
     private enum FocusStep {
         /// Ask whether the window is focused.
