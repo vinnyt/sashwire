@@ -18,8 +18,8 @@ concurrency:
 
 # No secrets are used anywhere in CI. Never cache or upload .build: SwiftPM
 # stores the build environment in .build/plugins/cache. Jobs run on
-# GitHub's runners, never on the owner's Mac, where a pull request's code,
-# a fork's included, would run (docs/RUNNER.md).
+# GitHub's runners, a new machine for each job, never on a machine of our
+# own, where a pull request's code, a fork's included, would run.
 jobs:
   test:
     # The check's name, which "Protect main" requires.

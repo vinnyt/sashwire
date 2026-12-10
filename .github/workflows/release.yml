@@ -24,29 +24,17 @@ defaults:
 # `release`, in the `release` environment, signs and publishes the archive
 # `build` made, checked by SHA-256, with the keys. `release` runs no
 # SwiftPM and builds nothing, and fetches Sparkle's sign_update from
-# Sparkle's archive, pinned by SHA-256 (scripts/sparkle_tools.py). The
-# plugins, sandboxed as they are, can still write the per-user temporary
-# and cache folders: both jobs skip xcrun's lookup cache (each lookup runs
-# xcodebuild -find instead), release.py's Swift script gets a new module
-# cache, and its work goes in the home folder, which plugins can't write.
-# When a job ends, the runner stops every process that still carries its
-# RUNNER_TRACKING_ID, which release.py's tools keep; `build`'s last step
-# stops the job's processes that lost it but name a file in the checkout
-# in their arguments. A process with neither (started by `env -i` or
-# launchd, or that cleared the variable, and naming no checkout path)
-# escapes both, as do files left as the runner's user (SwiftPM's caches);
-# and another job may run between `build` and `release`
-# (docs/SECURITY-MODEL.md, Known limit 16). No action runs while a key is
-# on the runner. Never cache or upload .build: the uploads are what
-# --prebuilt takes, and the published zip and feed. `build` and `release`
-# run on the owner's Mac as the runner's own user (docs/RUNNER.md).
+# Sparkle's archive, pinned by SHA-256 (scripts/sparkle_tools.py). Every
+# job runs on GitHub's own runners, each on a new machine that is gone
+# when the job ends, so nothing `build` leaves reaches `release` but the
+# archive (docs/SECURITY-MODEL.md, Known limit 16). No action runs while
+# a key is on the runner. Never cache or upload .build: the uploads are
+# what --prebuilt takes, and the published zip and feed.
 jobs:
   build:
     name: build
-    # Only the just-in-time runner scripts/runner_session.py starts has
-    # sashwire-release, so no other runner takes a release job; CI runs on
-    # GitHub's runners, never on the owner's Mac (docs/RUNNER.md).
-    runs-on: [self-hosted, sashwire-release]
+    # GitHub's standard Xcode 27 image, as in ci.yml.
+    runs-on: xcode-27
     # Outside the `release` environment, which holds the keys.
     permissions:
       contents: read # to check out the tag
@@ -56,119 +44,15 @@ jobs:
     concurrency:
       group: release-build
       cancel-in-progress: false
-    # The runner's Xcode 27.2 is Xcode.app; chosen without sudo. xcrun,
-    # and the /usr/bin tools it stands in for (python3, git, strip), skip
-    # its lookup cache, which sandboxed SwiftPM plugins can write: each
-    # lookup then asks xcodebuild -find.
+    # xcrun, and the /usr/bin tools it stands in for (python3, git,
+    # strip), skip its lookup cache, which SwiftPM's sandboxed manifests
+    # and plugins can write: each lookup then asks xcodebuild -find.
     env:
-      DEVELOPER_DIR: /Applications/Xcode.app/Contents/Developer
       xcrun_nocache: "1"
     # The SHA-256 of the archive it uploads, which `release` checks.
     outputs:
       sha256: ${{ steps.build.outputs.sha256 }}
     steps:
-      # First, before any checkout or key: the job must run as the
-      # runner's own user (docs/RUNNER.md), a standard user that can't
-      # open any person's home, the owner's keychains and SSH keys
-      # included, in a session of its own. It runs each tool by
-      # its absolute path; of others it names only a home outside /Users
-      # it can open, with its UID. scripts/test_release_workflow.py runs
-      # it with stand-ins for id, dsmemberutil, launchctl and dscacheutil.
-      - name: Runner user
-        id: runner-user
-        env:
-          EXPECTED_USER: sashwire-runner
-          EXPECTED_HOME: /Users/sashwire-runner
-        run: |
-          user=$(/usr/bin/id -un) || user=
-          if [ "$user" != "$EXPECTED_USER" ]; then
-            echo "::error::This job doesn't run as $EXPECTED_USER, the runner's own user (docs/RUNNER.md)"
-            exit 1
-          fi
-          uid=$(/usr/bin/id -u) || uid=
-          # dsmemberutil follows nested groups; id lists the process's.
-          groups=$(/usr/bin/id -Gn) || groups=
-          membership=$(/usr/bin/dsmemberutil checkmembership -U "$EXPECTED_USER" -G admin) || membership=
-          case " $groups " in
-            *" admin "* | *" wheel "* | *" operator "*) membership=admin ;;
-          esac
-          if [ "$membership" != "user is not a member of the group" ]; then
-            echo "::error::$EXPECTED_USER is an administrator, or its groups can't be read; it must be a standard user"
-            exit 1
-          fi
-          # The control: unless it can list its own home, a closed home
-          # elsewhere proves nothing.
-          if [ "$HOME" != "$EXPECTED_HOME" ] || ! /bin/ls -A -- "$HOME" > /dev/null 2>&1; then
-            echo "::error::HOME isn't $EXPECTED_USER's home folder, or this job can't list it"
-            exit 1
-          fi
-          # A session of its own (a LaunchDaemon's: 0), not the login
-          # session of the user who ran sudo.
-          manager=$(/bin/launchctl manageruid) || manager=
-          if [ "$manager" != 0 ] && [ "$manager" != "$uid" ]; then
-            echo "::error::This job runs in another user's login session; start the runner with scripts/runner_session.py (docs/RUNNER.md)"
-            exit 1
-          fi
-          # Every person's home but its own, each user from UID 501 up or
-          # with a home in /Users, must be closed to it: neither listed
-          # nor entered. Other folders in /Users, such as Shared, aren't
-          # homes. Its own entry in the list is the list's control.
-          own=
-          check() {
-            if [ "$name" = "$EXPECTED_USER" ]; then
-              if [ "$id" = "$uid" ] && [ "$dir" = "$HOME" ]; then
-                own=yes
-              fi
-              return 0
-            fi
-            person=
-            case $id in
-              '' | *[!0-9]*) ;;
-              *) [ "$id" -lt 501 ] || person=yes ;;
-            esac
-            in_users=
-            case $dir in
-              /Users/*) person=yes in_users=yes ;;
-            esac
-            [ -n "$person" ] || return 0
-            case $dir in
-              /*) ;;
-              *)
-                echo "::error::Can't tell where another person's home folder is; $EXPECTED_USER can't be checked"
-                exit 1
-                ;;
-            esac
-            # ls needs to enter a folder to list it, so -r too.
-            if [ -r "$dir" ] || [ -x "$dir" ] || /bin/ls -A -- "$dir" > /dev/null 2>&1 || (cd -- "$dir") 2> /dev/null; then
-              if [ -n "$in_users" ]; then
-                echo "::error::This job can open another person's home folder; $EXPECTED_USER must not (docs/RUNNER.md)"
-              else
-                # A folder outside /Users, such as /var/empty, is no
-                # person's own: named, with why it counts.
-                echo "::error::This job can open the home folder of UID $id, $dir, outside /Users: an account from UID 501 up counts as a person's. Give it a closed home of its own, or a UID below 501 if it is a service account (docs/RUNNER.md)"
-              fi
-              exit 1
-            fi
-          }
-          users=$(/usr/bin/dscacheutil -q user) || users=
-          name= id= dir=
-          while IFS= read -r line; do
-            case $line in
-              'name: '*) name=${line#name: } ;;
-              'uid: '*) id=${line#uid: } ;;
-              'dir: '*) dir=${line#dir: } ;;
-              '')
-                check
-                name= id= dir=
-                ;;
-            esac
-          done <<< "$users"
-          check
-          if [ -z "$own" ]; then
-            echo "::error::The list of users doesn't show $EXPECTED_USER with this HOME; it can't be checked"
-            exit 1
-          fi
-
       # Pinned to a commit SHA, as in ci.yml. Full history, so origin/main
       # is there for the next step.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -183,11 +67,13 @@ jobs:
             exit 1
           fi
 
-      # Xcode 27.2, as in ci.yml: the Xcode that built 0.1.0; another
-      # Xcode at that path stops the job. macos-26's newest, 26.6, fails
-      # the universal build on the lint plugins. The log names it.
+      # Xcode 27.2, as in ci.yml: the Xcode that built 0.1.0, which isn't
+      # the image's default; another Xcode at that path stops the job.
+      # macos-26's newest, 26.6, fails the universal build on the lint
+      # plugins. The log names it.
       - name: Toolchain and packages
         run: |
+          sudo xcode-select --switch /Applications/Xcode_27.2.app
           xcode=$(xcodebuild -version | sed -n 1p)
           if [ "$xcode" != "Xcode 27.2" ]; then
             echo "::error::This runner's Xcode is '$xcode'; CI and releases build with Xcode 27.2"
@@ -223,91 +109,10 @@ jobs:
           retention-days: 7
           overwrite: true
 
-      # Last, even after a failure or a cancel. When the job ends, the
-      # runner stops every process that still carries its
-      # RUNNER_TRACKING_ID, which release.py's tools keep. This stops the
-      # job's processes that lost it: the runner user's whose arguments
-      # name a file in this checkout, as swift build's --scratch-path and
-      # .build's plugins do. The compiler's jobs may not (swift-driver
-      # hands swift-frontend a response file); they keep the variable,
-      # so the runner stops them. Nothing is picked by name, so the
-      # owner's Xcode, editors and other checkouts are left alone. If any
-      # is left, the job fails and release never starts.
-      # scripts/test_release_workflow.py runs it only with stand-ins for
-      # ps, sleep and kill.
-      - name: Stop build processes
-        if: always() && steps.runner-user.outcome == 'success'
-        run: |
-          # First, a checkout path that could name more than this
-          # job's checkout stops it ("/" would match every process).
-          # It must be absolute and at least two folders deep, in
-          # ASCII letters, digits, ".", "_", "-" and "/" only (a
-          # newline would make grep -F search for two strings), with
-          # no empty, . or .. folder; not the home folder or above
-          # it; a git checkout reached through no symbolic link (or
-          # the search would find nothing); and checked out at
-          # GITHUB_SHA. This workflow runs only on tag pushes, where
-          # GITHUB_SHA is the tagged commit, which the checkout step
-          # above checks out (it names no other ref). The characters
-          # are listed, as in a UTF-8 locale bash 3.2's a-z takes é.
-          case "$GITHUB_WORKSPACE/" in
-            *[!abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789._/-]*) workspace=bad ;;
-            */./* | */../* | *//*) workspace=bad ;;
-            /?*/?*/) workspace=ok ;;
-            *) workspace=bad ;;
-          esac
-          case "$HOME/" in
-            "$GITHUB_WORKSPACE"/*) workspace=bad ;;
-          esac
-          if [ "$workspace" != ok ] || [ ! -d "$GITHUB_WORKSPACE/.git" ]; then
-            echo "::error::GITHUB_WORKSPACE ('$GITHUB_WORKSPACE') isn't a checkout this step can safely search for"
-            exit 1
-          fi
-          if [ "$(cd "$GITHUB_WORKSPACE" && pwd -P)" != "$GITHUB_WORKSPACE" ]; then
-            echo "::error::GITHUB_WORKSPACE ('$GITHUB_WORKSPACE') goes through a symbolic link"
-            exit 1
-          fi
-          head=$(git -C "$GITHUB_WORKSPACE" rev-parse --verify --quiet HEAD) || head=
-          if [ -z "$head" ] || [ "$head" != "$GITHUB_SHA" ]; then
-            echo "::error::GITHUB_WORKSPACE ('$GITHUB_WORKSPACE') isn't checked out at GITHUB_SHA ('$GITHUB_SHA')"
-            exit 1
-          fi
-          uid=$(id -u)
-          # Sets left to their PIDs and arguments. ps shows arguments,
-          # never environments, and runs alone, so the filter never lists
-          # itself; the checkout's path is a fixed string, not a pattern.
-          # Only PIDs above 1 count, and never this shell or its parent.
-          leftovers() {
-            listed=$(ps -ww -U "$uid" -o pid=,args=) || return
-            left=$(printf '%s\n' "$listed" | grep -F -- "$GITHUB_WORKSPACE/" \
-              | awk -v self="$$" -v parent="$PPID" '$1 ~ /^[0-9]+$/ && $1 > 1 && $1 != self && $1 != parent' \
-              || [ "$?" -eq 1 ]) || return
-          }
-          # A process may end before its signal: kill then fails for it.
-          leftovers
-          if [ -n "$left" ]; then
-            kill $(printf '%s\n' "$left" | awk '{ print $1 }') || true
-            for _ in 1 2 3 4 5 6 7 8 9 10; do
-              sleep 1
-              leftovers
-              [ -n "$left" ] || break
-            done
-          fi
-          if [ -n "$left" ]; then
-            kill -KILL $(printf '%s\n' "$left" | awk '{ print $1 }') || true
-            sleep 1
-          fi
-          leftovers
-          if [ -n "$left" ]; then
-            echo "::error::Build processes are still running (PID and arguments):"
-            printf '%s\n' "$left"
-            exit 1
-          fi
-
   release:
     name: release
     needs: build
-    runs-on: [self-hosted, sashwire-release]
+    runs-on: xcode-27
     environment: release
     # Notarization alone may take an hour (release_sign.NOTARY_TIMEOUT).
     timeout-minutes: 90
@@ -315,111 +120,7 @@ jobs:
     concurrency:
       group: release
       cancel-in-progress: false
-    # The runner's Xcode 27.2 is Xcode.app; chosen without sudo. xcrun,
-    # and the /usr/bin tools it stands in for (python3, git, strip), skip
-    # its lookup cache, which sandboxed SwiftPM plugins can write: each
-    # lookup then asks xcodebuild -find.
-    env:
-      DEVELOPER_DIR: /Applications/Xcode.app/Contents/Developer
-      xcrun_nocache: "1"
     steps:
-      # As in build: first, the runner's own user, a standard one that
-      # can't open any person's home, in a session of its own.
-      - name: Runner user
-        id: runner-user
-        env:
-          EXPECTED_USER: sashwire-runner
-          EXPECTED_HOME: /Users/sashwire-runner
-        run: |
-          user=$(/usr/bin/id -un) || user=
-          if [ "$user" != "$EXPECTED_USER" ]; then
-            echo "::error::This job doesn't run as $EXPECTED_USER, the runner's own user (docs/RUNNER.md)"
-            exit 1
-          fi
-          uid=$(/usr/bin/id -u) || uid=
-          # dsmemberutil follows nested groups; id lists the process's.
-          groups=$(/usr/bin/id -Gn) || groups=
-          membership=$(/usr/bin/dsmemberutil checkmembership -U "$EXPECTED_USER" -G admin) || membership=
-          case " $groups " in
-            *" admin "* | *" wheel "* | *" operator "*) membership=admin ;;
-          esac
-          if [ "$membership" != "user is not a member of the group" ]; then
-            echo "::error::$EXPECTED_USER is an administrator, or its groups can't be read; it must be a standard user"
-            exit 1
-          fi
-          # The control: unless it can list its own home, a closed home
-          # elsewhere proves nothing.
-          if [ "$HOME" != "$EXPECTED_HOME" ] || ! /bin/ls -A -- "$HOME" > /dev/null 2>&1; then
-            echo "::error::HOME isn't $EXPECTED_USER's home folder, or this job can't list it"
-            exit 1
-          fi
-          # A session of its own (a LaunchDaemon's: 0), not the login
-          # session of the user who ran sudo.
-          manager=$(/bin/launchctl manageruid) || manager=
-          if [ "$manager" != 0 ] && [ "$manager" != "$uid" ]; then
-            echo "::error::This job runs in another user's login session; start the runner with scripts/runner_session.py (docs/RUNNER.md)"
-            exit 1
-          fi
-          # Every person's home but its own, each user from UID 501 up or
-          # with a home in /Users, must be closed to it: neither listed
-          # nor entered. Other folders in /Users, such as Shared, aren't
-          # homes. Its own entry in the list is the list's control.
-          own=
-          check() {
-            if [ "$name" = "$EXPECTED_USER" ]; then
-              if [ "$id" = "$uid" ] && [ "$dir" = "$HOME" ]; then
-                own=yes
-              fi
-              return 0
-            fi
-            person=
-            case $id in
-              '' | *[!0-9]*) ;;
-              *) [ "$id" -lt 501 ] || person=yes ;;
-            esac
-            in_users=
-            case $dir in
-              /Users/*) person=yes in_users=yes ;;
-            esac
-            [ -n "$person" ] || return 0
-            case $dir in
-              /*) ;;
-              *)
-                echo "::error::Can't tell where another person's home folder is; $EXPECTED_USER can't be checked"
-                exit 1
-                ;;
-            esac
-            # ls needs to enter a folder to list it, so -r too.
-            if [ -r "$dir" ] || [ -x "$dir" ] || /bin/ls -A -- "$dir" > /dev/null 2>&1 || (cd -- "$dir") 2> /dev/null; then
-              if [ -n "$in_users" ]; then
-                echo "::error::This job can open another person's home folder; $EXPECTED_USER must not (docs/RUNNER.md)"
-              else
-                # A folder outside /Users, such as /var/empty, is no
-                # person's own: named, with why it counts.
-                echo "::error::This job can open the home folder of UID $id, $dir, outside /Users: an account from UID 501 up counts as a person's. Give it a closed home of its own, or a UID below 501 if it is a service account (docs/RUNNER.md)"
-              fi
-              exit 1
-            fi
-          }
-          users=$(/usr/bin/dscacheutil -q user) || users=
-          name= id= dir=
-          while IFS= read -r line; do
-            case $line in
-              'name: '*) name=${line#name: } ;;
-              'uid: '*) id=${line#uid: } ;;
-              'dir: '*) dir=${line#dir: } ;;
-              '')
-                check
-                name= id= dir=
-                ;;
-            esac
-          done <<< "$users"
-          check
-          if [ -z "$own" ]; then
-            echo "::error::The list of users doesn't show $EXPECTED_USER with this HOME; it can't be checked"
-            exit 1
-          fi
-
       # The same commit build built, with its tags for release.py's check.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -431,7 +132,8 @@ jobs:
       # assessments on; failing here saves a notarization.
       - name: Toolchain and Gatekeeper
         run: |
-          xcode=$(plutil -extract CFBundleShortVersionString raw "$DEVELOPER_DIR/../version.plist")
+          sudo xcode-select --switch /Applications/Xcode_27.2.app
+          xcode=$(plutil -extract CFBundleShortVersionString raw "$(xcode-select -p)/../version.plist")
           if [ "$xcode" != "27.2" ]; then
             echo "::error::This runner's Xcode is '$xcode'; CI and releases build with Xcode 27.2"
             exit 1
@@ -451,9 +153,9 @@ jobs:
 
       # The archive build made: its SHA-256 must be the one build
       # recorded, checked before any key is on the runner. Then it is
-      # unpacked into a new folder for --prebuilt. That shows it unchanged
-      # up to here, not after: a process running as the runner's user
-      # could still change the folder.
+      # unpacked into a new folder for --prebuilt. That shows the archive
+      # unchanged from build's hash up to here; not that the build itself
+      # was sound.
       - name: Built app
         env:
           BUILD_SHA256: ${{ needs.build.outputs.sha256 }}
@@ -493,13 +195,6 @@ jobs:
       - name: Sparkle tools
         run: python3 -I scripts/sparkle_tools.py "$RUNNER_TEMP/sparkle"
 
-      # Release's TMPDIR, where release.py makes its work folder: in the
-      # home folder, which build's sandboxed plugins can't write, unlike
-      # the user's temporary folder; and kept after the job, unlike the
-      # runner's, for finishing a failed release by hand.
-      - name: Work folder
-        run: mkdir -p -m 700 "$HOME/.sashwire-release-work"
-
       # The Cloudflare account the update bucket is in, which names its S3
       # URL, so no file in the repository names it. Not a credential: a
       # secret of the `release` environment only so that GitHub masks it
@@ -524,6 +219,8 @@ jobs:
       # A temporary keychain, first in the search list, with the Developer
       # ID identity. Only codesign may use the key (-T and the partition
       # list), so it never prompts, and the keychain never locks by itself.
+      # The .p12 carries Apple's Developer ID G2 intermediate, so codesign
+      # builds the chain with nothing added to the System keychain.
       - name: Keychain
         env:
           DEVELOPER_ID_P12: ${{ secrets.DEVELOPER_ID_P12 }}
@@ -537,10 +234,6 @@ jobs:
             echo "::error::Secret DEVELOPER_ID_P12_PASSWORD is empty or not set"
             exit 1
           fi
-          # A build service that outlived build, or any other job, could
-          # read the keys. pkill exits 1 when none is running.
-          pkill -f SWBBuildService || [ "$?" -eq 1 ]
-          pkill -f XCBBuildService || [ "$?" -eq 1 ]
           umask 077
           keychain="$RUNNER_TEMP/release.keychain-db"
           p12="$RUNNER_TEMP/developer-id.p12"
@@ -603,7 +296,7 @@ jobs:
       # R2 account. It copies the zip and the feed it published to
       # --published.
       # --no-wait: Live feed waits for the site, once the keys are gone.
-      # TMPDIR: the folder Work folder made.
+      # Its work folder is in the temporary folder, gone with the machine.
       - name: Release
         env:
           NOTARY_API_KEY_ID: ${{ secrets.NOTARY_API_KEY_ID }}
@@ -622,8 +315,7 @@ jobs:
             echo "::error::Secret R2_ACCOUNT_ID is empty or not set"
             exit 1
           fi
-          work_root="$HOME/.sashwire-release-work"
-          TMPDIR="$work_root" python3 -I scripts/release.py --prebuilt "$RUNNER_TEMP/prebuilt" \
+          python3 -I scripts/release.py --prebuilt "$RUNNER_TEMP/prebuilt" \
             --updates-auth "$RUNNER_TEMP/r2.curlrc" --r2-account "$R2_ACCOUNT_ID" \
             --notary-key "$RUNNER_TEMP/notary.p8" \
             --notary-key-id "$NOTARY_API_KEY_ID" --notary-issuer "$NOTARY_API_ISSUER" \
@@ -632,10 +324,10 @@ jobs:
             --keychain "$RUNNER_TEMP/release.keychain-db" \
             --published "$RUNNER_TEMP/github-release" --no-wait
 
-      # Runs after a failure or a cancel too, once Runner user has passed.
-      # Tries every part, then fails if any part failed.
+      # Runs after a failure or a cancel too. Tries every part, then fails
+      # if any part failed.
       - name: Clean up
-        if: always() && steps.runner-user.outcome == 'success'
+        if: always()
         run: |
           status=0
           if [ -e "$RUNNER_TEMP/release.keychain-db" ]; then
@@ -662,10 +354,9 @@ jobs:
 
   # Adds the release to the repository's GitHub Releases page, with the
   # zip and its signed feed, a lasting copy of the bucket's (RELEASING.md,
-  # If the bucket's feed can't be read). No environment and no secret: its only credential is this job's
-  # token, which may write releases. It runs on GitHub's runner, not the
-  # owner's Mac, so a compromised action here can't reach the owner's
-  # home.
+  # If the bucket's feed can't be read). No environment and no secret: its
+  # only credential is this job's token, which may write releases. It runs
+  # on a machine of its own, so an action here never meets the keys.
   github-release:
     name: github-release
     needs: release

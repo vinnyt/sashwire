@@ -220,9 +220,8 @@ def runner(run, environ, added=None):
 
 def build(run, root, configuration, arch=Arch.HOST):
     """Builds both products; returns SwiftPM's bin directory."""
-    # The scratch path is SwiftPM's default, the checkout's .build; given,
-    # it names a file in the checkout in swift build's arguments, where
-    # the release's build job finds what it leaves running.
+    # The scratch path is SwiftPM's default, the checkout's .build, given
+    # so that no setting elsewhere moves it.
     scratch = str(root / ".build")
     base = ["swift", "build", "--scratch-path", scratch, "-c", configuration, *arch.value]
     for product in (CLI_PRODUCT, APP_PRODUCT):

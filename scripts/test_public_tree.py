@@ -68,7 +68,6 @@ CURRENT_DOCS = [
     ".github/pull_request_template.md",
     "docs/TESTING.md",
     "docs/SECURITY-MODEL.md",
-    "docs/RUNNER.md",
     "docs/RELEASING.md",
 ]
 # A word that may be a commit's hash, short or full.
