@@ -10,30 +10,18 @@ extension TrackerWakeupTests {
     // on its release, a few milliseconds after the event is posted: the
     // tracker reads shortly after (`CaptureTracker.followUps`). A key
     // (⌘O, Esc, Return) acts on its down, so by its up the change is made:
-    // the tracker reads at once.
+    // the tracker reads at once, and once more for what comes late.
     @Test(
-        "a posted button press or release asks for reads shortly after",
+        "a posted event asks for the reads its kind brings",
         arguments: [
-            Fixtures.mouse(.down, .left), Fixtures.mouse(.up, .left),
-            Fixtures.mouse(.down, .right), Fixtures.mouse(.up, .middle),
-        ])
-    func buttonAsksFollowUps(event: InputEvent) async {
-        let wakeup = TrackerWakeup()
-
-        wakeup.posted(event)
-
-        await wakeup.wait()
-        #expect(wakeup.takePress())
-    }
-
-    @Test("a posted key up asks for a read at once")
-    func keyUpAsksRead() async {
-        let wakeup = TrackerWakeup()
-
-        wakeup.posted(Fixtures.keyUp(0))
-
-        await wakeup.wait()
-        #expect(!wakeup.takePress())
+            (Fixtures.mouse(.down, .left), ReadRequest.press),
+            (Fixtures.mouse(.down, .right), .press),
+            (Fixtures.mouse(.up, .left), .release),
+            (Fixtures.mouse(.up, .middle), .release),
+            (Fixtures.keyUp(0), .keyUp),
+        ] as [(InputEvent, ReadRequest)])
+    func requestOfEvent(event: InputEvent, request: ReadRequest) {
+        #expect(ReadRequest(posted: event) == request)
     }
 
     @Test(
@@ -42,14 +30,40 @@ extension TrackerWakeupTests {
             Fixtures.keyDown(0, "a"), Fixtures.mouse(.move, .noButton),
             Fixtures.mouse(.drag, .left), Fixtures.mouse(.scroll, .noButton, scrollY: 3),
         ])
-    func otherAsksNone(event: InputEvent) async {
+    func otherAsksNone(event: InputEvent) {
+        #expect(ReadRequest(posted: event) == nil)
+    }
+
+    @Test("a posted event's request wakes the tracker, which then takes it once")
+    func postedWakes() async {
         let wakeup = TrackerWakeup()
 
-        wakeup.posted(event)
-        wakeup.posted(Fixtures.keyUp(0))
+        wakeup.posted(Fixtures.mouse(.down, .left))
 
-        // Only the key up's signal is pending.
         await wakeup.wait()
-        #expect(!wakeup.takePress())
+        #expect(wakeup.takeRequest() == .press)
+        #expect(wakeup.takeRequest() == nil)
+    }
+
+    // The tracker takes a request when it wakes; two before it does
+    // leave the later.
+    @Test("a request replaces one not taken yet")
+    func laterReplaces() {
+        let wakeup = TrackerWakeup()
+
+        wakeup.ask(.press)
+        wakeup.ask(.release)
+
+        #expect(wakeup.takeRequest() == .release)
+    }
+
+    @Test("a plain signal asks for no request")
+    func plainSignal() async {
+        let wakeup = TrackerWakeup()
+
+        wakeup.signal()
+
+        await wakeup.wait()
+        #expect(wakeup.takeRequest() == nil)
     }
 }

@@ -148,12 +148,12 @@ struct CaptureTrackerMenusTests {
     }
 
     // Runs a tracker of the document read by `reader` until it waits for
-    // its first read; signals a press, then lets `reads` reads through,
-    // one at a time, then wakes it plainly if `thenSignal`. The waits it
-    // asked for.
-    static func stepAfterPress(reader: FakeReader, reads: Int, thenSignal: Bool = false)
-        async throws -> [Duration]
-    {
+    // its first read; asks for `request`'s reads, then lets `reads` reads
+    // through, one at a time, then wakes it plainly if `thenSignal`. The
+    // waits it asked for.
+    static func stepAfterPress(
+        _ request: ReadRequest = .press, reader: FakeReader, reads: Int, thenSignal: Bool = false
+    ) async throws -> [Duration] {
         let sleeper = FakePollSleeper(.stepped)
         let wakeup = TrackerWakeup()
         let tracker = CaptureTracker(windowID: 42, reader: reader, sleeper: sleeper)
@@ -165,7 +165,7 @@ struct CaptureTrackerMenusTests {
                 from: current, pane: { pane }, apply: { _ in }, sink: sink, wakes: wakeup)
         }
         await sleeper.waitForParks(1)
-        wakeup.signalPress()
+        wakeup.ask(request)
         await sleeper.waitForParks(2)
         for _ in 0..<reads {
             sleeper.advance()

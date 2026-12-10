@@ -125,11 +125,12 @@ extension AppSessionTests {
             start.sink.deliver(Self.frame(2, shown.outputSize))
             await rig.connection.waitForSent { Rig.sequences($0) == [1, 2] }
             let pixel = try Self.centre(of: shown)
+            // The press wakes the tracker once posted; the release, which
+            // closes the panel, then has it wait 30 ms for its next read.
             rig.connection.push(.input(Fixtures.mouse(.down, .left, at: pixel)))
-            await rig.poster.waitForPosts(2)
-
-            // The press has the tracker wait 30 ms for its next read.
             await sleeper.waitForParks(3)
+            rig.connection.push(.input(Fixtures.mouse(.up, .left, at: pixel)))
+            await sleeper.waitForParks(4)
             sleeper.advance()
             await sleeper.waitForPark()
             start.sink.deliver(Self.frame(3, window.outputSize))
@@ -148,6 +149,7 @@ extension AppSessionTests {
                 rig.poster.posted == [
                     Fixtures.postedMove(to: point),
                     Fixtures.postedMouse(.down, .left, at: point, clickCount: 1),
+                    Fixtures.postedMouse(.up, .left, at: point, clickCount: 1),
                 ])
             rig.connection.hangUp()
             await served

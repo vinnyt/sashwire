@@ -11,12 +11,16 @@ public struct CaptureTracker: Sendable {
     static let menuInterval: Duration = .milliseconds(100)
 
     /// The waits before the reads that follow a posted button press or
-    /// release (`TrackerWakeup.signalPress()`): about 30, 100 and 250 ms
-    /// after it, by when a menu it opened, or a panel or sheet it opened
-    /// or closed, has likely come or gone.
+    /// release (`ReadRequest`): about 30, 100 and 250 ms after it, by when
+    /// a menu it opened, or a panel or sheet it opened or closed, has
+    /// likely come or gone.
     static let followUps: [Duration] = [
         .milliseconds(30), .milliseconds(70), .milliseconds(150),
     ]
+
+    /// The wait before the read that follows the one at once after a
+    /// posted key up (`ReadRequest.keyUp`).
+    static let keyFollowUp: Duration = .milliseconds(250)
 
     private let windowID: UInt32
     private let reader: any WindowFrameReading
@@ -39,18 +43,23 @@ public struct CaptureTracker: Sendable {
     /// sheet shown with it (`panel`, read only while the window is there)
     /// and the pane, then acts on `CaptureTracking.action`: a panel or
     /// sheet joins the picture up to an `interval` late, and leaves it as
-    /// late. A press's wake (`TrackerWakeup.signalPress()`) brings reads
-    /// `followUps` later instead, without dropping those still to come for
-    /// a plain wake. While a read finds a menu of the app open
-    /// (`OpenMenus`), the next comes `menuInterval` later, and while one
-    /// stays open from one read to the next, the panel or sheet isn't
-    /// asked for again: it is as the last read found it, since the app is
-    /// tracking its menu. A new configuration goes to `apply`; a closed
-    /// window ends `sink` with `.windowClosed`, one on another display
-    /// with `.leftDisplay`, and a read or a wait that fails with
-    /// `.failed`. Cancelling, even during a read or an apply, returns
-    /// without applying anything more or ending `sink`: the session that
-    /// cancelled stops capture itself.
+    /// late. A request (`ReadRequest`) brings reads sooner: a button's
+    /// press or release reads `followUps` later instead, and a key's up at
+    /// once and `keyFollowUp` later. A plain wake between follow-ups reads
+    /// at once; the follow-ups still to come then run from that read.
+    /// While a read finds a menu that counts open
+    /// (`CaptureTracking.menus(at:with:)`), the next comes `menuInterval`
+    /// later. The panel or sheet isn't asked for while a menu that counts
+    /// shows, since the app is tracking its menu, nor by a press's
+    /// follow-ups: it is as the last read found it, though a menu kept
+    /// open has it asked for again every `interval`. A new configuration goes
+    /// to `apply`; a closed window ends `sink` with `.windowClosed`, one on
+    /// another display with `.leftDisplay`, and a wait that fails, or a
+    /// read that fails other than right after one that found a menu open,
+    /// with `.failed`: a read that fails then is tried again an `interval`
+    /// later. Cancelling, even during a read or an apply, returns without
+    /// applying anything more or ending `sink`: the session that cancelled
+    /// stops capture itself.
     public func run(
         from config: CaptureConfig,
         pane: @escaping @Sendable () async -> PixelSize,
@@ -132,11 +141,20 @@ public struct CaptureTracker: Sendable {
         }
     }
 
-    // When the next reads are due: the last read, and the follow-ups of a
-    // press still to come.
+    // When the next reads are due, and what they ask: the last read, the
+    // follow-ups still to come, and how long since the panel or sheet was
+    // asked for.
     private struct Pace {
         var last: Reading?
         var followUps: [Duration] = []
+
+        // Whether `followUps` are a press's, whose reads don't ask for the
+        // panel or sheet.
+        var followsPress = false
+
+        // The waits slept with a menu open since the panel or sheet was
+        // last asked for.
+        var sincePanel: Duration = .zero
 
         // The wait before the next read: the next follow-up's, if any, at
         // most `menuInterval` while a menu is open.
@@ -144,6 +162,21 @@ public struct CaptureTracker: Sendable {
             let isMenuOpen = last?.isMenuOpen ?? false
             let rate = isMenuOpen ? CaptureTracker.menuInterval : CaptureTracker.interval
             return followUps.first.map { min($0, rate) } ?? rate
+        }
+
+        // Takes `request`: a button's starts the follow-ups over; a key's
+        // up adds one, unless some are still to come.
+        mutating func take(_ request: ReadRequest) {
+            switch request {
+            case .press, .release:
+                followUps = CaptureTracker.followUps
+                followsPress = request == .press
+            case .keyUp where followUps.isEmpty:
+                followUps = [CaptureTracker.keyFollowUp]
+                followsPress = false
+            case .keyUp:
+                break
+            }
         }
     }
 
@@ -163,18 +196,31 @@ public struct CaptureTracker: Sendable {
             return .failed
         }
 
-        // A press that came as the wait passed: read now, and after it. A
-        // plain wake's read leaves the follow-ups to come.
-        if wakes.takePress() {
-            pace.followUps = Self.followUps
-        } else if wait == .slept {
-            pace.followUps = Array(pace.followUps.dropFirst())
+        // A request that came as the wait passed: read now, and after it.
+        // A plain wake's read leaves the follow-ups to come.
+        let quiet: Bool
+        if let request = wakes.takeRequest() {
+            quiet = request == .press
+            pace.take(request)
+        } else {
+            quiet = wait == .slept && pace.followsPress && !pace.followUps.isEmpty
+            pace.followUps = wait == .slept ? Array(pace.followUps.dropFirst()) : pace.followUps
         }
         let reading: Reading
         do {
-            reading = try await read(after: pace.last, reads)
+            reading = try await read(&pace, quiet: quiet, reads)
         } catch {
-            return Task.isCancelled ? .cancelled : .failed
+            guard !Task.isCancelled else {
+                return .cancelled
+            }
+
+            // Once, right after a read that found a menu open: an
+            // `interval` later, without the menu, it is tried again.
+            guard pace.last?.isMenuOpen ?? false else {
+                return .failed
+            }
+            pace.last = nil
+            return .act(.unchanged)
         }
 
         pace.last = reading
@@ -189,31 +235,43 @@ public struct CaptureTracker: Sendable {
                 panel: reading.panel))
     }
 
-    // Reads the window, then, unless a menu stays open since the `last`
-    // read, the panel or sheet shown with it.
-    private func read(after last: Reading?, _ reads: Reads) async throws(CatalogError)
+    // Reads the window, then the panel or sheet shown with it, unless the
+    // read is `quiet` (a press's follow-up) or finds a menu that counts
+    // open, and less than an `interval` was slept with a menu open since
+    // it was last asked for.
+    private func read(_ pace: inout Pace, quiet: Bool, _ reads: Reads) async throws(CatalogError)
         -> Reading
     {
         let snapshot = try await reader.snapshot(windowID: windowID)
-        let reading = Reading(snapshot: snapshot, panel: last?.panel)
-        if let last, last.isMenuOpen, reading.isMenuOpen {
-            return reading
+        let held = Reading(snapshot: snapshot, panel: pace.last?.panel)
+        if pace.last != nil, pace.sincePanel < Self.interval, quiet || held.isMenuOpen {
+            return held
         }
 
         // None, and no read, once the window is gone.
+        pace.sincePanel = .zero
         let shown = snapshot == nil ? nil : await reads.panel()
         return Reading(snapshot: snapshot, panel: shown)
     }
 
-    // Waits until a read is due. A press's wake starts the follow-ups
-    // instead: the first read comes the first of them later.
+    // Waits until a read is due. A button's request starts the follow-ups
+    // instead: the first read comes the first of them later. A key's up
+    // reads at once, with a follow-up.
     private func waitForRead(_ pace: inout Pace, _ wakes: TrackerWakeup) async -> Wait {
         while true {
-            let wait = await nextRead(after: pace.wait, wakes)
-            guard wait == .woken, wakes.takePress() else {
+            let duration = pace.wait
+            let wait = await nextRead(after: duration, wakes)
+            if wait == .slept, pace.last?.isMenuOpen ?? false {
+                pace.sincePanel += duration
+            }
+            guard wait == .woken, let request = wakes.takeRequest() else {
                 return wait
             }
-            pace.followUps = Self.followUps
+
+            pace.take(request)
+            if request == .keyUp {
+                return wait
+            }
         }
     }
 
