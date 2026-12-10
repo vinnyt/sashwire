@@ -162,15 +162,17 @@ cut off, and its hidden part can't be clicked.
   one: `PressPart.isMenu`), such as on an item of a menu a click opened,
   is held as on a Mac, where such a press dragged off the menu and
   released outside picks nothing: its drags that nothing may take are
-  dropped, never kept on the menu, and its release left unmoved, marked
-  or forced goes up beside the menu, where no menu lies, not at the
-  press, which would pick the item pressed (`MenuEscape`). The points
-  tried are the pointer, then 1 pt outside each of the menu's edges,
-  level with the pointer, and its corners, nearest the pointer first;
-  the window server's hit test, asking no app, takes the first on a
-  window of the app that isn't a menu, else the first on none of its
-  menus (nothing, or another app's window: the up still goes to the
-  app that took the down), else the pointer (step 22). The CLI clamps
+  dropped, never kept on the menu, and its release left unmoved, marked,
+  forced or with no drag since the mapping changed goes up beside the
+  menu, where no menu lies, not at the press, which would pick the item
+  pressed (`MenuEscape`). The points tried are the pointer, then 1 pt
+  outside each of the menu's edges, level with the pointer, and its
+  corners, nearest the pointer first, on any display; the window
+  server's hit test, asking no app, takes the first on the shared
+  window, or the panel or a sheet the last focus check matched with
+  it, else the first on none of the app's menus (nothing, another of
+  its windows, or another app's: the up still goes to the app that
+  took the down), else the pointer (step 22). The CLI clamps
   a drag or release past the picture's edge to it, and marks it
   (`MouseEvent.isPastEdge`); no other part may take a marked point. A
   marked drag on the pressed part is posted there,
@@ -196,7 +198,8 @@ cut off, and its hidden part can't be clicked.
   nothing. When the picture's mapping changes while a button is held
   (`InputInjector.noteFrame`: another crop, size, picture or windows
   left out), the button's release goes up where the pointer last went,
-  unless a drag comes first (`InputState.noteRemap()`): a press near
+  or, pressed on a menu, is left unmoved and goes up beside it, unless
+  a drag comes first (`InputState.noteRemap()`): a press near
   the window's edge opens a menu, the picture grows, and the terminal's
   pointer, unmoved, now maps onto one of its items, which a release
   there would pick. A drag after the change maps as the picture shows
@@ -225,7 +228,7 @@ cut off, and its hidden part can't be clicked.
 - A drag off its press's part asks the window server on each event
   (twice where nothing may take it), and over a menu Accessibility too;
   a release left unmoved asks it once more, at the pointer, or, pressed
-  on a menu, up to nine times beside it. An app slow
+  on a menu, once at the pointer plus eight beside the menu. An app slow
   to answer slows the drag, each event at most its 300 ms deadline,
   after which the drag is dropped and a release goes up where the
   pointer last went, or at the press after a drag onto a menu or with a
@@ -238,13 +241,20 @@ cut off, and its hidden part can't be clicked.
   button's list opens over the press point, the item there, normally
   the one already chosen, is picked again.
 - A release with no drag since the mapping changed goes up where the
-  pointer last went, asking nothing: after a drag onto an item and a
-  change (a submenu grew the picture), that item runs.
+  pointer last went, asking nothing, unless pressed on a menu: after a
+  drag onto an item and a change (a submenu grew the picture), that
+  item runs.
 - A press on a menu's item dragged where nothing may take it leaves the
   item it last reached highlighted at the Mac until the release, which
   picks nothing. With the app's menus at every point tried beside the
   menu, its release goes up where the pointer last went, which may be
-  the item pressed.
+  the item pressed. The points tried aren't limited to the display: one
+  off every display hits nothing, and is taken when no point lies on
+  the shared window.
+- A window of the app at a menu's level that isn't a menu (a completion
+  list, an overlay) is taken as a menu when pressed on: its drags that
+  nothing may take, past the edge too, are dropped, and its release
+  left unmoved goes up beside it.
 - A reader that fails every other read while a menu is open never ends
   the share: each failure follows a read that found a menu open, and
   is retried. The picture then follows a second late.
@@ -332,6 +342,11 @@ at (1200, 350)): the drag is dropped, and the release there
 or by stop and releaseHeld (`menuPressForcedRelease`) goes up on the
 document beside the menu, not on an item; with nothing of the app
 beside it, on the first point under no menu (`menuPressNothingBeside`);
+with another document of the app at the first point tried, on the
+shared window further round (`menuPressPrefersShared`); after the
+picture shrank under the held item, a release past the edge, or one
+after a drag dropped in the gap, beside the menu, not at the press
+(`menuPressAfterRemap`);
 with menus all around, at the pointer (`menuPressSurrounded`); released
 on its item, there (`menuPressReleasedOn`). A release decided while
 stop waits for a window read is dropped and stop posts its up
@@ -391,9 +406,12 @@ quick changes too, and after a change and back before a frame came
     Keyboard navigation), Tab to a pop-up button and press Space: its
     list shows whole within about a quarter of a second.
 18. Size the shared window so a right-click in it opens the menu over
-    the window while Font's submenu reaches past the window's edge.
-    Right-press, drag onto an item, then straight into the pane's black
-    gap beside Font, release: nothing runs.
+    the window, the menu's right edge at the window's right edge, while
+    Font's submenu reaches past it. Right-press, drag onto an item, then
+    quickly straight into the pane's black gap beside Font, release:
+    nothing runs. Only with the edges meeting and a quick drag does this
+    tell the fix apart; otherwise it is a smoke check, and the unit test
+    `releaseAfterDragOverMenu` carries the fix.
 19. Right-click near the window's right edge so the menu reaches past
     it and forms the picture's right edge. Drag over its items, then
     past the picture's right edge beside the menu, release: nothing
@@ -408,7 +426,8 @@ quick changes too, and after a change and back before a frame came
     Right-click near the shared window's corner facing it, so the
     grown picture covers part of the second document: that part shows
     black, and a click there does nothing.
-22. Right-click quickly (press and release) so the menu opens and stays.
+22. Right-click quickly (press and release) near the window's right edge
+    so the menu reaches past it, and stays open.
     Press an item, drag into the pane's black area beside the menu,
     release: nothing runs. Again, dragging past the picture's edge
     instead, and again holding the item while you press Ctrl-] then q:

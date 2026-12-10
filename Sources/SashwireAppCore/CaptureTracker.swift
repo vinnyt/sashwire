@@ -59,14 +59,13 @@ public struct CaptureTracker: Sendable {
     /// follow-ups: it is as the last read found it, though it is asked for
     /// again once an `interval` passed on `clock` since it last was and
     /// since such reads began, so a menu kept open can't hide it, however
-    /// often reads come. A new
-    /// configuration goes to `apply`; a closed window ends `sink` with
-    /// `.windowClosed`, one on another display with `.leftDisplay`, and a
-    /// wait that fails, or a read that fails other than right after one
-    /// that found a menu open, with `.failed`: a read that fails then is
-    /// tried again an `interval` later. Cancelling, even during a read or
-    /// an apply, returns without applying anything more or ending `sink`:
-    /// the session that cancelled stops capture itself.
+    /// often reads come. A new configuration goes to `apply`; a closed
+    /// window ends `sink` with `.windowClosed`, one on another display with
+    /// `.leftDisplay`, and a wait that fails, or a read that fails other
+    /// than right after one that found a menu open, with `.failed`: a read
+    /// that fails then is tried again an `interval` later. Cancelling, even
+    /// during a read or an apply, returns without applying anything more or
+    /// ending `sink`: the session that cancelled stops capture itself.
     public func run(
         from config: CaptureConfig,
         pane: @escaping @Sendable () async -> PixelSize,
