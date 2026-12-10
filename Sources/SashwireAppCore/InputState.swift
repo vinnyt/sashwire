@@ -23,7 +23,8 @@ import SashwireCore
 /// its press after a drag onto another part or with a menu at the pointer
 /// (`noteMenu(_:at:)`), or, pressed on a menu, under none (`noteEscape`).
 /// A release with no drag since the mapping changed (`noteRemap()`) goes
-/// up at the pointer. A press of a button already held is dropped.
+/// up at the pointer, unless pressed on a menu: then it is left unmoved. A
+/// press of a button already held is dropped.
 struct InputState {
     /// Modifiers a text-only key is typed without, so it can't become a
     /// shortcut; a key with a key code types no text while one is held.
@@ -82,23 +83,24 @@ struct InputState {
 
     /// A drag or release of a held button that maps, with `geometry`, off
     /// the part of the window its press may land on, or a release past the
-    /// picture's edge; nil for any other event, and for a release with no
-    /// drag since the mapping changed.
+    /// picture's edge, or pressed on a menu with no drag since the mapping
+    /// changed (these two with no point); nil for any other event.
     func stray(of event: InputEvent, geometry: ShareGeometry) -> StrayEvent? {
         guard case .mouse(let mouse) = event, mouse.action == .drag || mouse.action == .up,
             let held = heldIndex(of: mouse.button).map({ buttons[$0] }),
-            let part = held.area, mouse.action == .drag || !held.isRemapped,
+            let part = held.area, mouse.action == .drag || !held.isRemapped || held.isOnMenu,
             let point = geometry.screenPoint(Point(x: mouse.x, y: mouse.y), clamp: .toEdge),
-            !part.contains(point) || (mouse.action == .up && mouse.isPastEdge)
+            !part.contains(point) || (mouse.action == .up && (mouse.isPastEdge || held.isRemapped))
         else {
             return nil
         }
         let kept = mouse.action == .drag && !held.isOnMenu ? part.clamped(point) : nil
-        return StrayEvent(point: mouse.isPastEdge ? nil : point, kept: kept, part: part)
+        let isBlind = mouse.isPastEdge || (mouse.action == .up && held.isRemapped)
+        return StrayEvent(point: isBlind ? nil : point, kept: kept, part: part)
     }
 
-    /// The picture's mapping changed: each button held goes up where the
-    /// pointer last went, unless a drag comes first.
+    /// The picture's mapping changed: until its next drag, each button held
+    /// goes up where the pointer last went, or beside the menu pressed on.
     mutating func noteRemap() {
         for index in buttons.indices {
             buttons[index].isRemapped = true
@@ -114,8 +116,7 @@ struct InputState {
         return isHome ? pointer : nil
     }
 
-    /// The menu a held button (`button`'s; any, if nil) was pressed on,
-    /// and where the pointer last went: where its escape is looked for.
+    /// The menu a held button (`button`'s; any, if nil) was pressed on.
     func menuPress(of button: MouseButton? = nil) -> (menu: Rect, pointer: Point)? {
         let held = buttons.first { $0.isOnMenu && (button == nil || $0.button == button) }
         guard let menu = held?.area?.frame, let pointer else {
@@ -360,7 +361,6 @@ struct InputState {
     }
 }
 
-// Kept out of `InputState`'s body, which SwiftLint limits.
 extension InputState {
     /// A button pressed and not yet released.
     private struct HeldButton {

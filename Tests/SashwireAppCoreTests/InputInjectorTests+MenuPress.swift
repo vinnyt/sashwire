@@ -132,4 +132,36 @@ extension InputInjectorTests.Menus {
             rig.poster.posted.last
                 == Fixtures.postedMouse(.up, .left, at: Self.besideMenu, clickCount: 1))
     }
+
+    // CAS-110 final review, item 2: the submenu closed and the picture
+    // shrank while the item was held, so where the release maps can't be
+    // trusted; a drag dropped since changes nothing.
+    @Test(
+        "a pressed menu's release after the mapping changed goes up beside the menu",
+        arguments: [true, false])
+    func menuPressAfterRemap(isPastEdge: Bool) async throws {
+        let rig = try Self.gapRig()
+        let shrunk = try #require(
+            CaptureGeometry.configuration(
+                window: Fixtures.document, displays: [Fixtures.main], pane: Self.pane,
+                including: [Self.contextMenu]))
+        let gap = Point(x: 2050, y: 50)
+
+        _ = await rig.injector.inject(
+            Fixtures.mouse(.down, .left, at: Self.spot(1050, 600).pixel))
+        await rig.injector.noteFrame(
+            width: shrunk.outputSize.width, height: shrunk.outputSize.height, config: shrunk)
+        var drag: InjectionResult?
+        if !isPastEdge {
+            drag = await rig.injector.inject(Fixtures.mouse(.drag, .left, at: gap))
+        }
+        let edge = Point(x: Double(shrunk.outputSize.width - 1), y: 600)
+        _ = await rig.injector.inject(
+            Fixtures.mouse(.up, .left, at: isPastEdge ? edge : gap, isPastEdge: isPastEdge))
+
+        #expect(drag == (isPastEdge ? nil : .dropped(.nothingToPost)))
+        #expect(
+            rig.poster.posted.last
+                == Fixtures.postedMouse(.up, .left, at: Self.besideMenu, clickCount: 1))
+    }
 }
