@@ -23,6 +23,12 @@ public struct ScreenWindow: Equatable, Sendable {
         self.ownerPID = ownerPID
         self.layer = layer
     }
+
+    /// Whether it is one of the menus of the app with process ID `pid`: a
+    /// window of it at the pop-up menu level or above.
+    func isMenu(of pid: Int32) -> Bool {
+        ownerPID == pid && layer >= WindowLevel.popUpMenu
+    }
 }
 
 /// What one focus check found: whether a press can go to the shared window

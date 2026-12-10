@@ -59,12 +59,18 @@ struct InputForwarderPointerTests {
         #expect(rig.type("\u{1B}[<0;10;10M\u{1B}[<0;400;250m") == [])
     }
 
-    @Test("the release of a button sent down is clamped to the picture's edge")
+    // CAS-110 review 2, Important 2: the app treats a point so marked as
+    // one nothing may take, so a release past a menu at the picture's edge
+    // picks none of its items.
+    @Test("the release of a button sent down is clamped to the picture's edge, marked past it")
     func releaseOutsideClamped() throws {
         var rig = try Self.rig()
         _ = rig.type("\u{1B}[<0;400;250M")
 
-        #expect(rig.type("\u{1B}[<0;1000;600m") == [Rig.mouse(.up, .left, at: Self.corner)])
+        #expect(
+            rig.type("\u{1B}[<0;1000;600m") == [
+                Rig.mouse(.up, .left, at: Self.corner, isPastEdge: true)
+            ])
     }
 
     /// Why a report can't be mapped to a frame pixel.
@@ -114,16 +120,40 @@ struct InputForwarderPointerTests {
         _ = rig.type("\u{1B}[<0;400;250M")
         #expect(
             rig.type("\u{1B}[<32;400;250M\u{1B}[<32;1000;600M") == [
-                Rig.mouse(.drag, .left, at: Rig.centre), Rig.mouse(.drag, .left, at: Self.corner),
+                Rig.mouse(.drag, .left, at: Rig.centre),
+                Rig.mouse(.drag, .left, at: Self.corner, isPastEdge: true),
             ])
     }
 
-    @Test("focus lost releases a dragged button where its drag last was")
+    @Test("focus lost releases a dragged button where its drag last was, marked as it was")
     func focusLostAfterDrag() throws {
         var rig = try Self.rig()
         _ = rig.type("\u{1B}[<0;400;250M\u{1B}[<32;1000;600M")
 
-        #expect(rig.type("\u{1B}[O") == [Rig.mouse(.up, .left, at: Self.corner)])
+        #expect(
+            rig.type("\u{1B}[O") == [Rig.mouse(.up, .left, at: Self.corner, isPastEdge: true)])
+    }
+
+    @Test("a release that can't be mapped goes where the drag last went, marked as it was")
+    func unmappableReleaseAfterEdge() throws {
+        var rig = try Self.rig()
+        _ = rig.type("\u{1B}[<0;400;250M\u{1B}[<32;1000;600M")
+
+        rig.pointer = nil
+
+        #expect(
+            rig.type("\u{1B}[<0;400;250m") == [
+                Rig.mouse(.up, .left, at: Self.corner, isPastEdge: true)
+            ])
+    }
+
+    @Test("a drag back inside the picture is not marked")
+    func dragBackInside() throws {
+        var rig = try Self.rig()
+        _ = rig.type("\u{1B}[<0;400;250M\u{1B}[<32;1000;600M")
+
+        #expect(rig.type("\u{1B}[<32;400;250M") == [Rig.mouse(.drag, .left, at: Rig.centre)])
+        #expect(rig.type("\u{1B}[<0;400;250m") == [Rig.mouse(.up, .left, at: Rig.centre)])
     }
 
     @Test("a second press of a held button moves it, and it is released once")

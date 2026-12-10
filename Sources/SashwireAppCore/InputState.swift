@@ -132,19 +132,20 @@ struct InputState {
     }
 
     /// A drag or release of a held button that maps, with `geometry`, off
-    /// the part of the window its press may land on; nil for any other
-    /// event, and for a release with no drag since the mapping changed.
+    /// the part of the window its press may land on, or a release past the
+    /// picture's edge; nil for any other event, and for a release with no
+    /// drag since the mapping changed.
     func stray(of event: InputEvent, geometry: ShareGeometry) -> StrayEvent? {
         guard case .mouse(let mouse) = event, mouse.action == .drag || mouse.action == .up,
             let held = heldIndex(of: mouse.button).map({ buttons[$0] }),
             let part = held.area, mouse.action == .drag || !held.isRemapped,
             let point = geometry.screenPoint(Point(x: mouse.x, y: mouse.y), clamp: .toEdge),
-            !part.contains(point)
+            !part.contains(point) || (mouse.action == .up && mouse.isPastEdge)
         else {
             return nil
         }
         let kept = mouse.action == .drag ? part.clamped(point) : nil
-        return StrayEvent(point: point, kept: kept, part: part)
+        return StrayEvent(point: mouse.isPastEdge ? nil : point, kept: kept, part: part)
     }
 
     /// The picture's mapping changed: each button held goes up where the

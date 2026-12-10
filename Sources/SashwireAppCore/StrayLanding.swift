@@ -1,10 +1,12 @@
 import SashwireCore
 
 /// A drag or release of a held button that maps off the part of a window
-/// its press may land on (`InputState.stray(of:geometry:)`).
+/// its press may land on, or a release past the picture's edge
+/// (`InputState.stray(of:geometry:)`).
 struct StrayEvent: Equatable {
-    /// Where it maps, in global points.
-    let point: Point
+    /// Where it maps, in global points; nil past the picture's edge
+    /// (`MouseEvent.isPastEdge`), where nothing may take it.
+    let point: Point?
 
     /// Where a drag would be kept on its press's part; nil for a release.
     let kept: Point?
@@ -24,8 +26,8 @@ enum StrayLanding: Equatable {
     case kept
 
     /// Where the pointer last went: a release goes up there, or at its
-    /// press if its last drag went onto another part (a menu's item), so
-    /// nothing there is picked; a drag is dropped.
+    /// press if its last drag went onto another part (a menu's item) or a
+    /// menu lies there, so nothing there is picked; a drag is dropped.
     case unmoved
 
     /// The part of a window it goes onto, if decided so.

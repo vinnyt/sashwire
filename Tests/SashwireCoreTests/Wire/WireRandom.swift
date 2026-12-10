@@ -121,7 +121,8 @@ extension WireRandom {
             action: element(cases(like: MouseAction.move)),
             scrollX: integer(),
             scrollY: integer(),
-            modifiers: Modifiers(rawValue: integer())
+            modifiers: Modifiers(rawValue: integer()),
+            isPastEdge: chance(50)
         )
     }
 

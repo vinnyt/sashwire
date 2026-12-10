@@ -98,16 +98,17 @@ struct ForwarderRig {
                     phase: .up)))
     }
 
-    /// A mouse event for window 42 at frame pixel (`x`, `y`), sent.
+    /// A mouse event for window 42 at frame pixel (`x`, `y`), sent;
+    /// `isPastEdge` when the pointer was past the picture's edge.
     static func mouse(
         _ action: MouseAction, _ button: MouseButton, at point: Point,
-        _ modifiers: Modifiers = []
+        _ modifiers: Modifiers = [], isPastEdge: Bool = false
     ) -> ForwardAction {
         .send(
             .mouse(
                 MouseEvent(
                     windowID: window, x: point.x, y: point.y, button: button, action: action,
-                    scrollX: 0, scrollY: 0, modifiers: modifiers)))
+                    scrollX: 0, scrollY: 0, modifiers: modifiers, isPastEdge: isPastEdge)))
     }
 
     /// A scroll for window 42 at frame pixel (`x`, `y`), sent.
