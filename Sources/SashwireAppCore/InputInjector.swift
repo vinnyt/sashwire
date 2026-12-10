@@ -201,19 +201,24 @@ actor InputInjector {
 
     /// Releases everything held, then drops all later input. Stopping
     /// again does nothing.
-    func stop() {
+    func stop() async {
         guard !isStopped else {
             return
         }
 
         isStopped = true
-        releaseHeld()
+        await releaseHeld()
     }
 
     /// Releases every key and button held, and goes on taking input.
     /// Refused events can't release what they would have, so the session
-    /// calls this when it refuses input. Reporting stays as it is.
-    func releaseHeld() {
+    /// calls this when it refuses input. Reporting stays as it is. A
+    /// button goes up as if released unmoved, so it picks no menu item
+    /// (`InputState.releaseAll()`).
+    func releaseHeld() async {
+        if let pointer = inputState.unmovedPointer() {
+            inputState.noteMenu(await isMenu(at: pointer), at: pointer)
+        }
         let releases = inputState.releaseAll()
         guard !releases.isEmpty else {
             return
@@ -273,8 +278,9 @@ actor InputInjector {
     /// press may land now, such as a menu the press opened; a drag nothing
     /// may take, kept on its press's part where a press would land on that
     /// part. Else unmoved, as when its point moves, its decision ends past
-    /// `deadline`, or the injector releases it meanwhile. Nil for any other
-    /// event.
+    /// `deadline`, or the injector releases it meanwhile; a release so
+    /// left looks for a menu where the pointer went first. Nil for any
+    /// other event.
     private func stray(of event: InputEvent, by deadline: ContinuousClock.Instant) async
         -> StrayLanding?
     {
@@ -290,7 +296,31 @@ actor InputInjector {
         let isCurrent =
             dependencies.clock.now() <= deadline
             && inputState.stray(of: event, geometry: geometry) == stray
-        return isCurrent ? landing : .unmoved
+        guard isCurrent, landing != .unmoved else {
+            await lookForMenu(releasing: event)
+            return .unmoved
+        }
+        return landing
+    }
+
+    /// Before `event`, a release left unmoved, goes up where the pointer
+    /// went: notes whether a menu lies there (`InputState.noteMenu`).
+    private func lookForMenu(releasing event: InputEvent) async {
+        guard case .mouse(let mouse) = event, mouse.action == .up,
+            let pointer = inputState.unmovedPointer(of: mouse.button)
+        else {
+            return
+        }
+        inputState.noteMenu(await isMenu(at: pointer), at: pointer)
+    }
+
+    /// Whether the window server finds one of the app's menus at `point`:
+    /// a window of it at the pop-up menu level or above. Asks no app.
+    private func isMenu(at point: Point) async -> Bool {
+        guard let window = await dependencies.focus.window(at: point) else {
+            return false
+        }
+        return window.ownerPID == target.pid && window.layer >= WindowLevel.popUpMenu
     }
 
     /// Where a button press or scroll maps to; `.notAPress` for any other

@@ -19,9 +19,11 @@ import SashwireCore
 /// by a move there. A release or drag needs its button held and is
 /// clamped to the frame's edge, then kept on the part of the window the
 /// press was allowed on, if given, unless the injector let it go onto
-/// another, or left it unmoved (`StrayLanding`). A release with no drag
-/// since the mapping changed (`noteRemap()`) goes up at the pointer. A
-/// press of a button already held is dropped.
+/// another, or left it unmoved (`StrayLanding`): then at the pointer, or
+/// at its press after a drag onto another part or with a menu at the
+/// pointer (`noteMenu(_:at:)`). A release with no drag since the mapping
+/// changed (`noteRemap()`) goes up at the pointer. A press of a button
+/// already held is dropped.
 struct InputState {
     /// The most UTF-16 units of text a key event carries (CGEvent's limit).
     static let maxTextUnits = 20
@@ -62,9 +64,11 @@ struct InputState {
         /// release stay on; nil to keep them anywhere on the frame.
         let area: RoundedFrame?
 
-        /// Whether the mapping changed since its press or last drag, and
-        /// whether its last drag went onto another part, such as a menu.
+        /// Whether the mapping changed since its press or last drag.
         var isRemapped = false
+
+        /// Whether its last drag went onto another part, such as a menu,
+        /// or a menu was found where the pointer last went.
         var isAway = false
 
         /// `point` kept on `area`, if given, unless it lies on `allowed`.
@@ -151,13 +155,37 @@ struct InputState {
         }
     }
 
-    /// Ups for every button held, at the pointer, then every key held, in
-    /// press order; afterwards nothing is held.
+    /// Where the pointer last went, while a held button would go up there
+    /// if released unmoved (`button`'s; any, if nil): it wasn't dragged
+    /// onto another part. A menu there would pick its item, so the
+    /// injector looks (`noteMenu(_:at:)`).
+    func unmovedPointer(of button: MouseButton? = nil) -> Point? {
+        let isHome = buttons.contains { !$0.isAway && (button == nil || $0.button == button) }
+        return isHome ? pointer : nil
+    }
+
+    /// Whether the window server found a menu at `point`, where the
+    /// pointer last went. If so, or if the pointer moved since, each held
+    /// button released unmoved goes up at its press, until its next drag.
+    mutating func noteMenu(_ isFound: Bool, at point: Point) {
+        guard isFound || pointer != point else {
+            return
+        }
+        for index in buttons.indices {
+            buttons[index].isAway = true
+        }
+    }
+
+    /// Ups for every button held, then every key held, in press order;
+    /// afterwards nothing is held. Nothing released them, so each button
+    /// goes up as if released unmoved, minding no mapping change: at its
+    /// press after a drag onto another part or with a menu where the
+    /// pointer went, else there.
     mutating func releaseAll() -> [PostedInput] {
         // Every press sets the pointer, so it is known while a button is
         // held; the press point is only a fallback.
         let buttonUps = buttons.map { held in
-            Self.mouse(.up, held, at: pointer ?? held.point, flags: [])
+            Self.mouse(.up, held, at: held.isAway ? held.point : pointer ?? held.point, flags: [])
         }
         let keyUps = keys.map { Self.keyUp($0, flags: []) }
         buttons = []
@@ -291,7 +319,8 @@ struct InputState {
     /// An up that can't be mapped, or left unmoved, or with no drag since
     /// the mapping changed, is still posted, where the pointer last was, so
     /// the button never stays down; either of the first two after a drag
-    /// onto another part (a menu's item), at the press, picking nothing.
+    /// onto another part (a menu's item), or with a menu where the pointer
+    /// went (`noteMenu(_:at:)`), at the press, picking nothing.
     private mutating func releaseButton(
         _ event: MouseEvent, at point: Point?, allowed: RoundedFrame?
     ) -> [PostedInput] {
@@ -359,17 +388,5 @@ struct InputState {
             PostedMouse(
                 action: action, button: held.button, point: point, flags: flags,
                 clickCount: held.clickCount))
-    }
-}
-
-extension InputEvent {
-    /// Whether it is a button's release or a key's up.
-    var isRelease: Bool {
-        switch self {
-        case .mouse(let mouse):
-            mouse.action == .up
-        case .key(let key):
-            key.phase == .up
-        }
     }
 }

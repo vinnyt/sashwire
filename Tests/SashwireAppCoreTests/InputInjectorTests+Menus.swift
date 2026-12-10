@@ -114,7 +114,7 @@ extension InputInjectorTests {
 
             let kept = Point(x: 979, y: 200)
             #expect([drag, release] == [.posted, .posted])
-            #expect(rig.focus.windowReadCount == 4)
+            #expect(rig.focus.windowReadCount == 5)
             #expect(
                 rig.poster.posted.suffix(2) == [
                     Fixtures.postedMouse(.drag, .right, at: kept, clickCount: 1),
