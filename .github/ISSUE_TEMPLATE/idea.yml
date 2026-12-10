@@ -1,0 +1,26 @@
+name: Idea or request
+description: Suggest a feature or an improvement.
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        The README's [Not yet](https://github.com/vinnyt/sashwire#not-yet)
+        list and the open issues show what's already planned. Please check
+        them first.
+  - type: textarea
+    id: need
+    attributes:
+      label: What are you trying to do?
+      description: The situation or the problem, in your own words.
+    validations:
+      required: true
+  - type: textarea
+    id: idea
+    attributes:
+      label: What would help?
+      description: Your idea for it, if you have one.
+  - type: textarea
+    id: today
+    attributes:
+      label: What do you do today instead?
