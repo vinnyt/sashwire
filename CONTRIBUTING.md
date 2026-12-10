@@ -4,6 +4,9 @@ Thanks for your interest. Sashwire is young, so issues and ideas help
 more than large pull requests right now. Before you start on something
 big, open an issue to talk it over.
 
+Everyone who takes part follows the
+[code of conduct](CODE_OF_CONDUCT.md).
+
 To report a security problem, follow [SECURITY.md](SECURITY.md). Please
 don't open a public issue for one.
 
