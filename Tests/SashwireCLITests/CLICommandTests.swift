@@ -57,6 +57,6 @@ struct CLICommandTests {
 
     @Test("version banner names the tool and its release")
     func versionBanner() {
-        #expect(CLICommand.versionBanner == "sashwire 1.0.0 (protocol 1)")
+        #expect(CLICommand.versionBanner == "sashwire 1.0.1-dev (protocol 1)")
     }
 }
