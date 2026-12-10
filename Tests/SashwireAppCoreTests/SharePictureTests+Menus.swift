@@ -43,6 +43,26 @@ extension SharePictureTests {
             #expect(new?.config == Self.window)
         }
 
+        // CAS-110 review 1, Minor 5: a submenu opening as its menu opened,
+        // before a frame of either came; only the last change was kept.
+        @Test("after two quick changes, frames in flight of each keep their mapping, in order")
+        func twoChangesInFlight() async {
+            let submenu = CaptureConfig(
+                displayID: 1, sourceRect: Fixtures.rect(0, 0, 16, 4),
+                outputSize: PixelSize(width: 16, height: 4))
+            let picture = SharePicture(backdrops: FakeBackdrops(), start: Self.window)
+            await picture.reconfigure(Self.widened)
+            await picture.reconfigure(submenu)
+
+            var configs: [CaptureConfig?] = []
+            for (sequence, width) in [(1, 8), (2, 12), (3, 8), (4, 16), (5, 12)] {
+                configs.append(
+                    await picture.picture(of: Self.frame(UInt64(sequence), width: width))?.config)
+            }
+
+            #expect(configs == [Self.window, Self.widened, submenu, submenu, submenu])
+        }
+
         // A panel's frames are told from the window's by `reconfigure`'s
         // order instead (`ShareController`).
         @Test("whether the picture shows a panel")

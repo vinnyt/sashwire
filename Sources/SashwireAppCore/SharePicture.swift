@@ -34,9 +34,14 @@ public protocol BackdropMaking: Sendable {
 /// onto the picture the terminal is sent, not the capture's next one. The
 /// window's picture follows a new configuration before the capture does,
 /// as menus open and close: until a frame of the new one comes, a window
-/// frame of the previous one's size, and not the new one's, is taken to
-/// show the previous one, being in flight from before.
+/// frame of the size of one applied since the last frame of its own, the
+/// latest of that size (up to `inFlightLimit` are kept), and not the new
+/// one's, is taken to show that one, being in flight from before. Frames
+/// come in order, so one of an earlier configuration ends those before.
 actor SharePicture {
+    /// The most configurations kept whose frames may still be in flight.
+    static let inFlightLimit = 4
+
     /// A picture to send.
     struct Picture: Equatable, Sendable {
         /// Its frame.
@@ -61,9 +66,10 @@ actor SharePicture {
     private var shown: Shown?
     private var lastWindowFrame: Frame?
 
-    // The window's configuration before `config`, whose frames may still
-    // come; nil once one of `config` came, or when it was a panel's.
-    private var previous: CaptureConfig?
+    // The window's configurations applied before `config`, oldest first,
+    // whose frames may still come; none once one of `config` came, or
+    // since the last that was a panel's.
+    private var earlier: [CaptureConfig] = []
 
     /// A picture whose backdrops `backdrops` makes, showing the window's
     /// frames, captured as `start` if given, until a configuration with a
@@ -82,8 +88,11 @@ actor SharePicture {
     /// one, else the window's frames again. The backdrop is kept while the
     /// canvas keeps its size.
     func reconfigure(_ config: CaptureConfig) {
-        let outgoing = self.config ?? start
-        previous = outgoing?.panel == nil ? outgoing : nil
+        if let outgoing = self.config ?? start, outgoing.panel == nil {
+            earlier = Array((earlier + [outgoing]).suffix(Self.inFlightLimit))
+        } else {
+            earlier = []
+        }
         self.config = config
         guard let picture = config.panel else {
             shown = nil
@@ -112,18 +121,20 @@ actor SharePicture {
         return Picture(frame: Self.draw(frame, on: shown), config: config)
     }
 
-    // The configuration window frame `frame` shows, told by its size:
-    // `previous` while frames of it may still come, else `config`.
+    // The configuration window frame `frame` shows, told by its size: the
+    // latest of `earlier` of that size, dropping those before it, else
+    // `config`.
     private func windowConfig(of frame: Frame) -> CaptureConfig? {
         let size = PixelSize(width: Int(frame.width), height: Int(frame.height))
         if size == config?.outputSize {
-            previous = nil
+            earlier = []
         }
 
-        guard let previous, size == previous.outputSize else {
+        guard let index = earlier.lastIndex(where: { $0.outputSize == size }) else {
             return config
         }
-        return previous
+        earlier.removeFirst(index)
+        return earlier[0]
     }
 
     // The backdrop for a `canvas`-sized picture: the window's last frame
