@@ -119,8 +119,26 @@ public struct MouseEvent: Codable, Equatable, Sendable {
     /// Modifier keys held during the event.
     public let modifiers: Modifiers
 
+    /// Whether the pointer was past the picture's edge, for a drag or
+    /// release: (`x`, `y`) is then clamped to the edge, and nothing may
+    /// take the point.
+    public var isPastEdge: Bool {
+        edge == .past
+    }
+
+    // Where the pointer was beside the picture, as sent: `"edge":"past"`,
+    // or no key, so an unmarked event is sent as before. A peer that
+    // predates the key ignores it, and an event from one decodes
+    // unmarked, so the protocol keeps its version.
+    private enum Edge: String, Codable {
+        case past
+    }
+
+    private let edge: Edge?
+
     /// A mouse event for window `windowID` at (`x`, `y`) in the window's
-    /// frame pixels, origin top-left.
+    /// frame pixels, origin top-left; `isPastEdge` when the pointer was
+    /// past the picture's edge.
     public init(
         windowID: UInt32,
         x: Double,
@@ -129,7 +147,8 @@ public struct MouseEvent: Codable, Equatable, Sendable {
         action: MouseAction,
         scrollX: Int16,
         scrollY: Int16,
-        modifiers: Modifiers
+        modifiers: Modifiers,
+        isPastEdge: Bool = false
     ) {
         self.windowID = windowID
         self.x = x
@@ -139,6 +158,7 @@ public struct MouseEvent: Codable, Equatable, Sendable {
         self.scrollX = scrollX
         self.scrollY = scrollY
         self.modifiers = modifiers
+        self.edge = isPastEdge ? .past : nil
     }
 
     func validate() throws(WireError) {

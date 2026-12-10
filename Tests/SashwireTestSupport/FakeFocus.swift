@@ -27,6 +27,14 @@ public final class FakeFocus: WindowFocusing {
     /// Accessibility call would; a test waits for arrivals and releases it.
     public let raiseGate: Gate
 
+    /// The gate every Accessibility read at a point passes before it
+    /// answers, as `raiseGate` does for raises.
+    public let elementGate: Gate
+
+    /// The gate every window server read at a point passes before it
+    /// answers, as a read waiting for the main actor would.
+    public let windowGate: Gate
+
     private let states: Mutex<[FocusState]>
     private let then: FocusState
     private let window: Rect?
@@ -51,11 +59,12 @@ public final class FakeFocus: WindowFocusing {
     /// default, of `match`'s windows over the shared window at `window`
     /// (none when nil), all the last-checked target's, on layer 0. From
     /// the second on it answers from `laterWindows` instead, if given.
-    /// Asking Accessibility there answers `element`. Raises answer
+    /// Asking Accessibility there answers `element`, after waiting at a
+    /// gate in `elements` mode. Raises answer
     /// `raise`, after waiting at a gate in `raises` mode, and activations
     /// answer `activate`. Each of these calls moves `clock`, if given, on
     /// by `callTime` before it answers, as a slow app would, and each hit
-    /// read by `hitTime`.
+    /// read by `hitTime`, after waiting at a gate in `hits` mode.
     /// Reads of the panel or sheet shown with the window answer `panels`
     /// in order, the last for good; with none, there is none. They aren't
     /// listed in `calls`.
@@ -71,9 +80,11 @@ public final class FakeFocus: WindowFocusing {
         windows: [ScreenWindow]? = nil,
         laterWindows: [ScreenWindow]? = nil,
         element: ElementHit? = nil,
+        elements: Gate.Mode = .open,
         clock: FakeInputClock? = nil,
         callTime: Duration = .zero,
-        hitTime: Duration = .zero
+        hitTime: Duration = .zero,
+        hits: Gate.Mode = .open
     ) {
         self.states = Mutex(states)
         self.then = then
@@ -87,6 +98,8 @@ public final class FakeFocus: WindowFocusing {
         self.element = element
         self.hitTime = hitTime
         raiseGate = Gate(raises, onCancel: .keepsWaiting)
+        elementGate = Gate(elements, onCancel: .keepsWaiting)
+        windowGate = Gate(hits, onCancel: .keepsWaiting)
         self.clock = clock
         self.callTime = callTime
     }
@@ -120,20 +133,24 @@ public final class FakeFocus: WindowFocusing {
     }
 
     /// The first scripted window holding `point`, or the first of the
-    /// default ones, `hitTime` later. Not listed in `calls`.
+    /// default ones, once past `windowGate`, `hitTime` later. Not listed
+    /// in `calls`.
     public func window(at point: Point) async -> ScreenWindow? {
         let read = windowReads.withLock { reads in
             reads += 1
             return reads
         }
+        await windowGate.pass()
         clock?.advance(by: hitTime)
         let listed = read > 1 ? laterWindows ?? windows : windows
         return (listed ?? defaultWindows).first { Self.holds($0.frame, point) }
     }
 
-    /// The scripted element, `hitTime` later. Not listed in `calls`.
+    /// The scripted element, once past `elementGate`, `hitTime` later.
+    /// Not listed in `calls`.
     public func element(at _: Point, of _: FocusTarget) async -> ElementHit? {
         elementReads.withLock { $0 += 1 }
+        await elementGate.pass()
         clock?.advance(by: hitTime)
         return element
     }

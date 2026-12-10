@@ -41,6 +41,8 @@ struct CaptureTrackingPanelPictureTests {
         #expect(action == .reconfigure(expected))
     }
 
+    // The part captured grows to the menu reaching past the panel
+    // (CAS-110).
     @Test("the panel's menus are captured with it")
     func menusShown() throws {
         let listing = [Self.popUp, Self.document, Self.panel]
@@ -49,7 +51,8 @@ struct CaptureTrackingPanelPictureTests {
             current: try Self.window(), snapshot: Self.snapshot(listing: listing),
             pane: Self.pane, panel: Self.openMatch)
 
-        let expected = try Self.panelConfig(frames: [Self.panelFrame], excluding: [42])
+        let expected = try Self.panelConfig(
+            frames: [Self.panelFrame, Self.popUp.frame], excluding: [42])
         #expect(action == .reconfigure(expected))
     }
 

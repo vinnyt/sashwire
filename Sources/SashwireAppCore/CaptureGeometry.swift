@@ -32,7 +32,7 @@ public enum CaptureGeometry {
     private static let plausibleCoordinates = -Double(UInt32.max)...Double(UInt32.max)
 
     /// How to capture a window at `window` (global points) into a `pane`,
-    /// with the sheets `sheets` shown with it, if any.
+    /// with `sheets`, the sheets and menus shown with it, if any.
     ///
     /// The window is captured on the display showing the largest part of
     /// it (on a tie, the first in `displays`), cropped to that display.
@@ -73,8 +73,8 @@ public enum CaptureGeometry {
     }
 
     /// How to capture the shared window's Open or Save panel, whose frames
-    /// (with any sheet on it) are `panel`, in global points, while the
-    /// window is at `window`.
+    /// (with any sheet on it, and its menus reaching past it) are `panel`,
+    /// in global points, while the window is at `window`.
     ///
     /// The panel is cropped to the smallest rect covering its usable
     /// frames, cut to the window's display (as `configuration` places the
@@ -127,6 +127,17 @@ public enum CaptureGeometry {
                 canvas: canvas, left: (canvas.width - output.width) / 2,
                 top: (canvas.height - output.height) / 2)
         )
+    }
+
+    /// The ID of the usable display showing the largest part of `frame`
+    /// (on a tie, the first in `displays`), as `configuration` places a
+    /// window; nil when `frame` isn't finite or has no area, or no display
+    /// shows any of it.
+    static func displayID(showingMost frame: Rect, among displays: [DisplayInfo]) -> UInt32? {
+        guard hasFiniteArea(frame) else {
+            return nil
+        }
+        return largestOverlap(frame, displays)?.display.id
     }
 
     /// The size to capture `sourcePixels` at for a `pane`, in integer

@@ -5,9 +5,11 @@ extension InputForwarder {
     /// The forwarder's mouse. A press, move or wheel step outside the
     /// drawn picture is dropped, and so is the later release of a button
     /// pressed there; a release or drag of a button sent down is clamped
-    /// to the picture's edge, so a drag that leaves the pane still ends. A
-    /// release that can't be mapped at all (no frame drawn, or a picture
-    /// with no pixels) is sent where the button last was.
+    /// to the picture's edge, so a drag that leaves the pane still ends,
+    /// and marked past it (`MouseEvent.isPastEdge`): the app lets nothing
+    /// take such a point. A release that can't be mapped at all (no frame
+    /// drawn, or a picture with no pixels) is sent where the button last
+    /// was, marked as it was.
     struct MouseForwarding {
         private let windowID: UInt32
 
@@ -55,12 +57,13 @@ extension InputForwarder {
                 return []
             }
 
+            let position = EdgePoint(point: point)
             if let index = heldIndex(button) {
-                held[index].position = point
+                held[index].position = position
             } else {
-                held.append(HeldButton(button: button, position: point))
+                held.append(HeldButton(button: button, position: position))
             }
-            return sent(.down, button, at: point, mapped.modifiers)
+            return sent(.down, button, at: position, mapped.modifiers)
         }
 
         /// The up of a held button, clamped to the edge, or where the
@@ -73,7 +76,7 @@ extension InputForwarder {
                 return []
             }
 
-            let point = mapped.point(.toEdge) ?? held[index].position
+            let point = mapped.clamped() ?? held[index].position
             held.remove(at: index)
             return sent(.up, button, at: point, mapped.modifiers)
         }
@@ -82,7 +85,7 @@ extension InputForwarder {
         private mutating func drag(
             _ button: PointerButton, _ mapped: MappedReport
         ) -> [ForwardAction] {
-            guard let index = heldIndex(button), let point = mapped.point(.toEdge) else {
+            guard let index = heldIndex(button), let point = mapped.clamped() else {
                 return []
             }
 
@@ -95,7 +98,7 @@ extension InputForwarder {
             guard let point = mapped.point(.inside) else {
                 return []
             }
-            return sent(.move, nil, at: point, mapped.modifiers)
+            return sent(.move, nil, at: EdgePoint(point: point), mapped.modifiers)
         }
 
         /// One wheel step inside the picture: one line, with CGEvent's
@@ -118,14 +121,15 @@ extension InputForwarder {
         }
 
         /// A mouse event of `action` for `button` (`nil`: none) at frame
-        /// pixel `point`.
+        /// pixel `point`, marked as it is.
         private func sent(
-            _ action: MouseAction, _ button: PointerButton?, at point: Point,
+            _ action: MouseAction, _ button: PointerButton?, at point: EdgePoint,
             _ modifiers: Modifiers
         ) -> [ForwardAction] {
             let event = MouseEvent(
-                windowID: windowID, x: point.x, y: point.y, button: Self.macButton(button),
-                action: action, scrollX: 0, scrollY: 0, modifiers: modifiers)
+                windowID: windowID, x: point.point.x, y: point.point.y,
+                button: Self.macButton(button), action: action, scrollX: 0, scrollY: 0,
+                modifiers: modifiers, isPastEdge: point.isPastEdge)
             return [.send(.mouse(event))]
         }
 
@@ -157,10 +161,17 @@ extension InputForwarder {
         }
     }
 
+    /// A frame pixel, and whether the pointer was past the picture's edge,
+    /// clamped to it there.
+    private struct EdgePoint {
+        let point: Point
+        var isPastEdge = false
+    }
+
     /// A button sent down, and the frame pixel of its latest down or drag.
     private struct HeldButton {
         let button: PointerButton
-        var position: Point
+        var position: EdgePoint
     }
 
     /// A mouse report with the geometry it is mapped over, if any, and the
@@ -184,6 +195,12 @@ extension InputForwarder {
             pointer.flatMap {
                 PointerMapping.framePixel(x: report.x, y: report.y, in: $0, clamp: clamp)
             }
+        }
+
+        /// The frame pixel the report points at, clamped to the picture's
+        /// edge, marked when it was past it; nil where `point(.toEdge)` is.
+        func clamped() -> EdgePoint? {
+            point(.toEdge).map { EdgePoint(point: $0, isPastEdge: point(.inside) == nil) }
         }
     }
 }

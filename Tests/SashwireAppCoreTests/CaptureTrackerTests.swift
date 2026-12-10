@@ -149,7 +149,8 @@ struct CaptureTrackerTests {
     func cancelDuringRead(answer: FakeReader.Answer) async throws {
         let reader = FakeReader([answer])
         let tracker = CaptureTracker(
-            windowID: 42, reader: reader, sleeper: FakePollSleeper(.immediate))
+            windowID: 42, reader: reader, sleeper: FakePollSleeper(.immediate),
+            clock: FakeInputClock())
         let log = AppliedLog()
         let (sink, events) = FrameSink.make()
         let current = try Self.current()
@@ -168,7 +169,8 @@ struct CaptureTrackerTests {
     func cancelDuringApply() async throws {
         let reader = FakeReader([.window(Self.moved), .window(nil)])
         let sleeper = FakePollSleeper(.immediate)
-        let tracker = CaptureTracker(windowID: 42, reader: reader, sleeper: sleeper)
+        let tracker = CaptureTracker(
+            windowID: 42, reader: reader, sleeper: sleeper, clock: FakeInputClock())
         let log = AppliedLog()
         let (sink, events) = FrameSink.make()
         let current = try Self.current()
@@ -191,7 +193,8 @@ struct CaptureTrackerTests {
     func sleepFailureEnds() async throws {
         let reader = FakeReader([.window(Self.start)])
         let tracker = CaptureTracker(
-            windowID: 42, reader: reader, sleeper: FakePollSleeper(.failing))
+            windowID: 42, reader: reader, sleeper: FakePollSleeper(.failing),
+            clock: FakeInputClock())
         let (sink, events) = FrameSink.make()
 
         await tracker.run(
@@ -205,7 +208,8 @@ struct CaptureTrackerTests {
     func unchangedUntilSleeperStops() async throws {
         let reader = FakeReader([.window(Self.start)])
         let sleeper = FakePollSleeper(.immediate, limit: 3)
-        let tracker = CaptureTracker(windowID: 42, reader: reader, sleeper: sleeper)
+        let tracker = CaptureTracker(
+            windowID: 42, reader: reader, sleeper: sleeper, clock: FakeInputClock())
         let log = AppliedLog()
         let (sink, events) = FrameSink.make()
 
@@ -223,7 +227,7 @@ struct CaptureTrackerTests {
         let resized = PixelSize(width: 1000, height: 580)
         let reader = FakeReader([.window(Self.start)])
         let tracker = CaptureTracker(
-            windowID: 42, reader: reader, sleeper: FakePollSleeper(.never))
+            windowID: 42, reader: reader, sleeper: FakePollSleeper(.never), clock: FakeInputClock())
         let applied = WaitableList<CaptureConfig>()
         let wakeup = TrackerWakeup()
         let (sink, _) = FrameSink.make()
@@ -250,7 +254,7 @@ struct CaptureTrackerTests {
     func cancelReturnsQuietly() async throws {
         let reader = FakeReader([.window(nil)])
         let tracker = CaptureTracker(
-            windowID: 42, reader: reader, sleeper: FakePollSleeper(.never))
+            windowID: 42, reader: reader, sleeper: FakePollSleeper(.never), clock: FakeInputClock())
         let (sink, events) = FrameSink.make()
         let current = try Self.current()
 
@@ -280,7 +284,8 @@ struct CaptureTrackerTests {
         let paneScript = Script(panes, otherwise: pane)
         let panelScript = Script(panels, otherwise: nil)
         let (sink, events) = FrameSink.make()
-        let tracker = CaptureTracker(windowID: 42, reader: reader, sleeper: sleeper)
+        let tracker = CaptureTracker(
+            windowID: 42, reader: reader, sleeper: sleeper, clock: FakeInputClock())
         let first = try config ?? current()
 
         await tracker.run(

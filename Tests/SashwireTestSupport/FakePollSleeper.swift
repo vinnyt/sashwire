@@ -53,6 +53,7 @@ public final class FakePollSleeper: PollSleeper {
     private let mode: Mode
     private let limit: Int
     private let held: Duration?
+    private let clock: FakeInputClock?
     private let durations = Mutex<[Duration]>([])
     private let cancellations = WaitableList<Void>()
     private let steps = Mutex(Steps())
@@ -63,11 +64,16 @@ public final class FakePollSleeper: PollSleeper {
     /// A sleeper whose sleeps end as `mode` says, until `limit` of them.
     /// Sleeps for `held` go as `.never` says, whatever `mode`: a long wait,
     /// such as a launch's open limit, then ends only when cancelled while
-    /// shorter sleeps return, fail or step.
-    public init(_ mode: Mode, limit: Int = defaultLimit, holding held: Duration? = nil) {
+    /// shorter sleeps return, fail or step. Each sleep that returns moves
+    /// `clock`, if given, on by its duration.
+    public init(
+        _ mode: Mode, limit: Int = defaultLimit, holding held: Duration? = nil,
+        advancing clock: FakeInputClock? = nil
+    ) {
         self.mode = mode
         self.limit = limit
         self.held = held
+        self.clock = clock
     }
 
     /// Every duration asked for, in order, including one refused for
@@ -113,6 +119,7 @@ public final class FakePollSleeper: PollSleeper {
         case .stepped:
             try await waitForAdvance()
         }
+        clock?.advance(by: duration)
     }
 
     /// Lets the sleep waiting now return, or the next one if none waits.

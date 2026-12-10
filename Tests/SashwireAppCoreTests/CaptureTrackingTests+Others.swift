@@ -5,8 +5,9 @@ import Testing
 
 // While a sheet widens the picture past the shared window, the app's
 // other windows that would show in the widened crop are left out of the
-// capture: only the window, its sheets and what pops up over them (menus,
-// tooltips) show.
+// capture: only the window, its sheets, the menus that count and what
+// lies wholly over them show. Since CAS-110 that holds at any level: a
+// tooltip or status window reaching past them is left out too.
 @Suite("Capture tracking: other windows")
 struct CaptureTrackingOtherWindowsTests {
     typealias Fixtures = AppCoreFixtures
@@ -24,6 +25,12 @@ struct CaptureTrackingOtherWindowsTests {
             ("an inspector", Fixtures.appWindow(44, rect(900, 400, 200, 300), layer: 3)),
             ("a modal panel", Fixtures.appWindow(45, rect(120, 560, 100, 50), layer: 8)),
             ("the desktop's icons", Fixtures.appWindow(46, rect(0, 0, 1440, 900), layer: -20)),
+            (
+                "a main-menu-level window",
+                Fixtures.appWindow(50, rect(105, 560, 200, 300), layer: 24)
+            ),
+            ("a status-level window", Fixtures.appWindow(51, rect(105, 560, 80, 20), layer: 25)),
+            ("a tooltip", Fixtures.appWindow(54, rect(105, 560, 80, 20), layer: 200)),
         ] as [(String, AppWindow)])
     func otherWindowLeftOut(_: String, other: AppWindow) throws {
         let action = Self.action(listing: [Self.document, Self.sheet, other])
@@ -34,8 +41,12 @@ struct CaptureTrackingOtherWindowsTests {
     @Test(
         "a window that can only show over the window or the sheet stays in",
         arguments: [
-            ("a menu", Fixtures.appWindow(50, rect(105, 560, 200, 300), layer: 101)),
-            ("a tooltip", Fixtures.appWindow(51, rect(105, 560, 80, 20), layer: 25)),
+            // An open menu (level 101) widens the picture instead
+            // (CaptureTrackingTests+Menus.swift).
+            (
+                "a tooltip inside the sheet",
+                Fixtures.appWindow(51, rect(300, 300, 80, 20), layer: 200)
+            ),
             ("a pop-up inside the sheet", Fixtures.appWindow(52, rect(300, 300, 100, 100))),
             ("a window inside the document", Fixtures.appWindow(53, rect(150, 150, 200, 200))),
         ] as [(String, AppWindow)])

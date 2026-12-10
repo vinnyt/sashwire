@@ -37,12 +37,13 @@ extension AppCoreFixtures {
         _ button: MouseButton,
         at pixel: Point = framePixel,
         scrollY: Int16 = 0,
-        modifiers: Modifiers = []
+        modifiers: Modifiers = [],
+        isPastEdge: Bool = false
     ) -> InputEvent {
         .mouse(
             MouseEvent(
                 windowID: 42, x: pixel.x, y: pixel.y, button: button, action: action, scrollX: 0,
-                scrollY: scrollY, modifiers: modifiers))
+                scrollY: scrollY, modifiers: modifiers, isPastEdge: isPastEdge))
     }
 
     // A planned key event.

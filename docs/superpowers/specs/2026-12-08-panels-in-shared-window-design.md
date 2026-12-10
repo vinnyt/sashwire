@@ -24,8 +24,9 @@ design still falls short of it is listed under Known limits.
   picture keeps the document window's size. The document is shown dimmed
   and lightly blurred as a backdrop, with the panel drawn centred on top.
   A panel larger than the window grows the picture to fit it. The
-  panel's menus, pop-up lists and completion lists show on it, cut off
-  at the panel's edge. A click or scroll on the panel or one of its
+  panel's menus, pop-up lists and completion lists show on it, whole
+  (CAS-110 grows the picture for one reaching past the panel). A click
+  or scroll on the panel or one of its
   menus goes there; one anywhere else is dropped silently. Keys go to
   the panel. Nothing moves on the Mac. When the panel closes, the
   picture is the window again.
@@ -94,7 +95,9 @@ a sheet hangs from its window, so the union stays close to the window.
   the main menu's level (24) that reaches outside the window's and the
   sheets' frames by more than 1 pt: `SCContentFilter` with
   `exceptingWindows`, applied with `updateContentFilter`. One lying
-  wholly inside them stays, as do menus, pop-ups and tooltips. A filter
+  wholly inside them stays, as did menus, pop-ups and tooltips; since
+  CAS-110 one at any level reaching past them is left out, but the
+  menus from the window, which widen the crop instead. A filter
   that hides windows goes on before the crop widens; one that shows
   them again after the crop narrows, so no frame shows them. Exclusion
   over blacking out pixels: it fits the tracker's config and apply
@@ -108,13 +111,15 @@ a sheet hangs from its window, so the union stays close to the window.
      panel is up, and made again only if the picture changes size.
   2. Panel pixels: the app's capture, cropped to the panel's windows,
      with every other window of the app below the main menu's level left
-     out by number (`exceptingWindows`). The panel's windows are found in
-     ScreenCaptureKit's list by the numbers Accessibility gave, else by
-     frame. The panel's menus, pop-up lists and completion lists (menu
-     level and above) appear at once; one reaching past the panel's
-     frame is cut off at the crop's edge, and the backdrop beyond maps
-     no press. A window gone by the time the filter is applied is simply
-     not left out: the filter never comes up empty.
+     out by number (`exceptingWindows`), and since CAS-110 any above it
+     reaching past the panel, but the menus from the panel. The panel's
+     windows are found in ScreenCaptureKit's list by the numbers
+     Accessibility gave, else by frame. The panel's menus, pop-up lists
+     and completion lists (menu level and above) appear at once; one
+     reaching past the panel's frame widens the crop to hold it
+     (CAS-110), and the backdrop beyond the crop maps no press. A window
+     gone by the time the filter is applied is simply not left out: the
+     filter never comes up empty.
   3. Picture: the window's size, grown on either side to fit the panel
      at 1:1; fitted to the pane as before. The panel is captured at the
      picture's scale and drawn centred (`SharePicture`):
@@ -207,19 +212,27 @@ a sheet hangs from its window, so the union stays close to the window.
   app that doesn't answer drops the press. The press's 300 ms deadline,
   counted from its first focus check, covers the hit test too: a press
   whose hit ends past it is dropped, never posted past its deadline.
-  Keys, moves, drags and releases ask nothing.
+  Keys, moves, and drags and releases on the window their press landed
+  on ask nothing; one off it is decided as a press (CAS-110).
 
   A button's drags and release are kept on the window it was pressed on
   (to the frame's last whole point; for a sheet or panel, inside a
   26 pt arc at its corners, about macOS 26's, as nothing reports the
-  radius), so a drag can't drop onto another app or the desktop. Keys
-  aren't hit-tested. A matched panel or sheet focused in an app that
+  radius), so a drag can't drop onto another app or the desktop; since
+  CAS-110, one off it goes where a press may land now, such as onto a
+  menu the press opened, if decided within its deadline; otherwise a
+  drag is kept only where a press would land on the pressed part, and
+  a release goes up where the pointer last went, or at the press after
+  a drag onto a menu. Keys aren't
+  hit-tested. A matched panel or sheet focused in an app that
   isn't frontmost is the state `panelBehind`: the injector then only
   makes the app frontmost (`activate`) instead of raising the shared
   window over the panel. A posted button release or key up wakes the
   tracker: a button acts on its release and a key (⌘O, Esc, Return) on
   its down, so a panel or sheet opened or closed is followed at once
-  when the app has acted by the read.
+  when the app has acted by the read. Since CAS-110 a posted button
+  press or release has it read about 30, 100 and 250 ms later instead;
+  a key up still wakes it at once, and has it read again 250 ms later.
 
 ## Deviation from the first plan
 
@@ -240,7 +253,8 @@ Against "never shown":
   shows until the tracker's next read, up to about a second.
 - In the panel picture, a window of the app at the menu's level or above
   that isn't a menu, such as an always-on-top or picture-in-picture
-  window, shows over the panel. It takes no press.
+  window, shows over the panel (since CAS-110, only where it lies
+  wholly within it). It takes no press.
 - The backdrop is the window's last frame. When the tracker finds the
   panel up to a second late, that frame can hold the panel, so a
   blurred ghost of it shows in the backdrop.
@@ -248,10 +262,11 @@ Against "never shown":
   behind, their rounded corners show black. A resizable window's corner
   (the document's, the Open panel's) is its resize area: a click there
   does nothing, and a drag from it inward shrinks the window (drags are
-  kept on the window, so it can't grow). So does a press within about
-  4 pt outside the document's or a sheet's edge in the widened picture.
-  A fixed-size window's corner passes the press through, and it is
-  dropped.
+  kept on the window, or since CAS-110 go only where a press may land,
+  so it can't grow into the picture's empty part). So does a press
+  within about 4 pt outside the document's or a sheet's edge in the
+  widened picture. A fixed-size window's corner passes the press
+  through, and it is dropped.
 
 Against "never take input":
 
@@ -259,7 +274,9 @@ Against "never take input":
   deadline: a window that appears over the point in between takes the
   press. The focus check likewise runs before a key is posted.
 - Any menu of the app (a window at the pop-up menu level) takes
-  presses, one opened for another document included.
+  presses, one opened for another document included, if the picture
+  shows it: since CAS-110, one that doesn't touch the shared window,
+  its sheets or the panel is left out of the picture and takes none.
 - In a sandboxed app's Open panel, the location pop-up and a right-click
   open menus the open and save panel service draws: they don't show and
   take no press, but take keys (letters, arrows, Return) until Esc or a
@@ -267,8 +284,9 @@ Against "never take input":
 - Pointer moves aren't checked: a move over the visible Dock or over
   another app's window covering the shared window gives it hover
   effects (the Dock's magnification, a tooltip).
-- A drag's release isn't hit-tested: a drag-and-drop released where
-  another app's floating window covers the pressed window drops onto it.
+- A drag's release on the window it was pressed on isn't hit-tested: a
+  drag-and-drop released where another app's floating window covers
+  the pressed window drops onto it.
 - Input maps by the last picture sent, which the terminal shows a moment
   later: a click made in that moment on the previous picture maps by the
   new one, as across a panel opening or closing.
@@ -296,19 +314,21 @@ Presses dropped though the picture shows something there:
 - A popover of the panel, or of a sheet reaching past the widened crop,
   is left out of the picture from the tracker's next read, and from
   then takes no press.
-- A menu reaching past the panel's frame is cut off at its edge; its
-  part beyond can't be clicked.
-- A drag stays on the window it was pressed on: a drag from the document
-  into its sheet, or into a pop-up menu reaching past the sheet, stops
-  at the edge (CAS-110 takes menus). A click to open a menu, then a
-  click on its item, works. A drag into the outer part of a corner less
-  round than 26 pt is pulled in slightly.
+- A drag stays on the window it was pressed on, unless it goes where a
+  press may land (CAS-110): from the document into its sheet, or into a
+  pop-up menu reaching past the sheet, it goes on; onto anything else it
+  stops at the edge, or, where a menu covers the edge, where it was. A
+  drag into the outer part of a corner less round than 26 pt is pulled
+  in slightly.
 
 Matching:
 
 - A panel or sheet joins the picture, and leaves it, up to about a second
-  late, unless a posted release or key up wakes the tracker after the
-  app acted.
+  late, unless the reads a posted button release, key up or key typed
+  as text brings (CAS-110) come after the app acted. A press's reads,
+  and reads while a menu is open, don't ask for the panel or sheet
+  until a second has passed since such reads began and since it was
+  last asked for.
 - An app that gives its panel its own Accessibility identifier, or a
   macOS that changes AppKit's, isn't matched: its panel stays out and
   the press is dropped.
@@ -325,16 +345,19 @@ the app's other windows holding the point); `ElementHitTests` (the walk,
 its 24-element bound, another app's element reading nothing); the
 injector's panel suites (drags kept on the pressed window; one window
 server read per press or scroll, two where Accessibility is asked, none
-for keys; a press dropped when the window there changes while
-Accessibility is asked, or when its focus check and hit test end past
-the deadline counted from the first check); the capture and tracker
-suites (the widened crop, what the filters leave out, the panel centred
-on the window's size, the backdrop made once); `ShareGeometryTests` (the
+for keys, one per release off the pressed window and two per drag there
+that nothing may take (CAS-110); a
+press dropped when the window there changes while Accessibility is
+asked, or when its focus check and hit test end past the deadline
+counted from the first check); the capture and tracker suites (the
+widened crop, what the filters leave out, the panel centred on the
+window's size, the backdrop made once); `ShareGeometryTests` (the
 panel's place, the windows left out followed with each picture); and the
 session suites (input mapped by the picture sent, frames during a
-capture change, the tracker woken by a posted release or key up). Not
-unit-tested: the macOS adapters (`ServerWindow`, `AXWindowFocus`), which
-the probes and the owner's check cover.
+capture change, the tracker woken by a posted key up, and by a posted
+press or release for reads soon after: CAS-110). Not unit-tested: the
+macOS adapters (`ServerWindow`, `AXWindowFocus`), which the probes and
+the owner's check cover.
 
 ## Owner check
 
@@ -367,11 +390,11 @@ the probes and the owner's check cover.
     panel: nothing happens on the Mac. Drag from the corner inward: the
     panel shrinks.
 11. With the panel up, click its location pop-up, then right-click a
-    file: each menu shows in the pane (cut off at the panel's edge if it
-    reaches past it), and choosing an item works. If a menu doesn't
-    show, note it (it may be the panel service's), press Esc before
-    typing, and note whether letters or Return choose items in the
-    hidden menu.
+    file: each menu shows whole in the pane (CAS-110 grows the picture
+    if it reaches past the panel), and choosing an item works. If a menu
+    doesn't show, note it (it may be the panel service's), press Esc
+    before typing, and note whether letters or Return choose items in
+    the hidden menu.
 12. Drag the Open panel at the Mac: the pane re-centres it within about
     a second, and a click on a file still lands on it.
 13. With the panel up, click Finder at the Mac, then a file in the pane:
@@ -390,10 +413,10 @@ the probes and the owner's check cover.
     where the Fonts panel floats: nothing reaches it. Cancel, ⌘O, and
     the same.
 16. Export as PDF: click the name field and type; drag across the sheet
-    past its edge: the drag stops at the sheet's edge. Press on the
-    Where pop-up, drag to an item below the sheet's edge, release: that
-    item is chosen (needs CAS-110; on this branch alone the release
-    stops at the sheet's edge).
+    past its edge into the picture's empty part: the drag stops at the
+    sheet's edge (over the document or a menu it goes on: CAS-110).
+    Press on the Where pop-up, drag to an item below the sheet's edge,
+    release: that item is chosen (CAS-110).
 17. TextEdit › About TextEdit at the Mac: a key typed in the pane brings
     the document forward and goes to it, and a click where the About
     panel lies over the document does nothing.

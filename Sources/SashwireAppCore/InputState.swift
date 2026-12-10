@@ -1,29 +1,5 @@
 import SashwireCore
 
-/// A shortcut never posted: `keyCode` with at least `modifiers` held.
-struct BlockedShortcut: Equatable {
-    /// The key's virtual key code.
-    let keyCode: UInt16
-
-    /// The modifiers that make it the shortcut; more may be held.
-    let modifiers: Modifiers
-}
-
-/// How sure the injector must be that the shared window is focused before
-/// it posts an event.
-enum FocusCheck: Equatable {
-    /// No check: a release, drag or move follows its press.
-    case notNeeded
-
-    /// One check, with no raise and no wait; if the window isn't focused
-    /// the event is dropped. A key repeat: its key stays held.
-    case once
-
-    /// Check, raise and check again until the window is focused or time
-    /// runs out. A press.
-    case untilFocused
-}
-
 /// Plans the events to post for one share's wire input, remembering the
 /// keys and buttons it pressed so each is released exactly once.
 ///
@@ -42,53 +18,17 @@ enum FocusCheck: Equatable {
 /// press or scroll away from the pointer's last posted point is preceded
 /// by a move there. A release or drag needs its button held and is
 /// clamped to the frame's edge, then kept on the part of the window the
-/// press was allowed on, if given. A press of a button already held is
-/// dropped.
+/// press was allowed on, if given, unless the injector let it go onto
+/// another, or left it unmoved (`StrayLanding`): then at the pointer, at
+/// its press after a drag onto another part or with a menu at the pointer
+/// (`noteMenu(_:at:)`), or, pressed on a menu, under none (`noteEscape`).
+/// A release with no drag since the mapping changed (`noteRemap()`) goes
+/// up at the pointer, unless pressed on a menu: then it is left unmoved. A
+/// press of a button already held is dropped.
 struct InputState {
-    /// The most UTF-16 units of text a key event carries (CGEvent's limit).
-    static let maxTextUnits = 20
-
-    /// The key code text-only keys are posted on.
-    static let textKeyCode: UInt16 = 0
-
-    /// Lock Screen (Ctrl-Cmd-Q), Log Out (Shift-Cmd-Q, and Opt-Shift-Cmd-Q
-    /// which skips the dialog) and Force Quit (Opt-Cmd-Esc): a remote Mac
-    /// can't be unlocked or logged back in from the terminal. Matched by
-    /// US key position, which assumes the Mac uses a US layout.
-    static let blocked: [BlockedShortcut] = [
-        BlockedShortcut(keyCode: MacKeyCode.ansiQ, modifiers: [.control, .command]),
-        BlockedShortcut(keyCode: MacKeyCode.ansiQ, modifiers: [.shift, .command]),
-        BlockedShortcut(keyCode: MacKeyCode.code(for: .escape), modifiers: [.option, .command]),
-    ]
-
-    /// The modifier keys' own codes, `kVK_RightCommand` to `kVK_Function`.
-    /// Never posted, so a posted key can't change the system's modifier
-    /// state beyond the flags the blocked check sees.
-    static let modifierKeyCodes: ClosedRange<UInt16> = 0x36...0x3F
-
     /// Modifiers a text-only key is typed without, so it can't become a
     /// shortcut; a key with a key code types no text while one is held.
     private static let textDropsModifiers: Modifiers = [.command, .control]
-
-    /// A button pressed and not yet released.
-    private struct HeldButton {
-        let button: MouseButton
-
-        /// The press's click count, carried by its drags and release.
-        let clickCount: Int
-
-        /// Where it was pressed, in global points.
-        let point: Point
-
-        /// The part of the window it was pressed on, which its drags and
-        /// release stay on; nil to keep them anywhere on the frame.
-        let area: RoundedFrame?
-
-        /// `point` kept on `area`, if given.
-        func kept(_ point: Point) -> Point {
-            area?.clamped(point) ?? point
-        }
-    }
 
     /// Keys down, in press order.
     private var keys: [UInt16] = []
@@ -126,28 +66,94 @@ struct InputState {
     }
 
     /// The events to post for `event`, mapped with `geometry`; empty when
-    /// it is dropped. A button press's drags and release stay on `area`,
-    /// the part of the window it may land on, if given. `now` times double
-    /// and triple clicks.
+    /// it is dropped. `area` is the part of a window a press may land on,
+    /// if known: its drags and release stay on it, unless the injector let
+    /// one go elsewhere (`stray`). `now` times double and triple clicks.
     mutating func plan(
-        _ event: InputEvent, geometry: ShareGeometry, area: RoundedFrame? = nil,
-        now: ContinuousClock.Instant
+        _ event: InputEvent, geometry: ShareGeometry, area: PressPart? = nil,
+        stray: StrayLanding? = nil, now: ContinuousClock.Instant
     ) -> [PostedInput] {
         switch event {
         case .key(let key):
             return planKey(key)
         case .mouse(let mouse):
-            return planMouse(mouse, geometry: geometry, area: area, now: now)
+            return planMouse(mouse, geometry: geometry, area: area, stray: stray, now: now)
         }
     }
 
-    /// Ups for every button held, at the pointer, then every key held, in
-    /// press order; afterwards nothing is held.
+    /// A drag or release of a held button that maps, with `geometry`, off
+    /// the part of the window its press may land on, or a release past the
+    /// picture's edge, or pressed on a menu with no drag since the mapping
+    /// changed (these two with no point); nil for any other event.
+    func stray(of event: InputEvent, geometry: ShareGeometry) -> StrayEvent? {
+        guard case .mouse(let mouse) = event, mouse.action == .drag || mouse.action == .up,
+            let held = heldIndex(of: mouse.button).map({ buttons[$0] }),
+            let part = held.area, mouse.action == .drag || !held.isRemapped || held.isOnMenu,
+            let point = geometry.screenPoint(Point(x: mouse.x, y: mouse.y), clamp: .toEdge),
+            !part.contains(point) || (mouse.action == .up && (mouse.isPastEdge || held.isRemapped))
+        else {
+            return nil
+        }
+        let kept = mouse.action == .drag && !held.isOnMenu ? part.clamped(point) : nil
+        let isBlind = mouse.isPastEdge || (mouse.action == .up && held.isRemapped)
+        return StrayEvent(point: isBlind ? nil : point, kept: kept, part: part)
+    }
+
+    /// The picture's mapping changed: until its next drag, each button held
+    /// goes up where the pointer last went, or beside the menu pressed on.
+    mutating func noteRemap() {
+        for index in buttons.indices {
+            buttons[index].isRemapped = true
+        }
+    }
+
+    /// Where the pointer last went, while a held button (`button`'s; any, if
+    /// nil), not pressed on a menu nor away, would go up there unmoved.
+    func unmovedPointer(of button: MouseButton? = nil) -> Point? {
+        let isHome = buttons.contains {
+            !$0.isAway && !$0.isOnMenu && (button == nil || $0.button == button)
+        }
+        return isHome ? pointer : nil
+    }
+
+    /// The menu a held button (`button`'s; any, if nil) was pressed on.
+    func menuPress(of button: MouseButton? = nil) -> (menu: Rect, pointer: Point)? {
+        let held = buttons.first { $0.isOnMenu && (button == nil || $0.button == button) }
+        guard let menu = held?.area?.frame, let pointer else {
+            return nil
+        }
+        return (menu, pointer)
+    }
+
+    /// Where buttons pressed on a menu go up unmoved; at the pointer if nil.
+    mutating func noteEscape(_ point: Point?) {
+        for index in buttons.indices where buttons[index].isOnMenu {
+            buttons[index].escape = point
+        }
+    }
+
+    /// Whether the window server found a menu at `point`, where the
+    /// pointer last went. If so, or if the pointer moved since, each held
+    /// button released unmoved goes up at its press, until its next drag.
+    mutating func noteMenu(_ isFound: Bool, at point: Point) {
+        guard isFound || pointer != point else {
+            return
+        }
+        for index in buttons.indices {
+            buttons[index].isAway = true
+        }
+    }
+
+    /// Ups for every button held, then every key held, in press order;
+    /// afterwards nothing is held. Each button goes up as if released
+    /// unmoved, minding no mapping change: at its escape if pressed on a
+    /// menu, at its press if away (`noteMenu(_:at:)`), else at the pointer.
     mutating func releaseAll() -> [PostedInput] {
         // Every press sets the pointer, so it is known while a button is
         // held; the press point is only a fallback.
         let buttonUps = buttons.map { held in
-            Self.mouse(.up, held, at: pointer ?? held.point, flags: [])
+            let home = held.isOnMenu ? held.escape : held.isAway ? held.point : nil
+            return Self.mouse(.up, held, at: home ?? pointer ?? held.point, flags: [])
         }
         let keyUps = keys.map { Self.keyUp($0, flags: []) }
         buttons = []
@@ -235,10 +241,11 @@ struct InputState {
     // MARK: - Mouse
 
     private mutating func planMouse(
-        _ event: MouseEvent, geometry: ShareGeometry, area: RoundedFrame?,
-        now: ContinuousClock.Instant
+        _ event: MouseEvent, geometry: ShareGeometry, area: PressPart?,
+        stray: StrayLanding?, now: ContinuousClock.Instant
     ) -> [PostedInput] {
         let pixel = Point(x: event.x, y: event.y)
+        let moved = stray == .unmoved ? nil : geometry.screenPoint(pixel, clamp: .toEdge)
         switch event.action {
         case .move:
             return move(event, to: geometry.screenPoint(pixel, clamp: .inside))
@@ -246,9 +253,9 @@ struct InputState {
             let point = geometry.screenPoint(pixel, clamp: .inside)
             return pressButton(event, at: point, area: area, now: now)
         case .up:
-            return releaseButton(event, at: geometry.screenPoint(pixel, clamp: .toEdge))
+            return releaseButton(event, at: moved, allowed: stray?.area)
         case .drag:
-            return drag(event, to: geometry.screenPoint(pixel, clamp: .toEdge))
+            return drag(event, to: moved, allowed: stray?.area)
         case .scroll:
             return scroll(event, at: geometry.screenPoint(pixel, clamp: .inside))
         }
@@ -263,7 +270,7 @@ struct InputState {
     }
 
     private mutating func pressButton(
-        _ event: MouseEvent, at point: Point?, area: RoundedFrame?, now: ContinuousClock.Instant
+        _ event: MouseEvent, at point: Point?, area: PressPart?, now: ContinuousClock.Instant
     ) -> [PostedInput] {
         guard event.button != .noButton, heldIndex(of: event.button) == nil, let point else {
             return []
@@ -271,31 +278,45 @@ struct InputState {
 
         let clickCount = clicks.count(event.button, at: point, now: now)
         let held = HeldButton(
-            button: event.button, clickCount: clickCount, point: point, area: area)
+            button: event.button, clickCount: clickCount, point: point, area: area?.frame,
+            isOnMenu: area?.isMenu ?? false)
         buttons.append(held)
         let moves = moved(to: point, flags: event.modifiers)
         return moves + [Self.mouse(.down, held, at: point, flags: event.modifiers)]
     }
 
-    /// An up that can't be mapped is still posted, where the pointer last
-    /// was, so the button never stays down.
-    private mutating func releaseButton(_ event: MouseEvent, at point: Point?) -> [PostedInput] {
+    /// An up that can't be mapped, or left unmoved, or with no drag since
+    /// the mapping changed, is still posted, where the pointer last was, so
+    /// the button never stays down; either of the first two after a drag
+    /// onto another part (a menu's item), or with a menu where the pointer
+    /// went (`noteMenu(_:at:)`), at the press, picking nothing, or, for a
+    /// press on a menu, at its escape (`noteEscape(_:)`).
+    private mutating func releaseButton(
+        _ event: MouseEvent, at point: Point?, allowed: RoundedFrame?
+    ) -> [PostedInput] {
         guard let index = heldIndex(of: event.button) else {
             return []
         }
 
         let held = buttons.remove(at: index)
-        let releasePoint = point.map { held.kept($0) } ?? pointer ?? held.point
+        let mapped = held.isRemapped ? nil : point.map { held.kept($0, allowed: allowed) }
+        let home = held.isOnMenu ? held.escape : held.isAway && !held.isRemapped ? held.point : nil
+        let releasePoint = mapped ?? home ?? pointer ?? held.point
         pointer = releasePoint
         return [Self.mouse(.up, held, at: releasePoint, flags: event.modifiers)]
     }
 
-    private mutating func drag(_ event: MouseEvent, to point: Point?) -> [PostedInput] {
+    private mutating func drag(_ event: MouseEvent, to point: Point?, allowed: RoundedFrame?)
+        -> [PostedInput]
+    {
         guard let index = heldIndex(of: event.button), let point else {
             return []
         }
 
-        let kept = buttons[index].kept(point)
+        let kept = buttons[index].kept(point, allowed: allowed)
+        buttons[index].isRemapped = false
+        let isAway = allowed.map { $0 != buttons[index].area && $0.contains(kept) }
+        buttons[index].isAway = isAway ?? false
         pointer = kept
         return [Self.mouse(.drag, buttons[index], at: kept, flags: event.modifiers)]
     }
@@ -340,14 +361,40 @@ struct InputState {
     }
 }
 
-extension InputEvent {
-    /// Whether it is a button's release or a key's up.
-    var isRelease: Bool {
-        switch self {
-        case .mouse(let mouse):
-            mouse.action == .up
-        case .key(let key):
-            key.phase == .up
+extension InputState {
+    /// A button pressed and not yet released.
+    private struct HeldButton {
+        let button: MouseButton
+
+        /// The press's click count, carried by its drags and release.
+        let clickCount: Int
+
+        /// Where it was pressed, in global points.
+        let point: Point
+
+        /// The part of the window it was pressed on, which its drags and
+        /// release stay on; nil to keep them anywhere on the frame.
+        let area: RoundedFrame?
+
+        /// Whether `area` is one of the app's menus, whose item it picks.
+        let isOnMenu: Bool
+
+        /// Whether the mapping changed since its press or last drag.
+        var isRemapped = false
+
+        /// Whether its last drag went onto another part, such as a menu,
+        /// or a menu was found where the pointer last went.
+        var isAway = false
+
+        /// Where it goes up unmoved, under no menu, if found (`MenuEscape`).
+        var escape: Point?
+
+        /// `point` kept on `area`, if given, unless it lies on `allowed`.
+        func kept(_ point: Point, allowed: RoundedFrame?) -> Point {
+            if let allowed, allowed.contains(point) {
+                return point
+            }
+            return area?.clamped(point) ?? point
         }
     }
 }

@@ -31,8 +31,19 @@ public protocol BackdropMaking: Sendable {
 /// marks the whole picture changed. A panel frame that wouldn't fit its
 /// place on the canvas, or holds fewer bytes than its rows, is dropped.
 /// Each picture comes with the configuration it shows, so input is mapped
-/// onto the picture the terminal is sent, not the capture's next one.
+/// onto the picture the terminal is sent, not the capture's next one. The
+/// window's picture follows a new configuration before the capture does,
+/// as menus open and close: until a frame of the new one comes, a window
+/// frame of the size of one applied since the last frame of its own, the
+/// latest of that size (up to `inFlightLimit` are kept), and not the new
+/// one's, is taken to show that one, being in flight from before. Frames
+/// come in order, so one of an earlier configuration ends those before;
+/// one of the new one's size maps by it, ending those up to the latest of
+/// that size.
 actor SharePicture {
+    /// The most configurations kept whose frames may still be in flight.
+    static let inFlightLimit = 4
+
     /// A picture to send.
     struct Picture: Equatable, Sendable {
         /// Its frame.
@@ -52,20 +63,38 @@ actor SharePicture {
     }
 
     private let backdrops: any BackdropMaking
+    private let start: CaptureConfig?
     private var config: CaptureConfig?
     private var shown: Shown?
     private var lastWindowFrame: Frame?
 
+    // The window's configurations applied before `config`, oldest first,
+    // whose frames may still come; none once one of `config` came of a
+    // size none of them has, or since the last that was a panel's.
+    private var earlier: [CaptureConfig] = []
+
     /// A picture whose backdrops `backdrops` makes, showing the window's
-    /// frames until a configuration with a panel comes.
-    init(backdrops: any BackdropMaking) {
+    /// frames, captured as `start` if given, until a configuration with a
+    /// panel comes.
+    init(backdrops: any BackdropMaking, start: CaptureConfig? = nil) {
         self.backdrops = backdrops
+        self.start = start
+    }
+
+    /// Whether it shows a panel over a backdrop.
+    var showsPanel: Bool {
+        shown != nil
     }
 
     /// Follows capture configuration `config`: shows its panel, if it has
     /// one, else the window's frames again. The backdrop is kept while the
     /// canvas keeps its size.
     func reconfigure(_ config: CaptureConfig) {
+        if let outgoing = self.config ?? start, outgoing.panel == nil {
+            earlier = Array((earlier + [outgoing]).suffix(Self.inFlightLimit))
+        } else {
+            earlier = []
+        }
         self.config = config
         guard let picture = config.panel else {
             shown = nil
@@ -82,7 +111,7 @@ actor SharePicture {
     func picture(of frame: Frame) -> Picture? {
         guard let shown else {
             lastWindowFrame = frame
-            return Picture(frame: frame, config: config)
+            return Picture(frame: frame, config: windowConfig(of: frame))
         }
 
         guard Int(frame.width) == shown.frameSize.width,
@@ -92,6 +121,26 @@ actor SharePicture {
         }
 
         return Picture(frame: Self.draw(frame, on: shown), config: config)
+    }
+
+    // The configuration window frame `frame` shows, told by its size: the
+    // latest of `earlier` of that size, dropping those before it, else
+    // `config`. A frame of `config`'s size may be `config`'s or an earlier
+    // one's of that size: it maps by `config`, keeping the changes after
+    // that one in flight.
+    private func windowConfig(of frame: Frame) -> CaptureConfig? {
+        let size = PixelSize(width: Int(frame.width), height: Int(frame.height))
+        let index = earlier.lastIndex { $0.outputSize == size }
+        if size == config?.outputSize {
+            earlier = index.map { Array(earlier[($0 + 1)...]) } ?? []
+            return config
+        }
+
+        guard let index else {
+            return config
+        }
+        earlier.removeFirst(index)
+        return earlier[0]
     }
 
     // The backdrop for a `canvas`-sized picture: the window's last frame

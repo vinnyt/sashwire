@@ -67,12 +67,11 @@ struct ShareController: Sendable {
     // Posts `event` into the shared window, if it is that window's: input
     // for any other window is dropped without a reply. While remote
     // viewing is off it is refused instead, and the share goes on; while
-    // setup isn't finished the share stops. A posted button release or
-    // key up wakes the share's tracker: a button acts on its release and a
-    // key (⌘O, Esc, Return) on its down, so by then a panel or sheet may
-    // have opened or closed. Returns `.ioError` when a refusal can't be sent; nil
-    // to go on. The caller awaits each event, so a press waiting for focus
-    // holds back the events after it.
+    // setup isn't finished the share stops. A posted event wakes the
+    // share's tracker as it asks (`TrackerWakeup.posted(_:)`). Returns
+    // `.ioError` when a refusal can't be sent; nil to go on. The caller
+    // awaits each event, so a press waiting for focus holds back the
+    // events after it.
     func input(_ event: InputEvent) async -> SessionEnd? {
         let windowID = Self.windowID(of: event)
         guard let share = await state.share(of: windowID) else {
@@ -88,8 +87,8 @@ struct ShareController: Sendable {
         }
 
         let result = await share.input.inject(event)
-        if result == .posted, event.isRelease {
-            share.wakeup.signal()
+        if result == .posted {
+            share.wakeup.posted(event)
         }
         return nil
     }
@@ -187,7 +186,8 @@ struct ShareController: Sendable {
             dependencies: dependencies.input)
         let share = ActiveShare(
             id: id, windowID: windowID, stream: stream, sink: sink, wakeup: TrackerWakeup(),
-            input: input, picture: SharePicture(backdrops: dependencies.backdrops),
+            input: input,
+            picture: SharePicture(backdrops: dependencies.backdrops, start: plan.config),
             pane: plan.pane)
         let refused = await state.install(share) { [self] installed in
             startWorkers(
@@ -237,7 +237,8 @@ struct ShareController: Sendable {
         events: AsyncStream<CaptureEvent>
     ) -> [@Sendable () async -> Void] {
         let tracker = CaptureTracker(
-            windowID: share.windowID, reader: dependencies.reader, sleeper: dependencies.sleeper)
+            windowID: share.windowID, reader: dependencies.reader, sleeper: dependencies.sleeper,
+            clock: dependencies.input.clock)
         let target = FocusTarget(pid: pid, windowID: share.windowID)
         let focus = dependencies.input.focus
         let frames: @Sendable () async -> Void = {
@@ -372,14 +373,15 @@ struct ShareController: Sendable {
 
 extension ShareController {
     // Captures `share` as `config` from now on, and draws its picture to
-    // match; a failure ends the capture. A picture of a panel is taken
-    // before the capture changes, so no frame of the window alone, or of
-    // the change, is sent meanwhile; the window's picture after, so no
-    // frame of the panel alone is. Input follows once the first picture of
-    // `config` is sent (`forwardFrames`). Only the share's tracker calls
-    // this.
+    // match; a failure ends the capture. The picture follows first, so no
+    // frame of `config` is sent as another's (`SharePicture` tells window
+    // frames still in flight by size); but the window's follows a panel's
+    // after, so no panel frame is sent as the window's. Input follows once
+    // the first picture of `config` is sent (`forwardFrames`). Only the
+    // share's tracker calls this.
     private func reconfigure(_ share: ActiveShare, to config: CaptureConfig) async {
-        if config.panel != nil {
+        let leavesPanel = config.panel == nil ? await share.picture.showsPanel : false
+        if !leavesPanel {
             await share.picture.reconfigure(config)
         }
 
@@ -390,7 +392,7 @@ extension ShareController {
             return
         }
 
-        if config.panel == nil {
+        if leavesPanel {
             await share.picture.reconfigure(config)
         }
     }

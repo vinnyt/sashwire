@@ -1,33 +1,5 @@
 import SashwireCore
 
-/// Why an event wasn't posted.
-enum DropReason: Equatable {
-    /// The share stopped.
-    case stopped
-
-    /// The shared window couldn't be confirmed focused, or the press's
-    /// wait, its hit test included, ran past its deadline.
-    case unfocused
-
-    /// A press or scroll that would land on no window that may take it
-    /// (`FocusReport.pressArea`), such as another app's window, another
-    /// window of the app or past a window's rounded corner, or that maps
-    /// to no point, as on the backdrop of an Open or Save panel.
-    case outsideWindow
-
-    /// The event plans no input.
-    case nothingToPost
-}
-
-/// What injecting an event did.
-enum InjectionResult: Equatable {
-    /// Its input was posted.
-    case posted
-
-    /// It was dropped.
-    case dropped(DropReason)
-}
-
 /// Injects one share's wire input into its window.
 ///
 /// A button press or scroll that maps to no point (`ShareGeometry`), such
@@ -43,8 +15,10 @@ enum InjectionResult: Equatable {
 /// window server again, which must give the same window; it is posted
 /// only where that may take it (`FocusReport.pressArea`), and dropped
 /// anywhere else, since another window or app would take it. The
-/// button's drags and release are kept on the window it was pressed on
-/// (`RoundedFrame.clamped`).
+/// button's drags and release stay on the window it was pressed on,
+/// except where `stray(of:by:)` lets one go (`StrayLanding`); a release
+/// with no drag since the mapping changed goes up where the pointer last
+/// went (`noteFrame`).
 /// When the first check finds the panel or sheet focused in an app that
 /// isn't frontmost (`.panelBehind`), the raise only makes the app
 /// frontmost: raising the window would cover the panel. The whole wait,
@@ -75,19 +49,12 @@ enum InjectionResult: Equatable {
 ///
 /// `stop()` releases every key and button held, once; from then on all
 /// input is dropped. `releaseHeld()` releases them and goes on taking
-/// input. A press waiting for focus when the injector stops is
-/// dropped when its wait step ends, and takes no further step. Callers
+/// input; both may first ask the window server, waiting for the main
+/// actor. A press waiting for focus when the injector stops is dropped
+/// when its wait step ends, and takes no further step; any event whose
+/// landing is being decided then is dropped when the decision ends. Callers
 /// inject one event at a time, awaiting each, so events keep their order.
 actor InputInjector {
-    /// How many times the window is checked after it is raised.
-    static let focusChecks = 10
-
-    /// The wait before each check after the raise.
-    static let focusInterval: Duration = .milliseconds(20)
-
-    /// The longest a press waits for its window, from its first check.
-    static let focusBudget: Duration = .milliseconds(300)
-
     /// One step of confirming the window is focused.
     private enum FocusStep {
         /// Ask whether the window is focused.
@@ -118,7 +85,7 @@ actor InputInjector {
         case anywhere
 
         /// Only on this part of a window.
-        case onto(RoundedFrame)
+        case onto(PressPart)
 
         /// Nowhere: drop it, for this reason.
         case refused(DropReason)
@@ -169,12 +136,17 @@ actor InputInjector {
     /// configuration it shows, if not the share's first. Input is mapped
     /// onto it from now on: the terminal shows the pictures it is sent, in
     /// order, so a configuration is followed only once its first picture
-    /// goes.
+    /// goes. A button held as the mapping changes goes up where the pointer
+    /// last went, unless dragged first (`InputState.noteRemap()`).
     func noteFrame(width: Int, height: Int, config: CaptureConfig? = nil) {
+        let before = geometry
         if let config {
             geometry.reconfigure(config)
         }
         geometry.noteFrame(width: width, height: height)
+        if geometry != before {
+            inputState.noteRemap()
+        }
     }
 
     /// Posts `event`'s input, once the window is focused if it is a press.
@@ -194,10 +166,12 @@ actor InputInjector {
             return .dropped(reason)
         }
 
-        let area: RoundedFrame?
+        let area: PressPart?
+        var stray: StrayLanding?
         switch await landing(of: event) {
         case .anywhere:
             area = nil
+            stray = await self.stray(of: event, by: deadline)
         case .onto(let found):
             guard dependencies.clock.now() <= deadline else {
                 return .dropped(.unfocused)
@@ -207,8 +181,13 @@ actor InputInjector {
             return .dropped(reason)
         }
 
+        // `stop()` may have run meanwhile, releasing what is held itself.
+        guard !isStopped else {
+            return .dropped(.stopped)
+        }
+
         let inputs = inputState.plan(
-            event, geometry: geometry, area: area, now: dependencies.clock.now())
+            event, geometry: geometry, area: area, stray: stray, now: dependencies.clock.now())
         guard !inputs.isEmpty else {
             return .dropped(.nothingToPost)
         }
@@ -220,19 +199,22 @@ actor InputInjector {
 
     /// Releases everything held, then drops all later input. Stopping
     /// again does nothing.
-    func stop() {
+    func stop() async {
         guard !isStopped else {
             return
         }
 
         isStopped = true
-        releaseHeld()
+        await releaseHeld()
     }
 
     /// Releases every key and button held, and goes on taking input.
     /// Refused events can't release what they would have, so the session
-    /// calls this when it refuses input. Reporting stays as it is.
-    func releaseHeld() {
+    /// calls this when it refuses input. Reporting stays as it is. A
+    /// button goes up as if released unmoved, so it picks no menu item
+    /// (`InputState.releaseAll()`).
+    func releaseHeld() async {
+        await prepareRelease()
         let releases = inputState.releaseAll()
         guard !releases.isEmpty else {
             return
@@ -260,6 +242,22 @@ actor InputInjector {
             return .anywhere
         }
 
+        let area = await pressArea(at: point)
+        guard !isStopped else {
+            return .refused(.stopped)
+        }
+
+        guard pressPoint(of: event) == .mapped(point), let area else {
+            return .refused(.outsideWindow)
+        }
+        return .onto(area)
+    }
+
+    /// Where a press at `point` may land (`FocusReport.pressArea`): on
+    /// the window the window server finds there, asking Accessibility what
+    /// lies there only when that is another window of the app, then the
+    /// window server again, which must give the same window.
+    private func pressArea(at point: Point) async -> PressPart? {
         let focus = dependencies.focus
         let target = target
         let hit = WindowHit(point: point, window: await focus.window(at: point))
@@ -270,14 +268,59 @@ actor InputInjector {
             let again = await focus.window(at: point)
             return again?.windowID == hit.window?.windowID ? found : nil
         }
-        guard !isStopped else {
-            return .refused(.stopped)
+        let isMenu = hit.window?.isMenu(of: target.pid) ?? false
+        return area.map { PressPart(frame: $0, isMenu: isMenu) }
+    }
+
+    /// Where a drag or release off its press's part goes: onto where a
+    /// press may land now, such as a menu the press opened; a drag nothing
+    /// may take, kept on its press's part where a press would land on that
+    /// part. Else unmoved, as when its point moves, its decision ends past
+    /// `deadline`, or the injector releases it meanwhile; a release so
+    /// left first finds where it goes up (`prepareRelease(of:)`). One past
+    /// the picture's edge goes onto nothing. Nil for any other event.
+    private func stray(of event: InputEvent, by deadline: ContinuousClock.Instant) async
+        -> StrayLanding?
+    {
+        guard let stray = inputState.stray(of: event, geometry: geometry) else {
+            return nil
         }
 
-        guard pressPoint(of: event) == .mapped(point), let area else {
-            return .refused(.outsideWindow)
+        var area: RoundedFrame?
+        if let point = stray.point {
+            area = await pressArea(at: point)?.frame
         }
-        return .onto(area)
+        var landing = area.map(StrayLanding.onto) ?? .unmoved
+        if area == nil, let kept = stray.kept, await pressArea(at: kept)?.frame == stray.part {
+            landing = .kept
+        }
+        let isCurrent =
+            dependencies.clock.now() <= deadline
+            && inputState.stray(of: event, geometry: geometry) == stray
+        guard isCurrent, landing != .unmoved else {
+            if case .mouse(let mouse) = event, mouse.action == .up {
+                await prepareRelease(of: mouse.button)
+            }
+            return .unmoved
+        }
+        return landing
+    }
+
+    /// Before an unmoved release of `button` (each held, if nil): finds
+    /// where one pressed on a menu goes up (`MenuEscape`), or whether one
+    /// of the app's menus lies where the pointer went (`noteMenu`).
+    private func prepareRelease(of button: MouseButton? = nil) async {
+        let focus = dependencies.focus
+        if let press = inputState.menuPress(of: button) {
+            inputState.noteEscape(
+                await MenuEscape.point(
+                    around: press.menu, from: press.pointer, for: target, with: lastFocus,
+                    using: focus))
+        }
+        if let pointer = inputState.unmovedPointer(of: button) {
+            let window = await focus.window(at: pointer)
+            inputState.noteMenu(window?.isMenu(of: target.pid) ?? false, at: pointer)
+        }
     }
 
     /// Where a button press or scroll maps to; `.notAPress` for any other
