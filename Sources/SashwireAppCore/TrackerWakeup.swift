@@ -13,9 +13,10 @@ enum ReadRequest: Equatable, Sendable {
     /// sheet: reads `CaptureTracker.followUps` later.
     case release
 
-    /// After a key's up: a read at once, as a key (⌘O, Esc, Return) acts
-    /// on its down, and one `CaptureTracker.keyFollowUp` later, for a menu
-    /// or completion list that comes late.
+    /// After a key's up, or a key typed as text (no key code), down and
+    /// up at once: a read at once, as a key (⌘O, Esc, Return) acts on its
+    /// down, and one `CaptureTracker.keyFollowUp` later, for a menu or
+    /// completion list that comes late.
     case keyUp
 
     /// What `event`, just posted, asks for; nil for anything else.
@@ -25,7 +26,7 @@ enum ReadRequest: Equatable, Sendable {
             self = .press
         case .mouse(let mouse) where mouse.action == .up:
             self = .release
-        case .key(let key) where key.phase == .up:
+        case .key(let key) where key.phase == .up || key.keyCode == nil:
             self = .keyUp
         default:
             return nil
