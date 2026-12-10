@@ -49,11 +49,10 @@ import SashwireCore
 ///
 /// `stop()` releases every key and button held, once; from then on all
 /// input is dropped. `releaseHeld()` releases them and goes on taking
-/// input. Both may first ask the window server what lies under the
-/// pointer, waiting for the main actor. A press waiting for focus when
-/// the injector stops is dropped when its wait step ends, and takes no
-/// further step; any event whose landing is being decided, by the window
-/// server or the app, is dropped when the decision ends. Callers
+/// input; both may first ask the window server, waiting for the main
+/// actor. A press waiting for focus when the injector stops is dropped
+/// when its wait step ends, and takes no further step; any event whose
+/// landing is being decided is dropped when the decision ends. Callers
 /// inject one event at a time, awaiting each, so events keep their order.
 actor InputInjector {
     /// One step of confirming the window is focused.
@@ -86,7 +85,7 @@ actor InputInjector {
         case anywhere
 
         /// Only on this part of a window.
-        case onto(RoundedFrame)
+        case onto(PressPart)
 
         /// Nowhere: drop it, for this reason.
         case refused(DropReason)
@@ -167,7 +166,7 @@ actor InputInjector {
             return .dropped(reason)
         }
 
-        let area: RoundedFrame?
+        let area: PressPart?
         var stray: StrayLanding?
         switch await landing(of: event) {
         case .anywhere:
@@ -182,8 +181,7 @@ actor InputInjector {
             return .dropped(reason)
         }
 
-        // `stop()` may have run while the decision waited, and releases
-        // what is held itself.
+        // `stop()` may have run meanwhile, releasing what is held itself.
         guard !isStopped else {
             return .dropped(.stopped)
         }
@@ -216,9 +214,7 @@ actor InputInjector {
     /// button goes up as if released unmoved, so it picks no menu item
     /// (`InputState.releaseAll()`).
     func releaseHeld() async {
-        if let pointer = inputState.unmovedPointer() {
-            await lookForMenu(at: pointer)
-        }
+        await prepareRelease()
         let releases = inputState.releaseAll()
         guard !releases.isEmpty else {
             return
@@ -261,17 +257,19 @@ actor InputInjector {
     /// the window the window server finds there, asking Accessibility what
     /// lies there only when that is another window of the app, then the
     /// window server again, which must give the same window.
-    private func pressArea(at point: Point) async -> RoundedFrame? {
+    private func pressArea(at point: Point) async -> PressPart? {
         let focus = dependencies.focus
         let target = target
         let hit = WindowHit(point: point, window: await focus.window(at: point))
-        return await lastFocus.pressArea(
+        let area = await lastFocus.pressArea(
             of: hit, showing: geometry.content, leftOut: geometry.leftOut, target: target
         ) {
             let found = await focus.element(at: point, of: target)
             let again = await focus.window(at: point)
             return again?.windowID == hit.window?.windowID ? found : nil
         }
+        let isMenu = hit.window?.isMenu(of: target.pid) ?? false
+        return area.map { PressPart(frame: $0, isMenu: isMenu) }
     }
 
     /// Where a drag or release off its press's part goes: onto where a
@@ -279,8 +277,8 @@ actor InputInjector {
     /// may take, kept on its press's part where a press would land on that
     /// part. Else unmoved, as when its point moves, its decision ends past
     /// `deadline`, or the injector releases it meanwhile; a release so
-    /// left looks for a menu where the pointer went first. One past the
-    /// picture's edge goes onto nothing. Nil for any other event.
+    /// left first finds where it goes up (`prepareRelease(of:)`). One past
+    /// the picture's edge goes onto nothing. Nil for any other event.
     private func stray(of event: InputEvent, by deadline: ContinuousClock.Instant) async
         -> StrayLanding?
     {
@@ -290,32 +288,39 @@ actor InputInjector {
 
         var area: RoundedFrame?
         if let point = stray.point {
-            area = await pressArea(at: point)
+            area = await pressArea(at: point)?.frame
         }
         var landing = area.map(StrayLanding.onto) ?? .unmoved
-        if area == nil, let kept = stray.kept, await pressArea(at: kept) == stray.part {
+        if area == nil, let kept = stray.kept, await pressArea(at: kept)?.frame == stray.part {
             landing = .kept
         }
         let isCurrent =
             dependencies.clock.now() <= deadline
             && inputState.stray(of: event, geometry: geometry) == stray
         guard isCurrent, landing != .unmoved else {
-            if case .mouse(let mouse) = event, mouse.action == .up,
-                let pointer = inputState.unmovedPointer(of: mouse.button)
-            {
-                await lookForMenu(at: pointer)
+            if case .mouse(let mouse) = event, mouse.action == .up {
+                await prepareRelease(of: mouse.button)
             }
             return .unmoved
         }
         return landing
     }
 
-    /// Notes whether the window server finds one of the app's menus at
-    /// `pointer`, where the pointer last went (`InputState.noteMenu`).
-    /// Asks no app.
-    private func lookForMenu(at pointer: Point) async {
-        let window = await dependencies.focus.window(at: pointer)
-        inputState.noteMenu(window?.isMenu(of: target.pid) ?? false, at: pointer)
+    /// Before a release left unmoved, of `button` (each button held, if
+    /// nil): finds where one pressed on a menu goes up (`MenuEscape`), and
+    /// for another whether the window server finds one of the app's menus
+    /// where the pointer last went (`InputState.noteMenu`). Asks no app.
+    private func prepareRelease(of button: MouseButton? = nil) async {
+        let focus = dependencies.focus
+        if let press = inputState.menuPress(of: button) {
+            inputState.noteEscape(
+                await MenuEscape.point(
+                    around: press.menu, from: press.pointer, pid: target.pid, using: focus))
+        }
+        if let pointer = inputState.unmovedPointer(of: button) {
+            let window = await focus.window(at: pointer)
+            inputState.noteMenu(window?.isMenu(of: target.pid) ?? false, at: pointer)
+        }
     }
 
     /// Where a button press or scroll maps to; `.notAPress` for any other

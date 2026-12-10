@@ -38,3 +38,14 @@ enum StrayLanding: Equatable {
         return area
     }
 }
+
+/// The part of a window a press may land on (`FocusReport.pressArea`),
+/// and whether it is one of the app's menus, whose item a press there
+/// picks on release.
+struct PressPart: Equatable {
+    /// The part, in global points.
+    let frame: RoundedFrame
+
+    /// Whether the window server found one of the app's menus there.
+    let isMenu: Bool
+}
