@@ -181,8 +181,9 @@ emphasis on individual windows rather than the desktop supports it.
   the window's size. A sheet of the
   shared window (or a sheet on it or on the panel) widens the crop to
   cover the window and the sheets; every other window of the app below
-  the menu level that reaches past them is left out of the capture, and
-  one lying over them still shows. Input goes to the panel or sheet.
+  the menu level that reaches past them is left out of the capture
+  (since CAS-110, at any level but the menus below), and one lying over
+  them still shows. Input goes to the panel or sheet.
   The owner's rule: "Other windows of the same app are never shown or
   take input", and other apps never take input. A click or scroll is
   posted only where the window server's own hit test finds the shared
@@ -195,18 +196,21 @@ emphasis on individual windows rather than the desktop supports it.
   the app lying over the shared window still showing in the plain
   picture; its Known limits list each (CAS-89; see
   `2026-12-08-panels-in-shared-window-design.md`).
-  The app's open menus, pop-up button lists and completion lists (its
-  windows in ScreenCaptureKit's list of on-screen windows, from the
-  pop-up menu level up to, not including, the help level of tooltips)
-  widen the crop too, the window's or the panel's, so they show whole;
-  the app's other windows stay out, and where no included window lies
-  the picture is black (CAS-110; see
+  The app's open menus, pop-up button lists and completion lists that
+  touch the shared window, its sheets or the panel, or a menu that does
+  (its windows in ScreenCaptureKit's list of on-screen windows, from
+  the pop-up menu level up to, not including, the help level of
+  tooltips), widen the crop too, the window's or the panel's, so they
+  show whole; the app's other windows reaching past the window and its
+  sheets, or the panel, stay out, and where no included window lies the
+  picture is black (CAS-110; see
   `2026-12-09-whole-menus-in-share-design.md`). The tracker reads the
   window with its app's windows, and the panel or sheet, about once a
-  second, every 100 ms while a menu is open, about 30, 100 and 250 ms
-  after a posted button press or release, and at once after a posted
-  key up. Panels drawn by another process (Print, Share, Quick Look)
-  aren't captured. Spike E02-06 verifies this.
+  second; every 100 ms while such a menu is open, asking for the panel
+  or sheet only once a second then; about 30, 100 and 250 ms after a
+  posted button press or release; and at once and 250 ms after a
+  posted key up. Panels drawn by another process (Print, Share, Quick
+  Look) aren't captured. Spike E02-06 verifies this.
 - Sharing a window on another Space or minimised brings it onto the
   current Space first.
 - Frames go to the CLI as raw pixels plus `SCStreamFrameInfo` dirty rects

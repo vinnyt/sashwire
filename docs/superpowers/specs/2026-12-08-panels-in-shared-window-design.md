@@ -95,7 +95,9 @@ a sheet hangs from its window, so the union stays close to the window.
   the main menu's level (24) that reaches outside the window's and the
   sheets' frames by more than 1 pt: `SCContentFilter` with
   `exceptingWindows`, applied with `updateContentFilter`. One lying
-  wholly inside them stays, as do menus, pop-ups and tooltips. A filter
+  wholly inside them stays, as did menus, pop-ups and tooltips; since
+  CAS-110 one at any level reaching past them is left out, but the
+  menus from the window, which widen the crop instead. A filter
   that hides windows goes on before the crop widens; one that shows
   them again after the crop narrows, so no frame shows them. Exclusion
   over blacking out pixels: it fits the tracker's config and apply
@@ -109,13 +111,15 @@ a sheet hangs from its window, so the union stays close to the window.
      panel is up, and made again only if the picture changes size.
   2. Panel pixels: the app's capture, cropped to the panel's windows,
      with every other window of the app below the main menu's level left
-     out by number (`exceptingWindows`). The panel's windows are found in
-     ScreenCaptureKit's list by the numbers Accessibility gave, else by
-     frame. The panel's menus, pop-up lists and completion lists (menu
-     level and above) appear at once; one reaching past the panel's
-     frame widens the crop to hold it (CAS-110), and the backdrop beyond
-     the crop maps no press. A window gone by the time the filter is
-     applied is simply not left out: the filter never comes up empty.
+     out by number (`exceptingWindows`), and since CAS-110 any above it
+     reaching past the panel, but the menus from the panel. The panel's
+     windows are found in ScreenCaptureKit's list by the numbers
+     Accessibility gave, else by frame. The panel's menus, pop-up lists
+     and completion lists (menu level and above) appear at once; one
+     reaching past the panel's frame widens the crop to hold it
+     (CAS-110), and the backdrop beyond the crop maps no press. A window
+     gone by the time the filter is applied is simply not left out: the
+     filter never comes up empty.
   3. Picture: the window's size, grown on either side to fit the panel
      at 1:1; fitted to the pane as before. The panel is captured at the
      picture's scale and drawn centred (`SharePicture`):
@@ -216,7 +220,9 @@ a sheet hangs from its window, so the union stays close to the window.
   26 pt arc at its corners, about macOS 26's, as nothing reports the
   radius), so a drag can't drop onto another app or the desktop; since
   CAS-110, one off it goes where a press may land now, such as onto a
-  menu the press opened, if decided within its deadline. Keys aren't
+  menu the press opened, if decided within its deadline; otherwise a
+  drag is kept only where a press would land on the pressed part, and
+  a release goes up where the pointer last went. Keys aren't
   hit-tested. A matched panel or sheet focused in an app that
   isn't frontmost is the state `panelBehind`: the injector then only
   makes the app frontmost (`activate`) instead of raising the shared
@@ -225,7 +231,7 @@ a sheet hangs from its window, so the union stays close to the window.
   its down, so a panel or sheet opened or closed is followed at once
   when the app has acted by the read. Since CAS-110 a posted button
   press or release has it read about 30, 100 and 250 ms later instead;
-  a key up still wakes it at once.
+  a key up still wakes it at once, and has it read again 250 ms later.
 
 ## Deviation from the first plan
 
@@ -246,7 +252,8 @@ Against "never shown":
   shows until the tracker's next read, up to about a second.
 - In the panel picture, a window of the app at the menu's level or above
   that isn't a menu, such as an always-on-top or picture-in-picture
-  window, shows over the panel. It takes no press.
+  window, shows over the panel (since CAS-110, only where it lies
+  wholly within it). It takes no press.
 - The backdrop is the window's last frame. When the tracker finds the
   panel up to a second late, that frame can hold the panel, so a
   blurred ghost of it shows in the backdrop.
@@ -266,7 +273,9 @@ Against "never take input":
   deadline: a window that appears over the point in between takes the
   press. The focus check likewise runs before a key is posted.
 - Any menu of the app (a window at the pop-up menu level) takes
-  presses, one opened for another document included.
+  presses, one opened for another document included, if the picture
+  shows it: since CAS-110, one that doesn't touch the shared window,
+  its sheets or the panel is left out of the picture and takes none.
 - In a sandboxed app's Open panel, the location pop-up and a right-click
   open menus the open and save panel service draws: they don't show and
   take no press, but take keys (letters, arrows, Return) until Esc or a
@@ -307,8 +316,9 @@ Presses dropped though the picture shows something there:
 - A drag stays on the window it was pressed on, unless it goes where a
   press may land (CAS-110): from the document into its sheet, or into a
   pop-up menu reaching past the sheet, it goes on; onto anything else it
-  stops at the edge. A drag into the outer part of a corner less round
-  than 26 pt is pulled in slightly.
+  stops at the edge, or, where a menu covers the edge, where it was. A
+  drag into the outer part of a corner less round than 26 pt is pulled
+  in slightly.
 
 Matching:
 
@@ -331,7 +341,8 @@ the app's other windows holding the point); `ElementHitTests` (the walk,
 its 24-element bound, another app's element reading nothing); the
 injector's panel suites (drags kept on the pressed window; one window
 server read per press or scroll, two where Accessibility is asked, none
-for keys, one per drag or release off the pressed window (CAS-110); a
+for keys, one per release off the pressed window and two per drag there
+that nothing may take (CAS-110); a
 press dropped when the window there changes while Accessibility is
 asked, or when its focus check and hit test end past the deadline
 counted from the first check); the capture and tracker suites (the
@@ -340,9 +351,9 @@ window's size, the backdrop made once); `ShareGeometryTests` (the
 panel's place, the windows left out followed with each picture); and the
 session suites (input mapped by the picture sent, frames during a
 capture change, the tracker woken by a posted key up, and by a posted
-press or release for reads soon after: CAS-110). Not
-unit-tested: the macOS adapters (`ServerWindow`, `AXWindowFocus`), which
-the probes and the owner's check cover.
+press or release for reads soon after: CAS-110). Not unit-tested: the
+macOS adapters (`ServerWindow`, `AXWindowFocus`), which the probes and
+the owner's check cover.
 
 ## Owner check
 
