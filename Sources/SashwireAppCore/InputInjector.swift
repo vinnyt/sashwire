@@ -1,0 +1,357 @@
+import SashwireCore
+
+/// Why an event wasn't posted.
+enum DropReason: Equatable {
+    /// The share stopped.
+    case stopped
+
+    /// The shared window couldn't be confirmed focused, or the press's
+    /// wait, its hit test included, ran past its deadline.
+    case unfocused
+
+    /// A press or scroll that would land on no window that may take it
+    /// (`FocusReport.pressArea`), such as another app's window, another
+    /// window of the app or past a window's rounded corner, or that maps
+    /// to no point, as on the backdrop of an Open or Save panel.
+    case outsideWindow
+
+    /// The event plans no input.
+    case nothingToPost
+}
+
+/// What injecting an event did.
+enum InjectionResult: Equatable {
+    /// Its input was posted.
+    case posted
+
+    /// It was dropped.
+    case dropped(DropReason)
+}
+
+/// Injects one share's wire input into its window.
+///
+/// A button press or scroll that maps to no point (`ShareGeometry`), such
+/// as one on the backdrop of an Open or Save panel, is dropped first, with
+/// no focus check, so nothing on the Mac moves.
+/// A press (key down, button down, scroll) is posted only once the window,
+/// or the panel or sheet shown with it, is confirmed focused. If it isn't
+/// focused, the window is raised and checked again every
+/// `focusInterval`, `focusChecks` times; a window never found focused
+/// drops the press. A confirmed button press or scroll then asks the
+/// window server which window it would land on, and Accessibility what
+/// lies there only when that is another window of the app, then the
+/// window server again, which must give the same window; it is posted
+/// only where that may take it (`FocusReport.pressArea`), and dropped
+/// anywhere else, since another window or app would take it. The
+/// button's drags and release are kept on the window it was pressed on
+/// (`RoundedFrame.clamped`).
+/// When the first check finds the panel or sheet focused in an app that
+/// isn't frontmost (`.panelBehind`), the raise only makes the app
+/// frontmost: raising the window would cover the panel. The whole wait,
+/// the hit test included, is bounded by `focusBudget` on the injected
+/// clock, counted from the first check: a step or hit test that ends past
+/// it drops the press, even one that found the window focused, so a press
+/// is never posted past it. Each step and hit read can still run past it
+/// before the drop: the hit test waits for the main actor, and each
+/// Accessibility message up to `messagingTimeout`. A repeat of a
+/// held key gets one check, with no raise and no wait: if the window isn't
+/// focused the repeat is dropped and the key stays held, so its up still
+/// posts. Releases, drags and moves follow their press without a check.
+///
+/// ```
+/// click or scroll mapping nowhere ─────▶ drop
+/// check ─ focused ─────────────────────▶ plan and post
+///   │ not                                 (a click or scroll: hit-test
+///   │                                      it; on no window that may
+///   │                                      take it: drop)
+/// raise ─ failed ──────────────────────▶ drop
+///   │ raised      (after panelBehind: activate, the app only)
+/// (pause 20 ms, check) × 10 ─ focused ─▶ plan and post
+///   │ never focused, or a pause fails ─▶ drop
+/// any step or hit ending past 300 ms ──▶ drop
+///
+/// repeat: check ─ focused ─▶ post; not ─▶ drop (the key stays held)
+/// ```
+///
+/// `stop()` releases every key and button held, once; from then on all
+/// input is dropped. `releaseHeld()` releases them and goes on taking
+/// input. A press waiting for focus when the injector stops is
+/// dropped when its wait step ends, and takes no further step. Callers
+/// inject one event at a time, awaiting each, so events keep their order.
+actor InputInjector {
+    /// How many times the window is checked after it is raised.
+    static let focusChecks = 10
+
+    /// The wait before each check after the raise.
+    static let focusInterval: Duration = .milliseconds(20)
+
+    /// The longest a press waits for its window, from its first check.
+    static let focusBudget: Duration = .milliseconds(300)
+
+    /// One step of confirming the window is focused.
+    private enum FocusStep {
+        /// Ask whether the window is focused.
+        case check
+
+        /// Raise the window.
+        case raise
+
+        /// Wait `focusInterval`.
+        case pause
+    }
+
+    /// Where a button press or scroll maps to.
+    private enum PressPoint: Equatable {
+        /// The event isn't a button press or scroll.
+        case notAPress
+
+        /// It maps to this global point.
+        case mapped(Point)
+
+        /// It maps to no point.
+        case nowhere
+    }
+
+    /// Where an event may land.
+    private enum Landing {
+        /// Anywhere: it isn't a button press or scroll.
+        case anywhere
+
+        /// Only on this part of a window.
+        case onto(RoundedFrame)
+
+        /// Nowhere: drop it, for this reason.
+        case refused(DropReason)
+    }
+
+    /// What a focus step found.
+    private enum StepOutcome {
+        /// The window is focused: post.
+        case focused
+
+        /// Not yet: take the next step.
+        case pending
+
+        /// The raise or a pause failed: drop.
+        case failed
+    }
+
+    /// A press's steps: check, raise, then `focusChecks` × (pause, check).
+    private static let pressSteps: [FocusStep] =
+        [.check, .raise] + (0..<focusChecks).flatMap { _ in [FocusStep.pause, .check] }
+
+    /// A repeat's one step: it never raises the window or waits.
+    private static let repeatSteps: [FocusStep] = [.check]
+
+    private let target: FocusTarget
+    private let dependencies: InputDependencies
+    private var geometry: ShareGeometry
+    private var inputState = InputState()
+    private var isStopped = false
+
+    /// Whether the next refusal is reported: set at start and by every
+    /// post, cleared by `shouldReport()`.
+    private var isReportArmed = true
+
+    /// What the last focus check found: a raise follows a check, and
+    /// raises only the app when that found `.panelBehind`; a click or
+    /// scroll lands on the panel or sheet it found.
+    private var lastFocus = FocusReport.unchecked
+
+    /// An injector for `target`, mapping pointer events with `geometry`.
+    init(target: FocusTarget, geometry: ShareGeometry, dependencies: InputDependencies) {
+        self.target = target
+        self.geometry = geometry
+        self.dependencies = dependencies
+    }
+
+    /// Records a picture about to be sent: its size, and the capture
+    /// configuration it shows, if not the share's first. Input is mapped
+    /// onto it from now on: the terminal shows the pictures it is sent, in
+    /// order, so a configuration is followed only once its first picture
+    /// goes.
+    func noteFrame(width: Int, height: Int, config: CaptureConfig? = nil) {
+        if let config {
+            geometry.reconfigure(config)
+        }
+        geometry.noteFrame(width: width, height: height)
+    }
+
+    /// Posts `event`'s input, once the window is focused if it is a press.
+    func inject(_ event: InputEvent) async -> InjectionResult {
+        guard !isStopped else {
+            return .dropped(.stopped)
+        }
+
+        guard pressPoint(of: event) != .nowhere else {
+            return .dropped(.outsideWindow)
+        }
+
+        let deadline = dependencies.clock.now() + Self.focusBudget
+        if let steps = Self.steps(for: inputState.focusCheck(for: event)),
+            let reason = await focusRefusal(taking: steps, by: deadline)
+        {
+            return .dropped(reason)
+        }
+
+        let area: RoundedFrame?
+        switch await landing(of: event) {
+        case .anywhere:
+            area = nil
+        case .onto(let found):
+            guard dependencies.clock.now() <= deadline else {
+                return .dropped(.unfocused)
+            }
+            area = found
+        case .refused(let reason):
+            return .dropped(reason)
+        }
+
+        let inputs = inputState.plan(
+            event, geometry: geometry, area: area, now: dependencies.clock.now())
+        guard !inputs.isEmpty else {
+            return .dropped(.nothingToPost)
+        }
+
+        dependencies.poster.post(inputs)
+        isReportArmed = true
+        return .posted
+    }
+
+    /// Releases everything held, then drops all later input. Stopping
+    /// again does nothing.
+    func stop() {
+        guard !isStopped else {
+            return
+        }
+
+        isStopped = true
+        releaseHeld()
+    }
+
+    /// Releases every key and button held, and goes on taking input.
+    /// Refused events can't release what they would have, so the session
+    /// calls this when it refuses input. Reporting stays as it is.
+    func releaseHeld() {
+        let releases = inputState.releaseAll()
+        guard !releases.isEmpty else {
+            return
+        }
+        dependencies.poster.post(releases)
+    }
+
+    /// Whether to report a refusal now: true once, then false until input
+    /// is posted again, so a run of refusals is reported once.
+    func shouldReport() -> Bool {
+        defer { isReportArmed = false }
+        return isReportArmed
+    }
+
+    /// Where `event` may land, mapped as the picture is now: a button
+    /// press or scroll only where the window the window server finds there
+    /// may take it, as the last check found the panel or sheet; anything
+    /// else anywhere. One that maps to no point, the picture having
+    /// changed while it waited for focus, is left to `InputState`, which
+    /// drops it; one whose point changes while the hit is read is dropped,
+    /// as is one whose window changes while Accessibility is asked (a
+    /// popover closing, a window coming up).
+    private func landing(of event: InputEvent) async -> Landing {
+        guard case .mapped(let point) = pressPoint(of: event) else {
+            return .anywhere
+        }
+
+        let focus = dependencies.focus
+        let target = target
+        let hit = WindowHit(point: point, window: await focus.window(at: point))
+        let area = await lastFocus.pressArea(
+            of: hit, showing: geometry.content, leftOut: geometry.leftOut, target: target
+        ) {
+            let found = await focus.element(at: point, of: target)
+            let again = await focus.window(at: point)
+            return again?.windowID == hit.window?.windowID ? found : nil
+        }
+        guard !isStopped else {
+            return .refused(.stopped)
+        }
+
+        guard pressPoint(of: event) == .mapped(point), let area else {
+            return .refused(.outsideWindow)
+        }
+        return .onto(area)
+    }
+
+    /// Where a button press or scroll maps to; `.notAPress` for any other
+    /// event.
+    private func pressPoint(of event: InputEvent) -> PressPoint {
+        guard case .mouse(let mouse) = event, mouse.action == .down || mouse.action == .scroll
+        else {
+            return .notAPress
+        }
+
+        let point = geometry.screenPoint(Point(x: mouse.x, y: mouse.y), clamp: .inside)
+        return point.map(PressPoint.mapped) ?? .nowhere
+    }
+
+    /// The focus steps for `check`; `nil` when none are needed.
+    private static func steps(for check: FocusCheck) -> [FocusStep]? {
+        switch check {
+        case .notNeeded:
+            nil
+        case .once:
+            repeatSteps
+        case .untilFocused:
+            pressSteps
+        }
+    }
+
+    /// `nil` once `steps` confirm the window focused by `deadline`;
+    /// otherwise why the event is dropped. `isStopped` and the deadline
+    /// are checked after every step, since `stop()` can run, and time
+    /// passes, while a step waits.
+    private func focusRefusal(
+        taking steps: [FocusStep], by deadline: ContinuousClock.Instant
+    ) async -> DropReason? {
+        for step in steps {
+            let outcome = await take(step)
+            guard !isStopped else {
+                return .stopped
+            }
+
+            guard dependencies.clock.now() <= deadline else {
+                return .unfocused
+            }
+
+            switch outcome {
+            case .focused:
+                return nil
+            case .failed:
+                return .unfocused
+            case .pending:
+                continue
+            }
+        }
+        return .unfocused
+    }
+
+    private func take(_ step: FocusStep) async -> StepOutcome {
+        switch step {
+        case .check:
+            lastFocus = await dependencies.focus.state(of: target)
+            return lastFocus.state == .focused ? .focused : .pending
+        case .raise where lastFocus.state == .panelBehind:
+            let activate = await dependencies.focus.activate(target)
+            return activate == .succeeded ? .pending : .failed
+        case .raise:
+            let raise = await dependencies.focus.raise(target)
+            return raise == .raised ? .pending : .failed
+        case .pause:
+            do {
+                try await dependencies.sleeper.sleep(for: Self.focusInterval)
+                return .pending
+            } catch {
+                // Cancelled or failed: focus can't be confirmed in time.
+                return .failed
+            }
+        }
+    }
+}

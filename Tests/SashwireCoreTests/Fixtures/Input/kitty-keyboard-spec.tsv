@@ -1,0 +1,26 @@
+# source: the Kitty keyboard protocol
+a repeats	\e[97;1:2u	repeat a
+a with no other fields	\e[97u	press a
+text of two code points	\e[97;;97:98u	press a "ab"
+F3	\e[13~	press F3
+home, tilde form	\e[7~	press home
+end, letter form, released	\e[1;1:3F	release end
+insert	\e[2~	press insert
+F13	\e[57376u	press F13
+F35	\e[57398u	press F35
+keypad 5 is the digit	\e[57404u	press 5
+keypad enter is enter	\e[57414u	press enter
+keypad left is left	\e[57417u	press left
+right super key	\e[57450;9u	press mod:super+super
+caps lock key is unmapped	\e[57358u	press unmapped:57358
+a code past the private-use keys is its character	\e[65281u	press ！
+hyper and meta	\e[97;49u	press a+hyper+meta
+caps lock and num lock bits	\e[97;193u	press a+capsLock+numLock
+a control code in the text is dropped	\e[97;;7u	press a
+text past Unicode is dropped	\e[97;;1114112u	press a
+modifiers 0 is invalid	\e[97;0u	-
+modifiers past 256 is invalid	\e[97;257u	-
+event type 4 is invalid	\e[97;1:4u	-
+key code past Unicode	\e[1114112u	-
+surrogate key code	\e[55296u	-
+four fields	\e[97;1;97;1u	-

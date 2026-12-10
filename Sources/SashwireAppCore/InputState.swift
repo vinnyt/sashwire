@@ -1,0 +1,353 @@
+import SashwireCore
+
+/// A shortcut never posted: `keyCode` with at least `modifiers` held.
+struct BlockedShortcut: Equatable {
+    /// The key's virtual key code.
+    let keyCode: UInt16
+
+    /// The modifiers that make it the shortcut; more may be held.
+    let modifiers: Modifiers
+}
+
+/// How sure the injector must be that the shared window is focused before
+/// it posts an event.
+enum FocusCheck: Equatable {
+    /// No check: a release, drag or move follows its press.
+    case notNeeded
+
+    /// One check, with no raise and no wait; if the window isn't focused
+    /// the event is dropped. A key repeat: its key stays held.
+    case once
+
+    /// Check, raise and check again until the window is focused or time
+    /// runs out. A press.
+    case untilFocused
+}
+
+/// Plans the events to post for one share's wire input, remembering the
+/// keys and buttons it pressed so each is released exactly once.
+///
+/// Keys: a down of a held key is an autorepeat; an up of a key that isn't
+/// held is dropped; an up types nothing and carries its own modifiers. A
+/// key with Command or Control held types no text, so an app that reads
+/// text rather than key codes can't type it. A key with no key code is
+/// typed as text on `textKeyCode`, down and up at once, without Command or
+/// Control. Text loses its control characters
+/// and is cut to whole characters within `maxTextUnits`. A text-only key
+/// posted while a real A (key code 0) is held may make the system release
+/// that A early; its later up from here is then redundant. A modifier
+/// key's own code is dropped: modifiers travel only as each event's flags.
+///
+/// Mouse: a press, move or scroll is mapped only inside the frame, and a
+/// press or scroll away from the pointer's last posted point is preceded
+/// by a move there. A release or drag needs its button held and is
+/// clamped to the frame's edge, then kept on the part of the window the
+/// press was allowed on, if given. A press of a button already held is
+/// dropped.
+struct InputState {
+    /// The most UTF-16 units of text a key event carries (CGEvent's limit).
+    static let maxTextUnits = 20
+
+    /// The key code text-only keys are posted on.
+    static let textKeyCode: UInt16 = 0
+
+    /// Lock Screen (Ctrl-Cmd-Q), Log Out (Shift-Cmd-Q, and Opt-Shift-Cmd-Q
+    /// which skips the dialog) and Force Quit (Opt-Cmd-Esc): a remote Mac
+    /// can't be unlocked or logged back in from the terminal. Matched by
+    /// US key position, which assumes the Mac uses a US layout.
+    static let blocked: [BlockedShortcut] = [
+        BlockedShortcut(keyCode: MacKeyCode.ansiQ, modifiers: [.control, .command]),
+        BlockedShortcut(keyCode: MacKeyCode.ansiQ, modifiers: [.shift, .command]),
+        BlockedShortcut(keyCode: MacKeyCode.code(for: .escape), modifiers: [.option, .command]),
+    ]
+
+    /// The modifier keys' own codes, `kVK_RightCommand` to `kVK_Function`.
+    /// Never posted, so a posted key can't change the system's modifier
+    /// state beyond the flags the blocked check sees.
+    static let modifierKeyCodes: ClosedRange<UInt16> = 0x36...0x3F
+
+    /// Modifiers a text-only key is typed without, so it can't become a
+    /// shortcut; a key with a key code types no text while one is held.
+    private static let textDropsModifiers: Modifiers = [.command, .control]
+
+    /// A button pressed and not yet released.
+    private struct HeldButton {
+        let button: MouseButton
+
+        /// The press's click count, carried by its drags and release.
+        let clickCount: Int
+
+        /// Where it was pressed, in global points.
+        let point: Point
+
+        /// The part of the window it was pressed on, which its drags and
+        /// release stay on; nil to keep them anywhere on the frame.
+        let area: RoundedFrame?
+
+        /// `point` kept on `area`, if given.
+        func kept(_ point: Point) -> Point {
+            area?.clamped(point) ?? point
+        }
+    }
+
+    /// Keys down, in press order.
+    private var keys: [UInt16] = []
+
+    /// Buttons down, in press order.
+    private var buttons: [HeldButton] = []
+
+    /// The last point a pointer event was posted at; `nil` before any.
+    private var pointer: Point?
+
+    private var clicks = ClickCounter()
+
+    /// Nothing held.
+    init() {}
+
+    /// How sure the injector must be that the window is focused before
+    /// `event` is posted. A press (a key down that isn't a repeat, a
+    /// button press or a scroll) waits until it is; a repeat of a held key
+    /// checks once; releases, drags and moves follow their press.
+    func focusCheck(for event: InputEvent) -> FocusCheck {
+        switch event {
+        case .key(let key):
+            guard key.phase == .down else {
+                return .notNeeded
+            }
+            // A text-only key is typed down and up at once, so never held.
+            guard let keyCode = key.keyCode else {
+                return .untilFocused
+            }
+            return keys.contains(keyCode) ? .once : .untilFocused
+        case .mouse(let mouse):
+            let isPress = mouse.action == .down || mouse.action == .scroll
+            return isPress ? .untilFocused : .notNeeded
+        }
+    }
+
+    /// The events to post for `event`, mapped with `geometry`; empty when
+    /// it is dropped. A button press's drags and release stay on `area`,
+    /// the part of the window it may land on, if given. `now` times double
+    /// and triple clicks.
+    mutating func plan(
+        _ event: InputEvent, geometry: ShareGeometry, area: RoundedFrame? = nil,
+        now: ContinuousClock.Instant
+    ) -> [PostedInput] {
+        switch event {
+        case .key(let key):
+            return planKey(key)
+        case .mouse(let mouse):
+            return planMouse(mouse, geometry: geometry, area: area, now: now)
+        }
+    }
+
+    /// Ups for every button held, at the pointer, then every key held, in
+    /// press order; afterwards nothing is held.
+    mutating func releaseAll() -> [PostedInput] {
+        // Every press sets the pointer, so it is known while a button is
+        // held; the press point is only a fallback.
+        let buttonUps = buttons.map { held in
+            Self.mouse(.up, held, at: pointer ?? held.point, flags: [])
+        }
+        let keyUps = keys.map { Self.keyUp($0, flags: []) }
+        buttons = []
+        keys = []
+        return buttonUps + keyUps
+    }
+
+    // MARK: - Keys
+
+    private mutating func planKey(_ event: KeyEvent) -> [PostedInput] {
+        guard let keyCode = event.keyCode else {
+            return typeText(event)
+        }
+
+        switch event.phase {
+        case .down:
+            return pressKey(keyCode, event)
+        case .up:
+            return releaseKey(keyCode, flags: event.modifiers)
+        }
+    }
+
+    private mutating func pressKey(_ keyCode: UInt16, _ event: KeyEvent) -> [PostedInput] {
+        guard !Self.modifierKeyCodes.contains(keyCode), !Self.isBlocked(keyCode, event.modifiers)
+        else {
+            return []
+        }
+
+        // The blocked check comes first, so a repeat can't post one either.
+        let isHeld = keys.contains(keyCode)
+        if !isHeld {
+            keys.append(keyCode)
+        }
+        let typesText = event.modifiers.isDisjoint(with: Self.textDropsModifiers)
+        let key = PostedKey(
+            keyCode: keyCode, text: typesText ? Self.postedText(event.text) : "",
+            flags: event.modifiers, stroke: isHeld ? .autorepeat : .down)
+        return [.key(key)]
+    }
+
+    private mutating func releaseKey(_ keyCode: UInt16, flags: Modifiers) -> [PostedInput] {
+        guard let index = keys.firstIndex(of: keyCode) else {
+            return []
+        }
+        keys.remove(at: index)
+        return [Self.keyUp(keyCode, flags: flags)]
+    }
+
+    /// A key with text but no key code, typed down and up at once. Its up
+    /// is dropped: nothing stays held.
+    private func typeText(_ event: KeyEvent) -> [PostedInput] {
+        let text = Self.postedText(event.text)
+        guard event.phase == .down, !text.isEmpty else {
+            return []
+        }
+
+        let flags = event.modifiers.subtracting(Self.textDropsModifiers)
+        let down = PostedKey(keyCode: Self.textKeyCode, text: text, flags: flags, stroke: .down)
+        return [.key(down), Self.keyUp(Self.textKeyCode, flags: flags)]
+    }
+
+    private static func isBlocked(_ keyCode: UInt16, _ modifiers: Modifiers) -> Bool {
+        blocked.contains { $0.keyCode == keyCode && modifiers.isSuperset(of: $0.modifiers) }
+    }
+
+    /// `text` without control characters, cut to the whole characters that
+    /// fit in `maxTextUnits` UTF-16 units.
+    private static func postedText(_ text: String) -> String {
+        var posted = ""
+        var units = 0
+        for character in ControlCharacters.removed(from: text) {
+            units += character.utf16.count
+            guard units <= maxTextUnits else {
+                break
+            }
+            posted.append(character)
+        }
+        return posted
+    }
+
+    private static func keyUp(_ keyCode: UInt16, flags: Modifiers) -> PostedInput {
+        .key(PostedKey(keyCode: keyCode, text: "", flags: flags, stroke: .up))
+    }
+
+    // MARK: - Mouse
+
+    private mutating func planMouse(
+        _ event: MouseEvent, geometry: ShareGeometry, area: RoundedFrame?,
+        now: ContinuousClock.Instant
+    ) -> [PostedInput] {
+        let pixel = Point(x: event.x, y: event.y)
+        switch event.action {
+        case .move:
+            return move(event, to: geometry.screenPoint(pixel, clamp: .inside))
+        case .down:
+            let point = geometry.screenPoint(pixel, clamp: .inside)
+            return pressButton(event, at: point, area: area, now: now)
+        case .up:
+            return releaseButton(event, at: geometry.screenPoint(pixel, clamp: .toEdge))
+        case .drag:
+            return drag(event, to: geometry.screenPoint(pixel, clamp: .toEdge))
+        case .scroll:
+            return scroll(event, at: geometry.screenPoint(pixel, clamp: .inside))
+        }
+    }
+
+    private mutating func move(_ event: MouseEvent, to point: Point?) -> [PostedInput] {
+        guard let point else {
+            return []
+        }
+        pointer = point
+        return [Self.move(to: point, flags: event.modifiers)]
+    }
+
+    private mutating func pressButton(
+        _ event: MouseEvent, at point: Point?, area: RoundedFrame?, now: ContinuousClock.Instant
+    ) -> [PostedInput] {
+        guard event.button != .noButton, heldIndex(of: event.button) == nil, let point else {
+            return []
+        }
+
+        let clickCount = clicks.count(event.button, at: point, now: now)
+        let held = HeldButton(
+            button: event.button, clickCount: clickCount, point: point, area: area)
+        buttons.append(held)
+        let moves = moved(to: point, flags: event.modifiers)
+        return moves + [Self.mouse(.down, held, at: point, flags: event.modifiers)]
+    }
+
+    /// An up that can't be mapped is still posted, where the pointer last
+    /// was, so the button never stays down.
+    private mutating func releaseButton(_ event: MouseEvent, at point: Point?) -> [PostedInput] {
+        guard let index = heldIndex(of: event.button) else {
+            return []
+        }
+
+        let held = buttons.remove(at: index)
+        let releasePoint = point.map { held.kept($0) } ?? pointer ?? held.point
+        pointer = releasePoint
+        return [Self.mouse(.up, held, at: releasePoint, flags: event.modifiers)]
+    }
+
+    private mutating func drag(_ event: MouseEvent, to point: Point?) -> [PostedInput] {
+        guard let index = heldIndex(of: event.button), let point else {
+            return []
+        }
+
+        let kept = buttons[index].kept(point)
+        pointer = kept
+        return [Self.mouse(.drag, buttons[index], at: kept, flags: event.modifiers)]
+    }
+
+    private mutating func scroll(_ event: MouseEvent, at point: Point?) -> [PostedInput] {
+        guard let point else {
+            return []
+        }
+
+        let scroll = PostedScroll(
+            point: point, deltaX: Int32(event.scrollX), deltaY: Int32(event.scrollY),
+            flags: event.modifiers)
+        return moved(to: point, flags: event.modifiers) + [.scroll(scroll)]
+    }
+
+    /// A move to `point` unless the pointer was last posted there.
+    private mutating func moved(to point: Point, flags: Modifiers) -> [PostedInput] {
+        guard pointer != point else {
+            return []
+        }
+        pointer = point
+        return [Self.move(to: point, flags: flags)]
+    }
+
+    private func heldIndex(of button: MouseButton) -> Int? {
+        buttons.firstIndex { $0.button == button }
+    }
+
+    private static func move(to point: Point, flags: Modifiers) -> PostedInput {
+        .mouse(
+            PostedMouse(action: .move, button: .noButton, point: point, flags: flags, clickCount: 0)
+        )
+    }
+
+    private static func mouse(
+        _ action: PostedMouseAction, _ held: HeldButton, at point: Point, flags: Modifiers
+    ) -> PostedInput {
+        .mouse(
+            PostedMouse(
+                action: action, button: held.button, point: point, flags: flags,
+                clickCount: held.clickCount))
+    }
+}
+
+extension InputEvent {
+    /// Whether it is a button's release or a key's up.
+    var isRelease: Bool {
+        switch self {
+        case .mouse(let mouse):
+            mouse.action == .up
+        case .key(let key):
+            key.phase == .up
+        }
+    }
+}

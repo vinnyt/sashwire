@@ -1,0 +1,369 @@
+import SashwireCore
+
+/// Serves one CLI connection inside Sashwire.app.
+///
+/// It gathers the peer's facts and sends `hello`. A peer that fails
+/// `PeerPolicy` gets the reason and is closed unread once it hangs up or
+/// `refusalHold` has passed, or at once if `HeldRefusals` is full. An
+/// allowed peer must answer with a `hello` of the same protocol version;
+/// then the session answers `listRequest`, `appsRequest`, `clientInfo`,
+/// `show`, `resize`, `hide` and `launch`, sends the shown window's frames
+/// and posts the CLI's `input` into that window, one event at a time. Only
+/// the newest frame waits to be sent, so a slow CLI skips frames rather
+/// than queueing them. One window is shared at a time: another `show`
+/// replaces it.
+///
+/// Nothing is served until Sashwire's setup at the Mac is finished
+/// (`SetupGate`): while Screen Recording or Accessibility is missing, the
+/// window list, `show`, the installed apps and `launch` are refused with
+/// `setupNeeded`, and nothing is listed, scanned, captured or opened;
+/// input stops the share. A `show` or `launch` while remote viewing is off
+/// is refused for that first. A launched app is started and its first
+/// window waited for (`LaunchRunner`) as a session task, so the session
+/// answers other requests meanwhile; one launch waits at a time, and
+/// another is refused while it does.
+///
+/// A request this version doesn't serve gets `.unsupported` and the
+/// session goes on; a message only the app sends ends it as a protocol
+/// error, and so do bytes that break the protocol (`WireError`; a hello of
+/// another version is `.versionMismatch`). Any other send or read error
+/// means the peer is gone (`.ioError`). However a share stops, every key
+/// and button its input holds is released first. However the session ends
+/// (the CLI closes, I/O fails, a protocol error, a version mismatch,
+/// `run()` is cancelled) the capture is stopped, its tasks cancelled, a
+/// launch's wait for a window cancelled, the share removed from the
+/// registry and the connection closed, each once.
+/// The first end found is the one logged: a session that ended for its
+/// own reason before it was cancelled logs that reason. A capture that
+/// ends on its own ends only the share: the CLI is told why, and the
+/// session goes on.
+///
+/// The log gets `SessionEvent`s only, which never hold a title, app name,
+/// client label, input or any string the peer sent. A `setupNeeded`
+/// refusal logs `.permissionMissing` before it is sent, naming the first
+/// permission missing, Screen Recording before Accessibility, so setup can
+/// ask for it. Setup brings its window forward for each one and the
+/// picker asks every 2 seconds, so only the first such refusal of a run is
+/// logged. The next run starts once a request of this session has
+/// succeeded: one answered with anything but an error, or a `show`,
+/// `resize` or `launch` that goes ahead. Each session counts its own runs.
+public final class AppSession: Sendable {
+    /// The longest a refused peer stays connected after its reason is
+    /// sent; it is closed sooner if it hangs up. The CLI checks who is at
+    /// the app's end of the socket once the hello is in, and macOS can't
+    /// name the process at an end that has closed; so closing at once
+    /// would refuse the app in turn, hiding the reason.
+    static let refusalHold: Duration = .seconds(5)
+
+    // What a read gave.
+    private enum Incoming {
+        case message(Message)
+        case ended(SessionEnd)
+    }
+
+    private let connection: any Connection
+    private let verifier: any PeerVerifier
+    private let dependencies: SessionDependencies
+    private let state: SessionState
+    private let gate: SetupGate
+    private let shares: ShareController
+
+    /// A session on `connection`, whose peer `verifier` describes.
+    public init(
+        connection: any Connection,
+        verifier: any PeerVerifier,
+        dependencies: SessionDependencies
+    ) {
+        self.connection = connection
+        self.verifier = verifier
+        self.dependencies = dependencies
+        state = SessionState(
+            connection: connection, registry: dependencies.registry, log: dependencies.log)
+        gate = SetupGate(permissions: dependencies.permissions, state: state, log: dependencies.log)
+        shares = ShareController(
+            connection: connection, dependencies: dependencies, state: state, gate: gate)
+    }
+
+    /// Serves the connection until it ends, then returns once everything
+    /// the session started has stopped. Call it once.
+    public func run() async {
+        let verdict = await verdict()
+        let greeting = await connection.deliver(.hello(.current))
+        if case .deny(let denial) = verdict {
+            await refuse(denial)
+            return
+        }
+
+        dependencies.log.record(.started)
+        await withTaskCancellationHandler {
+            // A cancellation that came after `serve` found its end doesn't
+            // replace it; one that ended a read is `.cancelled` already.
+            let end = await serve(after: greeting)
+            await state.finish(end)
+        } onCancel: { [state] in
+            // A read that doesn't watch for cancellation ends when the
+            // teardown closes the connection.
+            Task { await state.finish(.cancelled) }
+        }
+        await state.drain()
+    }
+
+    // MARK: - Handshake
+
+    // The policy's verdict on the peer's facts. Keeps the client they
+    // name for the menu, ahead of anything the CLI reports.
+    private func verdict() async -> PeerVerdict {
+        guard let facts = try? await verifier.facts() else {
+            return .deny(.unverifiable)
+        }
+
+        await state.setVerifiedClient(facts.client)
+        return dependencies.policy.evaluate(facts)
+    }
+
+    // Tells a refused peer why, then closes without reading from it: at
+    // once when `heldRefusals` has no place free, otherwise once the hold
+    // ends.
+    private func refuse(_ denial: PeerDenial) async {
+        _ = await connection.deliver(.error(SessionReplies.denied(denial)))
+        dependencies.log.record(.denied(denial))
+        guard dependencies.heldRefusals.take() else {
+            await connection.close()
+            return
+        }
+
+        await holdThenClose()
+        dependencies.heldRefusals.release()
+    }
+
+    // Holds a refused peer's connection open, unread, until `refusalHold`
+    // has passed, the peer hangs up or the session is cancelled, then
+    // closes it.
+    private func holdThenClose() async {
+        await withTaskGroup(of: Void.self) { group in
+            group.addTask { [connection] in
+                await connection.waitForHangUp()
+            }
+            group.addTask { [sleeper = dependencies.sleeper] in
+                // A wait that throws, as when cancelled, only ends the hold early.
+                try? await sleeper.sleep(for: Self.refusalHold)
+            }
+            await group.next()
+            // The hang-up wait doesn't watch for cancellation: closing ends it.
+            await connection.close()
+            group.cancelAll()
+        }
+    }
+
+    // Reads the CLI's hello, then answers requests; returns why the
+    // session ends.
+    private func serve(after greeting: Delivery) async -> SessionEnd {
+        guard greeting == .sent else {
+            return .ioError
+        }
+
+        if let end = await handshake() {
+            return end
+        }
+
+        while true {
+            switch await receive() {
+            case .message(let message):
+                if let end = await handle(message) {
+                    return end
+                }
+            case .ended(let end):
+                return end
+            }
+        }
+    }
+
+    // Nil when the CLI's first message is a hello of our protocol version;
+    // otherwise why the session ends.
+    private func handshake() async -> SessionEnd? {
+        switch await receive() {
+        case .message(.hello(let hello)) where hello.version == Hello.current.version:
+            return nil
+        case .message(.hello(let hello)):
+            return .versionMismatch(peer: hello.version)
+        case .message:
+            return .protocolError
+        case .ended(let end):
+            return end
+        }
+    }
+
+    // MARK: - Requests
+
+    // Answers one request; returns why the session ends, or nil to go on.
+    private func handle(_ message: Message) async -> SessionEnd? {
+        switch message {
+        case .listRequest:
+            return await reply(await gated(listing))
+        case .clientInfo(let info):
+            await state.setReportedClient(info.sshClient)
+            return nil
+        case .show(let pane):
+            return await answer { () async throws(Refusal) in try await shares.show(pane) }
+        case .resize(let pane):
+            return await answer { () async throws(Refusal) in try await shares.resize(pane) }
+        case .hide(let windowID):
+            await shares.hide(windowID)
+            return nil
+        case .input(let event):
+            return await shares.input(event)
+        case .appsRequest:
+            return await reply(await gated(installedApps))
+        case .launch(let target):
+            return await answer { () async throws(Refusal) in try await launch(target) }
+        case .menuRequest, .menuPress:
+            return await reply(.error(SessionReplies.unsupported))
+        case .hello, .listReply, .appsReply, .launchReply, .frame, .status, .menuReply, .error:
+            return .protocolError
+        }
+    }
+
+    // What `request` answers once setup is finished; until then
+    // `setupNeeded`, and `request` doesn't run.
+    private func gated(_ request: () async -> Message) async -> Message {
+        do throws(Refusal) {
+            try gate.require()
+        } catch {
+            return .error(error.reply)
+        }
+
+        return await request()
+    }
+
+    private func listing() async -> Message {
+        do throws(CatalogError) {
+            let windows = try await dependencies.catalog.windows()
+            return .listReply(
+                CatalogFilter.apps(from: windows, excludingBundleID: dependencies.ownBundleID))
+        } catch {
+            return .error(SessionReplies.listing(error))
+        }
+    }
+
+    // The installed apps, from a scan made for this request.
+    private func installedApps() async -> Message {
+        let scan = await dependencies.launching.scanner.bundles()
+        return .appsReply(
+            InstalledAppList.apps(from: scan, excludingBundleID: dependencies.ownBundleID))
+    }
+
+    // Starts launching `target` as a session task, which answers it, or
+    // throws why not: remote viewing off, as for `show`; then setup not
+    // finished; then another launch still waiting. A session that is
+    // ending starts none.
+    private func launch(_ target: LaunchTarget) async throws(Refusal) {
+        guard dependencies.settings.remoteViewing() == .allowed else {
+            throw Refusal(reply: SessionReplies.remoteViewingOff)
+        }
+
+        try gate.require()
+        let runner = LaunchRunner(dependencies: dependencies)
+        let start = await state.startLaunch(
+            { await runner.run(target) },
+            answer: { [self] message in await answerLaunch(message) })
+        guard start != .busy else {
+            throw Refusal(reply: SessionReplies.launchBusy)
+        }
+    }
+
+    // Sends a launch's answer; when the peer is gone, the session ends.
+    private func answerLaunch(_ message: Message) async {
+        if await reply(message) != nil {
+            await state.finish(.ioError)
+        }
+    }
+
+    // Runs `request`, which answers by acting, so going ahead is its
+    // success; a refusal is answered with its reply.
+    private func answer(_ request: () async throws(Refusal) -> Void) async -> SessionEnd? {
+        do throws(Refusal) {
+            try await request()
+            await state.requestSucceeded()
+            return nil
+        } catch {
+            return await reply(.error(error.reply))
+        }
+    }
+
+    // MARK: - I/O
+
+    // Sends `message`; nil on success, `.ioError` when the peer is gone.
+    // Every answer to a request goes out here, noted first.
+    private func reply(_ message: Message) async -> SessionEnd? {
+        await note(message)
+        return await connection.deliver(message) == .sent ? nil : .ioError
+    }
+
+    // An answer that isn't an error is a success. A refusal because setup
+    // isn't finished is noted, so setup can ask for what it lacks.
+    private func note(_ answer: Message) async {
+        guard case .error(let refusal) = answer else {
+            await state.requestSucceeded()
+            return
+        }
+
+        if refusal == SessionReplies.setupNeeded {
+            await gate.noteRefusal()
+        }
+    }
+
+    // The next message, or why the session ends. A read that ended while
+    // the session was cancelled may have ended because of it, by watching
+    // for cancellation or when the teardown closed the connection: that
+    // end is `.cancelled`.
+    private func receive() async -> Incoming {
+        let incoming = await read()
+        guard case .ended = incoming, Task.isCancelled else {
+            return incoming
+        }
+
+        return .ended(.cancelled)
+    }
+
+    private func read() async -> Incoming {
+        do {
+            guard let message = try await connection.receive() else {
+                return .ended(.peerClosed)
+            }
+
+            return .message(message)
+        } catch let error as WireError {
+            return .ended(Self.end(for: error))
+        } catch {
+            return .ended(.ioError)
+        }
+    }
+
+    // Why bytes that break the protocol end the session.
+    private static func end(for error: WireError) -> SessionEnd {
+        guard case .versionMismatch(let peer) = error else {
+            return .protocolError
+        }
+
+        return .versionMismatch(peer: peer)
+    }
+}
+
+// Whether a message went out.
+enum Delivery {
+    case sent
+    case failed
+}
+
+extension Connection {
+    // Sends `message`. Any failure means the peer is gone, whichever error
+    // it was (`EPIPE`, `ENOTCONN`, `ECONNRESET`, a closed connection).
+    func deliver(_ message: Message) async -> Delivery {
+        do {
+            try await send(message)
+            return .sent
+        } catch {
+            return .failed
+        }
+    }
+}

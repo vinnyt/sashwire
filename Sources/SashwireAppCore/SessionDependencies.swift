@@ -1,0 +1,81 @@
+import SashwireCore
+
+/// What an `AppSession` uses besides its connection and verifier.
+public struct SessionDependencies: Sendable {
+    /// Lists the windows that can be captured.
+    public let catalog: any WindowCatalog
+
+    /// Reads where a shared window is.
+    public let reader: any WindowFrameReading
+
+    /// Starts captures.
+    public let capture: any CaptureService
+
+    /// Makes the backdrop a shared window's Open or Save panel is shown
+    /// over.
+    public let backdrops: any BackdropMaking
+
+    /// Reads the Screen Recording and Accessibility permissions.
+    public let permissions: any PermissionReading
+
+    /// Reads the "Allow remote viewing" switch.
+    public let settings: any SharingSettings
+
+    /// The app's shares, which the menu lists.
+    public let registry: ShareRegistry
+
+    /// Where session events are logged.
+    public let log: any SessionLog
+
+    /// The checks every connecting process must pass.
+    public let policy: PeerPolicy
+
+    /// Sashwire.app's own bundle ID, whose windows are never listed.
+    public let ownBundleID: String
+
+    /// How capture tracking waits between polls.
+    public let sleeper: any PollSleeper
+
+    /// What each share's input injector uses to reach the Mac.
+    public let input: InputDependencies
+
+    /// What the session lists and launches installed apps with.
+    public let launching: LaunchDependencies
+
+    /// The places for refused peers held open, shared by every session.
+    public let heldRefusals: HeldRefusals
+
+    /// Dependencies for a session. Every session of one server must share
+    /// `heldRefusals`.
+    public init(
+        catalog: any WindowCatalog,
+        reader: any WindowFrameReading,
+        capture: any CaptureService,
+        backdrops: any BackdropMaking,
+        permissions: any PermissionReading,
+        settings: any SharingSettings,
+        registry: ShareRegistry,
+        log: any SessionLog,
+        policy: PeerPolicy,
+        ownBundleID: String,
+        sleeper: any PollSleeper,
+        input: InputDependencies,
+        launching: LaunchDependencies,
+        heldRefusals: HeldRefusals = HeldRefusals()
+    ) {
+        self.catalog = catalog
+        self.reader = reader
+        self.capture = capture
+        self.backdrops = backdrops
+        self.permissions = permissions
+        self.settings = settings
+        self.registry = registry
+        self.log = log
+        self.policy = policy
+        self.ownBundleID = ownBundleID
+        self.sleeper = sleeper
+        self.input = input
+        self.launching = launching
+        self.heldRefusals = heldRefusals
+    }
+}

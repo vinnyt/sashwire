@@ -1,0 +1,17 @@
+# Weekly checks for newer Sparkle releases (Package.swift pins it exactly)
+# and for newer actions (pinned by commit SHA in the workflows), a week
+# after each is published, so a hijacked release can be caught first.
+version: 2
+updates:
+  - package-ecosystem: "swift"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+    cooldown:
+      default-days: 7
+  - package-ecosystem: "github-actions"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+    cooldown:
+      default-days: 7

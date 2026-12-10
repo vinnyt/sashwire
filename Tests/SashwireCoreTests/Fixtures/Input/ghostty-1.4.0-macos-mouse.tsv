@@ -1,0 +1,14 @@
+# source: Ghostty 1.4.0, macOS client over SSH, SGR-pixel mouse, 2026-12-01
+left click	\e[<0;326;1508M\e[<0;326;1508m	mouse press left 326,1508 | mouse release left 326,1508
+right click	\e[<2;1420;882M\e[<2;1420;882m	mouse press right 1420,882 | mouse release right 1420,882
+right drag	\e[<34;1420;880M	mouse drag right 1420,880
+ctrl+click	\e[<16;1420;882M\e[<16;1420;882m	mouse press left+ctrl 1420,882 | mouse release left+ctrl 1420,882
+option+click	\e[<8;1324;1162M\e[<8;1324;1162m	mouse press left+alt 1324,1162 | mouse release left+alt 1324,1162
+cmd held, then a click: SGR has no super bit	\e[57444;9u\e[<0;1420;882M\e[<0;1420;882m	press mod:super+super | mouse press left 1420,882 | mouse release left 1420,882
+drag starts	\e[<0;1426;874M\e[<32;1402;874M\e[<32;1362;874M	mouse press left 1426,874 | mouse drag left 1402,874 | mouse drag left 1362,874
+drag ends	\e[<32;968;860M\e[<0;968;860m	mouse drag left 968,860 | mouse release left 968,860
+wheel up	\e[<64;1492;844M	mouse wheel up 1492,844
+wheel down	\e[<65;180;1176M	mouse wheel down 180,1176
+wheel left	\e[<66;1492;844M	mouse wheel left 1492,844
+wheel right	\e[<67;1104;1098M	mouse wheel right 1104,1098
+click, focus out, focus in	\e[<0;684;530M\e[<0;684;530m\e[O\e[I	mouse press left 684,530 | mouse release left 684,530 | focus out | focus in

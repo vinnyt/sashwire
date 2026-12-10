@@ -1,0 +1,24 @@
+# source: Ghostty 1.4.0, macOS client over SSH, Kitty keyboard popped, 2026-12-01
+a	a	tap a "a"
+shift+a	A	tap A "A"
+ctrl+a	\x01	tap a+ctrl
+option+a	\ea	tap a+alt
+ctrl+option+a	\e\x01	tap a+alt+ctrl
+option+e, then e	\eee	tap e+alt | tap e "e"
+escape alone, then the timeout	\e	tap escape
+enter	\x0d	tap enter
+tab	\x09	tap tab
+shift+tab	\e[Z	tap tab+shift
+backspace	\x7f	tap backspace
+ctrl+h	\x08	tap h+ctrl
+up	\e[A	press up
+left	\e[D	press left
+home	\e[H	press home
+page down	\e[6~	press pageDown
+F1	\eOP	tap F1
+F5	\e[15~	press F5
+F12	\e[24~	press F12
+ctrl+c	\x03	tap c+ctrl
+ctrl+]	\x1d	tap ]+ctrl
+ctrl+[ as CSI u even in legacy mode, then q	\e[91;5uq	press [+ctrl | tap q "q"
+space	\x20	tap space " "

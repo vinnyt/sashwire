@@ -1,0 +1,72 @@
+#!/bin/sh
+# Pre-commit checks. Blocks: key and secret files (even force-added),
+# secrets inside staged changes (gitleaks), unformatted Swift
+# (swift-format) and SwiftLint violations. CI runs the same checks, so
+# `--no-verify` only postpones the failure.
+#
+# Install with scripts/setup-dev.sh. Tested by scripts/test_pre_commit_hook.py.
+set -eu
+
+ROOT=$(git rev-parse --show-toplevel)
+cd "$ROOT"
+
+SETUP_HINT="Run scripts/setup-dev.sh to install the tools."
+# Files that must never be committed: signing identities, keys,
+# provisioning profiles, keychains, env files and key exports such as
+# Sparkle's sparkle-private-key.txt.
+BLOCKED_FILES='\.(p12|p8|pem|key|cer|mobileprovision|provisionprofile|keychain|keychain-db)$|(^|/)\.env(\..*)?$|(^|/)[^/]*private[-_]key[^/]*$'
+
+status=0
+fail() {
+    printf 'pre-commit: %s\n' "$1" >&2
+    status=1
+}
+
+staged() {
+    git diff --cached --name-only --diff-filter=ACMR "$@"
+}
+
+# 1. Key and secret files.
+blocked=$(staged | grep -E "$BLOCKED_FILES" || true)
+if [ -n "$blocked" ]; then
+    fail "refusing to commit key or secret files:"
+    printf '%s\n' "$blocked" | sed 's/^/    /' >&2
+fi
+
+# 2. Secrets inside the staged changes.
+if command -v gitleaks >/dev/null 2>&1; then
+    if ! gitleaks git --pre-commit --staged --redact --no-banner \
+        --config "$ROOT/.gitleaks.toml" "$ROOT" >&2; then
+        fail "gitleaks found a possible secret in the staged changes."
+    fi
+else
+    fail "gitleaks is not installed. $SETUP_HINT"
+fi
+
+# 3 and 4 only apply when Swift files are staged.
+if [ -z "$(staged -- '*.swift')" ]; then
+    exit "$status"
+fi
+
+# 3. Formatting (the toolchain's swift-format).
+if ! staged -z -- '*.swift' | xargs -0 swift format lint --strict \
+    --configuration "$ROOT/.swift-format"; then
+    fail "swift-format found formatting problems. Fix: swift format --in-place <files>"
+fi
+
+# 4. SwiftLint: prefer the exact binary the build uses. -H follows
+# .build/artifacts when it is itself a symlink.
+swiftlint=$(find -H "$ROOT/.build/artifacts" -path '*SwiftLintBinary.artifactbundle/macos/swiftlint' \
+    -type f 2>/dev/null | head -n 1 || true)
+if [ -z "$swiftlint" ]; then
+    swiftlint=$(command -v swiftlint || true)
+fi
+
+if [ -z "$swiftlint" ]; then
+    fail "swiftlint is not installed. $SETUP_HINT"
+elif ! staged -z -- '*.swift' | xargs -0 "$swiftlint" lint --strict --quiet --force-exclude \
+    --config "$ROOT/.swiftlint.yml"; then
+    fail "swiftlint found violations."
+fi
+
+exit "$status"

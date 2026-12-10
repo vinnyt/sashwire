@@ -1,0 +1,54 @@
+# SwiftLint runs on every build (SwiftLintBuildToolPlugin) and in the
+# pre-commit hook. `strict` turns every warning into an error.
+# Layout is swift-format's job (.swift-format); rules that would fight it
+# are disabled below.
+strict: true
+
+excluded:
+  - .build
+
+disabled_rules:
+  - trailing_comma # swift-format adds trailing commas to multi-line lists
+  - opening_brace # swift-format owns brace placement
+
+opt_in_rules:
+  - contains_over_filter_count
+  - contains_over_first_not_nil
+  - discouraged_none_name
+  - discouraged_optional_boolean
+  - empty_count
+  - empty_string
+  - fatal_error_message
+  - first_where
+  - force_unwrapping
+  - identical_operands
+  - implicitly_unwrapped_optional
+  - last_where
+  - lower_acl_than_parent
+  - redundant_nil_coalescing
+  - reduce_into
+  - shorthand_optional_binding
+  - sorted_first_last
+  - toggle_bool
+  - unowned_variable_capture
+  - yoda_condition
+
+line_length:
+  warning: 120
+  ignores_urls: true
+
+identifier_name:
+  excluded: [id, x, y, i, ok, up] # up: Direction.up (pane focus), KeyPhase.up, MouseAction.up
+
+cyclomatic_complexity:
+  warning: 10
+
+function_body_length:
+  warning: 50
+
+custom_rules:
+  no_xctest:
+    name: "Swift Testing only"
+    regex: '^\s*import\s+XCTest\b'
+    message: "Use Swift Testing (@Test, #expect), not XCTest."
+    severity: error

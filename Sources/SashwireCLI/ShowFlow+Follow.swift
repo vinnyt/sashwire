@@ -1,0 +1,135 @@
+import SashwireCore
+
+// Following the app's new window once the shown one closes
+// (`WindowFollow`).
+//
+//     window, after its first frame --noSuchWindow--> wait: its frames
+//         dropped, the last kept under the closed row, ask for the list,
+//         the follow's ticker in place of the hint's
+//     wait --list with a new window of the app--> show it as Enter in the
+//         picker does, the follow notice its title row (ShowFlow+Switch)
+//     wait --list without one, or without the app--> the wait goes on
+//     wait --tick--> limit passed: picker, "<title> closed", Esc quits
+//                    else: ask for the list, unless a list request is out
+//     wait --Esc, prefix w--> the same picker (ShowFlow+Input)
+//     wait --Ctrl-C, prefix q--> quit; all else typed or clicked dropped
+//     wait --its list failing--> the same picker
+//     wait --its list refused for setup--> picker, the app's message, Esc
+//         quits (ShowFlow+Switch)
+//     wait --another close, a refusal that answers no list, or a capture
+//         failure--> nothing
+//     followed window --hint tick--> the notice ends at the first tick at
+//         least WindowFollow.noticeTime after the window's first frame
+//
+// Every request goes through `send(_:_:)`, one list request at a time:
+// while a launch waits it is held, and the limit still runs.
+extension ShowFlow {
+    /// Acts on a tick when `token` is the running ticker's: while the
+    /// session waits for the app's new window, the follow's tick;
+    /// otherwise the follow notice's end, when due, then the picker's or
+    /// the hint's tick (`handleTick(_:_:)`). A tick of an earlier ticker is
+    /// ignored.
+    func tick(_ token: UInt64, _ state: inout ShowState) async throws(ShowEnd) {
+        guard token == state.tickToken else {
+            return
+        }
+
+        if let shown = state.shown, case .waiting(let ticks)? = shown.follow {
+            try await waitTick(ticks + 1, after: shown, &state)
+            return
+        }
+
+        try await ageNotice(&state)
+        await handleTick(token, &state)
+    }
+
+    /// Starts the wait for the app's new window once `shown` closed after
+    /// its first frame. The inbox keeps none of its frames; the last stays
+    /// on screen under the closed notice, drawn now, or once the help
+    /// closes while it is open. The list is asked for, unless a list
+    /// request is out already, whose answer comes first, and the follow's
+    /// ticker takes the hint's place.
+    func waitForNewWindow(after shown: ShownWindow, _ state: inout ShowState)
+        async throws(ShowEnd)
+    {
+        var closed = shown
+        closed.follow = .waiting(ticks: 0)
+        state.shown = closed
+        await state.inbox.showFrames(of: nil)
+        if !state.helpOpen {
+            try await write(closed.titleRow(columns: state.terminal.columns))
+        }
+        await ask(.list, &state)
+        startTicker(every: WindowFollow.interval, &state)
+    }
+
+    /// Acts on `apps`, the app's list, answering a list request while the
+    /// session waits: the closed window's app's new window, when it has
+    /// one, is shown in its place (`showFollowed(_:after:_:)`); otherwise
+    /// the wait goes on.
+    func followNewWindow(in apps: [AppEntry], _ state: inout ShowState) async throws(ShowEnd) {
+        guard let closed = state.shown,
+            let window = WindowFollow.newWindow(after: closed.window, in: apps)
+        else {
+            return
+        }
+
+        try await showFollowed(window, after: closed, &state)
+    }
+
+    /// Acts on the app's error `reply` while the session waits for the
+    /// app's new window, when it answered no list request. (A refusal that
+    /// answers the wait's list request ends the wait in the picker, as
+    /// `handleWindowMessage(_:_:)` says.) Another `.noSuchWindow`, a setup
+    /// refusal of the closed window's input or a capture failure is the
+    /// closed window's, whose share has ended: it changes nothing, and the
+    /// wait goes on. Anything else ends the run, as it would over the
+    /// window.
+    static func waitError(_ reply: ErrorReply) throws(ShowEnd) {
+        switch reply.code {
+        case .noSuchWindow, .permissionMissing, .internal:
+            return
+        default:
+            throw .failed(.server(reply))
+        }
+    }
+
+    // The follow ticker's `ticks`-th tick since `closed` closed. Once the
+    // wait is over the picker opens with the closed notice; until then the
+    // list is asked for again, unless a list request is out.
+    private func waitTick(_ ticks: Int, after closed: ShownWindow, _ state: inout ShowState)
+        async throws(ShowEnd)
+    {
+        guard !WindowFollow.waitEnds(atTick: ticks) else {
+            try await pickAfterClose(closed, &state)
+            return
+        }
+
+        state.shown?.follow = .waiting(ticks: ticks)
+        await ask(.list, &state)
+    }
+
+    // Counts a hint tick after the followed window's first frame. At the
+    // tick the follow notice ends at, the usual title row is drawn: not
+    // under the help, whose closing draws it.
+    private func ageNotice(_ state: inout ShowState) async throws(ShowEnd) {
+        guard var shown = state.shown, case .followed(let notice, let ticks)? = shown.follow,
+            shown.lastFrame != nil
+        else {
+            return
+        }
+
+        guard WindowFollow.noticeEnds(atTick: ticks + 1) else {
+            state.shown?.follow = .followed(notice: notice, ticks: ticks + 1)
+            return
+        }
+
+        shown.follow = nil
+        state.shown = shown
+        guard !state.helpOpen else {
+            return
+        }
+
+        try await write(shown.titleRow(columns: state.terminal.columns))
+    }
+}

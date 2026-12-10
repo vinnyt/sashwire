@@ -1,0 +1,116 @@
+import SashwireCore
+
+/// Where the window a session's pane shows came from.
+enum ShowOrigin: Equatable, Sendable {
+    /// `sashwire show <target>` started the session with it.
+    case command
+
+    /// The picker: Enter chose it, or Esc went back to it.
+    case picker
+}
+
+/// One window the session's pane shows, and what showing it has set up:
+/// how input reaches it, the pane size the app was told, the frame on
+/// screen and the new-window hint. The session holds one while a window
+/// is shown (`ShowState.shown`); each show starts a new one.
+struct ShownWindow {
+    /// How often the session asks for the list while a window is shown,
+    /// to count the shown app's new windows (`extraWindows`).
+    static let hintInterval: Duration = .seconds(3)
+
+    /// The window shown.
+    let window: ResolvedWindow
+
+    /// Where the window came from. An error before its first frame takes
+    /// one from the picker back to the picker, but ends a run that
+    /// `sashwire show` started with it.
+    let origin: ShowOrigin
+
+    /// Turns what the terminal sends into input for the window, in the
+    /// keyboard protocol the probe found.
+    var forwarder: InputForwarder
+
+    /// Where the frame on screen is drawn, to map the mouse with; nil
+    /// while none is.
+    var pointer: PointerGeometry?
+
+    /// The pane size the app was last told, or nil while the pane is too
+    /// small to use.
+    var pane: PaneSize?
+
+    /// The window's latest frame, drawn again after a resize: the app
+    /// sends nothing while the window doesn't change.
+    var lastFrame: Frame?
+
+    /// When `lastFrame` reached the inbox, a stopwatch reading. Drawn
+    /// again, it answers no key typed since.
+    var lastFrameArrivedAt: Duration = .zero
+
+    /// The last frame handed to the terminal, which the next one is
+    /// compared with; nil before the first frame and whenever its images
+    /// were deleted, so the next one is drawn whole.
+    var sent: SentFrame?
+
+    /// How many windows the shown app has, in the list the show came from.
+    var startWindows: Int {
+        window.app.windows.count
+    }
+
+    /// How many windows more than `startWindows` the shown app had in the
+    /// latest list; never below 0. The title row's hint counts them.
+    var extraWindows = 0
+
+    /// Where the show stands with following the app's new window: waiting
+    /// for one since the window closed, or followed to with its notice;
+    /// nil for neither.
+    var follow: FollowStage?
+
+    /// Whether the window closed and the session waits for the app's new
+    /// window (`WindowFollow`).
+    var waitsForFollow: Bool {
+        guard case .waiting? = follow else {
+            return false
+        }
+
+        return true
+    }
+
+    /// The title row at `columns`, the first of these there is: the closed
+    /// notice while the session waits for the app's new window, its
+    /// `closed` never cut; the follow notice; the window's title with the
+    /// hint (`WindowTitle.row`). Each is fitted where it is drawn.
+    func titleRow(columns: Int) -> String {
+        if waitsForFollow {
+            let row = WindowTitle.row(
+                window.title, suffix: WindowPicker.closedSuffix, columns: columns)
+            return TerminalControl.drawRow(0, row)
+        }
+        if case .followed(let followNotice, _)? = follow {
+            return TerminalControl.titleRow(followNotice, columns: columns)
+        }
+
+        let row = WindowTitle.row(window.title, extra: extraWindows, columns: columns)
+        return TerminalControl.drawRow(0, row)
+    }
+}
+
+/// A frame handed to the terminal, and where it was placed.
+struct SentFrame: Equatable {
+    /// The frame.
+    let frame: Frame
+
+    /// Where it was placed.
+    let placement: Placement
+
+    /// This frame, to compare `next` with, if `next` is the same size and
+    /// goes in the same place; else nil, and `next` is drawn whole, as its
+    /// tiles may cover other cells.
+    func base(for next: Frame, at nextPlacement: Placement) -> Frame? {
+        guard nextPlacement == placement, next.width == frame.width, next.height == frame.height
+        else {
+            return nil
+        }
+
+        return frame
+    }
+}

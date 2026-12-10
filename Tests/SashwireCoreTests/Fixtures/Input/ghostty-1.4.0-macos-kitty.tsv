@@ -1,0 +1,41 @@
+# source: Ghostty 1.4.0, macOS client over SSH, Kitty flags 31, 2026-12-01
+keyboard flags reply	\e[?31u	kbd-flags 31
+XTVERSION reply is ignored	\eP>|ghostty\x201.4.0\e\\	-
+left shift down	\e[57441;2u	press mod:shift+shift
+left shift up	\e[57441;1:3u	release mod:shift
+shift+a, alternate key A	\e[97:65;2;65u	press a+shift "A"
+a up	\e[97;1:3u	release a
+a with its text	\e[97;;97u	press a "a"
+ctrl+a down, up	\e[97;5u\e[97;5:3u	press a+ctrl | release a+ctrl
+left ctrl down	\e[57442;5u	press mod:ctrl+ctrl
+option+a	\e[97;3u	press a+alt
+ctrl+option+a	\e[97;7u	press a+alt+ctrl
+option+e has no text: macOS composes	\e[101;3u	press e+alt
+enter down, up	\e[13u\e[13;1:3u	press enter | release enter
+tab down, up	\e[9u\e[9;1:3u	press tab | release tab
+shift+tab	\e[9;2u	press tab+shift
+backspace down, up	\e[127u\e[127;1:3u	press backspace | release backspace
+forward delete down, up	\e[3~\e[3;1:3~	press delete | release delete
+up down, up	\e[1;1:1A\e[1;1:3A	press up | release up
+left down, up	\e[1;1:1D\e[1;1:3D	press left | release left
+shift+left	\e[1;2:1D	press left+shift
+shift+right	\e[1;2:1C	press right+shift
+option+left through Ghostty's keybind	\e[57443;3u\eb\e[57443;1:3u	press mod:alt+alt | tap b+alt | release mod:alt
+cmd+left through Ghostty's keybind, then left up	\e[57444;9u\x01\e[57444;1:3u\e[1;1:3D	press mod:super+super | tap a+ctrl | release mod:super | release left
+page down down, up	\e[6~\e[6;1:3~	press pageDown | release pageDown
+F1 down, up	\e[1;1:1P\e[1;1:3P	press F1 | release F1
+F5	\e[15~	press F5
+F12	\e[24~	press F12
+ctrl+c	\e[99;5u	press c+ctrl
+ctrl+j	\e[106;5u	press j+ctrl
+prefix ctrl+], then tab, q and space	\e[93;5u\e[93;5:3u\e[57442;1:3u\e[9u\e[9;1:3u\e[113;;113u\e[32;;32u\e[113;1:3u\e[32;1:3u	press ]+ctrl | release ]+ctrl | release mod:ctrl | press tab | release tab | press q "q" | press space " " | release q | release space
+ctrl+space	\e[32;5u	press space+ctrl
+cmd down, up	\e[57444;9u\e[57444;1:3u	press mod:super+super | release mod:super
+cmd+c, cmd let go first	\e[57444;9u\e[99;9u\e[57444;1:3u\e[99;1:3u	press mod:super+super | press c+super | release mod:super | release c
+cmd+a is kept by Ghostty: only a up arrives	\e[57444;9u\e[57444;1:3u\e[97;1:3u	press mod:super+super | release mod:super | release a
+cmd+shift+z	\e[57441;2u\e[57444;10u\e[122;10u\e[122;10:3u\e[57441;9:3u\e[57444;1:3u	press mod:shift+shift | press mod:super+shift+super | press z+shift+super | release z+shift+super | release mod:shift+super | release mod:super
+cmd+s	\e[115;9u	press s+super
+cmd+l down, up	\e[108;9u\e[108;9:3u	press l+super | release l+super
+focus in	\e[I	focus in
+focus out	\e[O	focus out
+paste (captured text replaced)	\e[200~hello\e[201~	paste start | paste "hello" | paste end

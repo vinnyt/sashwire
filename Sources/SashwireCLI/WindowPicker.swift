@@ -1,0 +1,297 @@
+import SashwireCore
+
+/// Where the window list stands with Sashwire.app.
+enum PickerStatus: Equatable, Sendable {
+    /// No list has arrived yet.
+    case reading
+
+    /// A list arrived.
+    case listed
+
+    /// Sashwire.app refused the list, with this message.
+    case refused(String)
+}
+
+/// What the session does after a picker command.
+enum PickerOutcome: Equatable, Sendable {
+    /// Draws the picker again.
+    case redraw
+
+    /// Ends the session.
+    case quit
+
+    /// Opens the key help.
+    case help
+
+    /// Shows the window.
+    case show(ResolvedWindow)
+
+    /// Opens the list of installed apps.
+    case openLaunchList
+}
+
+/// The window picker's state: the windows listed, the filter and the
+/// selection, what the header and banner say, and the window to go back
+/// to. No terminal, no I/O.
+///
+/// The app names, titles, notice and refusal it puts on its page come from
+/// other apps; `PickerText` fits them where it draws them.
+struct WindowPicker {
+    /// How often the CLI asks for the list while the picker is up.
+    static let refreshInterval: Duration = .seconds(2)
+
+    /// The header's title.
+    static let title = "Sashwire — pick a window"
+
+    /// The banner until the first list arrives.
+    static let reading = "Reading windows…"
+
+    /// The banner when the filter keeps no window.
+    static let noMatch = "No windows match"
+
+    /// The Launch… row's text.
+    static let launchLabel = "Launch…"
+
+    /// The footer when Esc quits.
+    static let quitFooter = "↑↓ move · Enter show · Esc quit · Ctrl-] ? keys"
+
+    /// The footer when Esc goes back to a window.
+    static let backFooter = "↑↓ move · Enter show · Esc back · Ctrl-] ? keys"
+
+    /// The notice when a chosen window has no room to show.
+    static let tooSmall = "The terminal is too small to show a window."
+
+    /// What follows the title in the notice when the shown window closed.
+    static let closedSuffix = " closed"
+
+    /// The windows and the filter, then the Launch… row, which every
+    /// filter keeps.
+    private(set) var list = PickList<WindowRow>(pinned: .launch)
+
+    /// Whether the list arrived, or was refused.
+    private(set) var status = PickerStatus.reading
+
+    /// Shown in place of the header until the next command; a setup
+    /// notice (`PickerNotice.Kind.setup`) also ends at the next list
+    /// answer.
+    private(set) var notice: PickerNotice?
+
+    /// The window the picker was opened over, which Esc goes back to; nil
+    /// once a list arrives without it.
+    var returnWindow: ResolvedWindow?
+
+    /// The header's counts, for example `1 app · 1 window`.
+    static func counts(apps: Int, windows: Int) -> String {
+        counted(apps, "app", "apps") + " · " + counted(windows, "window", "windows")
+    }
+
+    /// The notice when the shown window closed, for example
+    /// `Safari — GitHub closed`. A long title is cut first, so `closed`
+    /// shows whenever the header has room for it.
+    static func closedNotice(_ title: String) -> PickerNotice {
+        PickerNotice(text: title, suffix: closedSuffix)
+    }
+
+    /// Lists the windows of `apps`, in order. The window to go back to is
+    /// taken as `apps` list it now, its app's windows and its title with
+    /// it, so going back counts new windows from this list. When it isn't
+    /// among them it has closed, so Esc quits from then on. A setup
+    /// notice ends: setup is done.
+    mutating func listed(_ apps: [AppEntry]) {
+        status = .listed
+        list.setItems(WindowRow.rows(apps))
+        returnWindow = returnWindow.flatMap { Self.relisted($0, in: apps) }
+        endSetupNotice()
+    }
+
+    // `window` as `apps` list it, found by its id; nil when it isn't there.
+    private static func relisted(_ window: ResolvedWindow, in apps: [AppEntry])
+        -> ResolvedWindow?
+    {
+        for app in apps {
+            if let entry = app.windows.first(where: { $0.id == window.window.id }) {
+                return ResolvedWindow(app: app, window: entry)
+            }
+        }
+        return nil
+    }
+
+    /// Replaces the window rows with Sashwire.app's `message` until a list
+    /// comes; the Launch… row stays, with the message wrapped after it. A
+    /// setup notice ends, so the refusal shows once, in place of the rows.
+    mutating func refused(_ message: String) {
+        status = .refused(message)
+        list.setItems([])
+        endSetupNotice()
+    }
+
+    // Ends the notice if it is a setup notice: a list answer says what is
+    // true now.
+    private mutating func endSetupNotice() {
+        if notice?.kind == .setup {
+            notice = nil
+        }
+    }
+
+    /// Shows `notice` in place of the header until the next command; a
+    /// setup notice also ends at the next list answer (`notice`).
+    mutating func note(_ notice: PickerNotice) {
+        self.notice = notice
+    }
+
+    /// Carries out `command` on a terminal of `terminalRows` rows. Every
+    /// command first clears the notice.
+    mutating func handle(_ command: PickerCommand, terminalRows: Int) -> PickerOutcome {
+        notice = nil
+        switch command {
+        case .choose:
+            return chosen
+        case .click(let row):
+            return clicked(row, terminalRows: terminalRows)
+        case .back:
+            return returnWindow.map(PickerOutcome.show) ?? .quit
+        case .quit:
+            return .quit
+        case .help:
+            return .help
+        case .type(let text):
+            list.type(text)
+        case .deleteBackward:
+            list.deleteBackward()
+        case .clearQuery:
+            list.clearQuery()
+        case .move, .pageUp, .pageDown, .first, .last:
+            move(command, terminalRows: terminalRows)
+        }
+        return .redraw
+    }
+
+    /// The page to draw on a terminal of `terminalRows` rows, scrolled to
+    /// show the selection.
+    mutating func page(terminalRows: Int) -> PickerPage {
+        let banner = banner
+        list.scroll(toShow: visibleRows(terminalRows, banner: banner))
+        return PickerPage(
+            title: Self.title, counts: headerCounts, notice: notice, query: list.query,
+            banner: banner, refusal: refusal, lines: list.rows.map(Self.line),
+            selected: list.selected == nil ? nil : list.selectedIndex, top: list.top,
+            footer: returnWindow == nil ? Self.quitFooter : Self.backFooter)
+    }
+
+    /// `count` and the noun, singular for one.
+    private static func counted(_ count: Int, _ singular: String, _ plural: String) -> String {
+        "\(count) \(count == 1 ? singular : plural)"
+    }
+
+    /// The dim line above the rows: reading, or no match.
+    private var banner: String? {
+        switch status {
+        case .reading:
+            return Self.reading
+        case .refused:
+            return nil
+        case .listed:
+            return list.matchCount == 0 ? Self.noMatch : nil
+        }
+    }
+
+    /// Sashwire.app's refusal of the list, drawn wrapped after the rows;
+    /// nil while it isn't refused.
+    private var refusal: String? {
+        guard case .refused(let message) = status else {
+            return nil
+        }
+
+        return message
+    }
+
+    /// The windows and apps the filter keeps, apps told apart by pid;
+    /// empty until a list arrives.
+    private var headerCounts: String {
+        guard status == .listed else {
+            return ""
+        }
+
+        let windows = list.rows.compactMap(\.window)
+        let apps = Set(windows.map(\.app.pid))
+        return Self.counts(apps: apps.count, windows: windows.count)
+    }
+
+    /// Enter: shows the selected window, or opens the launch list from the
+    /// Launch… row.
+    private var chosen: PickerOutcome {
+        list.selected?.outcome ?? .redraw
+    }
+
+    /// Rows a page of the list shows, at least one.
+    private func visibleRows(_ terminalRows: Int, banner: String?) -> Int {
+        max(PickerText.listRows(terminalRows: terminalRows, banner: banner != nil), 1)
+    }
+
+    /// Selects the line on screen `row`, as drawn, and chooses it; a click
+    /// off the lines chooses nothing.
+    private mutating func clicked(_ row: Int, terminalRows: Int) -> PickerOutcome {
+        let shown = page(terminalRows: terminalRows)
+        guard let index = PickerText.lineIndex(atScreenRow: row, page: shown, rows: terminalRows)
+        else {
+            return .redraw
+        }
+
+        list.select(index)
+        return chosen
+    }
+
+    /// Moves the selection; a page is the rows the list shows.
+    private mutating func move(_ command: PickerCommand, terminalRows: Int) {
+        let pageRows = visibleRows(terminalRows, banner: banner)
+        switch command {
+        case .move(let offset):
+            list.move(by: offset)
+        case .pageUp:
+            list.move(by: -pageRows)
+        case .pageDown:
+            list.move(by: pageRows)
+        case .first:
+            list.moveToFirst()
+        case .last:
+            list.moveToLast()
+        default:
+            break
+        }
+    }
+
+    /// A row's line: the app name, then the window's title, left empty
+    /// when blank (`TerminalText.isBlank`) so the app name shows alone.
+    private static func line(_ row: WindowRow) -> PickerLine {
+        switch row {
+        case .window(let resolved):
+            let title = resolved.window.title
+            let secondary = TerminalText.isBlank(title) ? "" : title
+            return PickerLine(primary: resolved.app.name, secondary: secondary, style: .plain)
+        case .launch:
+            return PickerLine(primary: launchLabel, secondary: "", style: .plain)
+        }
+    }
+}
+
+extension WindowRow {
+    /// The row's window; `nil` for the Launch… row.
+    fileprivate var window: ResolvedWindow? {
+        guard case .window(let resolved) = self else {
+            return nil
+        }
+
+        return resolved
+    }
+
+    /// What choosing the row does.
+    fileprivate var outcome: PickerOutcome {
+        switch self {
+        case .window(let resolved):
+            return .show(resolved)
+
+        case .launch:
+            return .openLaunchList
+        }
+    }
+}

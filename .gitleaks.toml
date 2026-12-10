@@ -1,0 +1,46 @@
+# Secret scanning for Sashwire: gitleaks' default rules plus rules for the
+# Apple and Sparkle credentials this project handles. Used by the
+# pre-commit hook and by CI (full history). Rules are tested in
+# scripts/test_gitleaks_rules.py.
+title = "Sashwire secret scanning"
+
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "Build output"
+paths = ['''(^|/)\.build/''']
+
+# Apple app-specific passwords, as used by notarytool: four groups of four
+# lowercase letters.
+[[rules]]
+id = "apple-app-specific-password"
+description = "Apple app-specific password (notarytool)"
+regex = '''\b([a-z]{4}-[a-z]{4}-[a-z]{4}-[a-z]{4})\b'''
+secretGroup = 1
+keywords = ["password", "notary", "notarytool", "altool", "app-specific", "app_specific"]
+
+[[rules.allowlists]]
+description = "Documentation placeholders"
+regexes = ['''^x{4}-x{4}-x{4}-x{4}$''', '''^a{4}-b{4}-c{4}-d{4}$''']
+
+# A key export, by its name: Sparkle's `generate_keys -x` writes the bare
+# base64 key, with nothing beside it for a content rule to match.
+[[rules]]
+id = "private-key-file"
+description = "Private key export file"
+path = '''(?i)(^|/)[^/]*private[-_]key[^/]*$'''
+
+# Sparkle's EdDSA (ed25519) update-signing private key, base64.
+[[rules]]
+id = "sparkle-eddsa-private-key"
+description = "Sparkle EdDSA private key"
+regex = '''(?i)(?:sparkle|ed25519|eddsa)[\w.\-]*\s*[:=]\s*["']?([A-Za-z0-9+/]{43}=|[A-Za-z0-9+/]{86}==)'''
+secretGroup = 1
+entropy = 3.5
+keywords = ["sparkle", "ed25519", "eddsa"]
+
+[[rules.allowlists]]
+description = "The public key is meant to be published (Info.plist SUPublicEDKey)"
+regexTarget = "line"
+regexes = ['''SUPublicEDKey''', '''(?i)public''']

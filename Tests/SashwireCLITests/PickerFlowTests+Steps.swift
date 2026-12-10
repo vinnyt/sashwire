@@ -1,0 +1,165 @@
+import Foundation
+import SashwireCore
+import SashwireTestSupport
+import Testing
+
+@testable import SashwireCLI
+
+private typealias Flow = PickerFlowTests
+private typealias Rig = PickerRig
+
+extension PickerFlowTests {
+    // The picker's steps driven one at a time: ticks, the ticker, app
+    // messages, frames and keys.
+    @Suite("Picker flow: steps", .timeLimit(.minutes(1)))
+    struct Steps {
+        // A message queued after the step under test. Every send waits in
+        // these tests, so the first message queued is the only one tried:
+        // when it is the marker, the step queued nothing.
+        static let marker = Message.clientInfo(ClientInfo(sshClient: nil))
+
+        @Test("a tick of an earlier ticker asks for nothing")
+        func staleTickIgnored() async {
+            let fake = FakeLink([], then: .staysOpen, sending: .heldAfter(0))
+            let (flow, start) = Rig.steps(over: fake)
+            var state = start
+            flow.startTicker(every: WindowPicker.refreshInterval, &state)
+            let stale = state.tickToken
+            flow.startTicker(every: WindowPicker.refreshInterval, &state)
+
+            await state.inbox.post(.tick(stale))
+            await state.inbox.post(.inputClosed)
+            await Flow.loop(flow, &state)
+            await state.sender.queue(Self.marker)
+
+            await fake.waitForAttempted { !$0.isEmpty }
+            #expect(fake.attempted == [Self.marker])
+            #expect(state.requests.isEmpty)
+            flow.stopTicker(&state)
+            await fake.close()
+        }
+
+        @Test("an error with no request waiting, and other messages, change nothing")
+        func unaskedErrorDropped() async throws {
+            let terminal = FakeTerminal(.size(ShowRig.fullSize))
+            let (flow, start) = Rig.steps(in: terminal)
+            var state = start
+
+            await state.inbox.post(.server(.error(Flow.refusal)))
+            await state.inbox.post(.server(.status(ShowFlowEndTests.status)))
+            await state.inbox.post(.inputClosed)
+            await Flow.loop(flow, &state)
+
+            #expect(terminal.written.isEmpty)
+        }
+
+        @Test("the ticker posts a tick every refresh interval until it is stopped")
+        func tickerTicks() async {
+            let sleeper = FakeSleeper(.stepped)
+            let (flow, start) = Rig.steps(sleeper: sleeper)
+            var state = start
+            flow.startTicker(every: WindowPicker.refreshInterval, &state)
+            let token = state.tickToken
+            let ticker = state.ticker
+
+            sleeper.advance()
+            let first = await state.inbox.next()
+            sleeper.advance()
+            let second = await state.inbox.next()
+            flow.stopTicker(&state)
+            await ticker?.value
+
+            #expect(first == .tick(token))
+            #expect(second == .tick(token))
+            #expect(state.tickToken != token)
+            #expect(sleeper.recorded.allSatisfy { $0 == WindowPicker.refreshInterval })
+        }
+
+        @Test("entering the window list while a launch waits holds the list request")
+        func listHeldBehindLaunch() async throws {
+            let fake = FakeLink([], then: .staysOpen, sending: .heldAfter(0))
+            let (flow, start) = Rig.steps(over: fake)
+            var state = start
+            let notes = LaunchTarget(
+                bundleID: "com.apple.Notes", folder: .system, fileName: "Notes.app")
+            _ = state.requests.send(.launch(notes))
+
+            try await flow.enterWindowList(&state)
+            await state.sender.queue(Self.marker)
+
+            await fake.waitForAttempted { !$0.isEmpty }
+            #expect(fake.attempted == [Self.marker])
+            let answer = state.requests.answered()
+            #expect(answer.release == [.listRequest])
+            flow.stopTicker(&state)
+            await fake.close()
+        }
+
+        @Test("a lone Esc in legacy mode quits once the parser's wait is over")
+        func legacyEscapeQuits() async {
+            let (flow, start) = Rig.steps()
+            var state = start
+
+            // The loop takes the probe's leftover input as one read, then
+            // the Esc as the next: the event its idle timer would post.
+            let escapeRead = state.idleToken + 2
+            await state.inbox.post(.input(Data("\u{1B}".utf8)))
+            await state.inbox.post(.inputIdle(escapeRead))
+            // Ends the loop if the Esc doesn't.
+            await state.inbox.post(.inputClosed)
+            let end = await PickerSwitchTests.end(of: flow, &state)
+
+            #expect(end == .quit)
+            state.idleTimer?.cancel()
+        }
+
+        @Test("Enter swaps the picker's ticker for the hint's: a tick of the picker's asks nothing")
+        func enterStopsTicker() async throws {
+            let fake = FakeLink([], then: .staysOpen)
+            let sleeper = FakeSleeper(.never)
+            let (flow, start) = Rig.steps(over: fake, sleeper: sleeper)
+            var state = start
+            try await flow.enterWindowList(&state)
+            try await flow.handlePickerMessage(.listReply(Flow.apps), &state)
+            let pickerToken = state.tickToken
+
+            try await flow.read(Data("\r".utf8), &state)
+            // Its first frame came: the hint asks only after it.
+            state.shown?.lastFrame = ShowFlowLoopTests.frame(1)
+            let hintToken = state.tickToken
+            await state.inbox.post(.tick(pickerToken))
+            await state.inbox.post(.tick(hintToken))
+            await state.inbox.post(.inputClosed)
+            await Flow.loop(flow, &state)
+            await state.sender.queue(Self.marker)
+
+            #expect(state.shown != nil)
+            #expect(state.ticker != nil)
+            #expect(hintToken != pickerToken)
+            // Sent in order: only the hint's tick asked for the list.
+            await fake.waitForSent { $0.last == Self.marker }
+            #expect(fake.sent == [.listRequest, .show(ShowRig.pane), .listRequest, Self.marker])
+            // The picker's ticker's sleep, then the hint's, cancelled.
+            flow.stopTicker(&state)
+            await sleeper.waitForCancellations(2)
+            #expect(
+                sleeper.recorded.sorted() == [
+                    WindowPicker.refreshInterval, ShownWindow.hintInterval,
+                ])
+        }
+
+        @Test("a frame that arrives while the picker is up is dropped")
+        func framesDropped() async throws {
+            let (flow, start) = Rig.steps()
+            var state = start
+            try await flow.startPicker(client: ClientInfo(sshClient: nil), &state)
+
+            await state.inbox.post(.frame(ShowFlowLoopTests.frame(1)))
+            await state.inbox.post(.frame(ShowFlowLoopTests.frame(2)))
+
+            // A kept frame would have been replaced by the next.
+            #expect(await state.inbox.counts.replaced == 0)
+            flow.stopTicker(&state)
+        }
+    }
+}

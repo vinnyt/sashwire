@@ -1,0 +1,698 @@
+name: Release
+
+# Pushing a vX.Y.Z tag on a commit on main releases version X.Y.Z
+# (docs/RELEASING.md), then adds it to the repository's GitHub Releases
+# page. Only the repository admin may push v* tags (tag ruleset), and the
+# `release` environment, which holds the keys, admits only v* tags.
+# Checked by scripts/test_release_workflow.py.
+on:
+  push:
+    tags: ['v*']
+
+# Only github-release, which holds no key, may write (releases).
+permissions:
+  contents: read
+
+# Every script runs in bash (`bash --noprofile --norc -eo pipefail`), as
+# scripts/test_release_workflow.py reads them; no step picks another shell.
+defaults:
+  run:
+    shell: bash
+
+# No key is on the runner while SwiftPM runs: its build plugins could read
+# it. So `build`, with no environment and no secret, builds the app, and
+# `release`, in the `release` environment, signs and publishes the archive
+# `build` made, checked by SHA-256, with the keys. `release` runs no
+# SwiftPM and builds nothing, and fetches Sparkle's sign_update from
+# Sparkle's archive, pinned by SHA-256 (scripts/sparkle_tools.py). The
+# plugins, sandboxed as they are, can still write the per-user temporary
+# and cache folders: both jobs skip xcrun's lookup cache (each lookup runs
+# xcodebuild -find instead), release.py's Swift script gets a new module
+# cache, and its work goes in the home folder, which plugins can't write.
+# When a job ends, the runner stops every process that still carries its
+# RUNNER_TRACKING_ID, which release.py's tools keep; `build`'s last step
+# stops the job's processes that lost it but name a file in the checkout
+# in their arguments. A process with neither (started by `env -i` or
+# launchd, or that cleared the variable, and naming no checkout path)
+# escapes both, as do files left as the runner's user (SwiftPM's caches);
+# and another job may run between `build` and `release`
+# (docs/SECURITY-MODEL.md, Known limit 16). No action runs while a key is
+# on the runner. Never cache or upload .build: the uploads are what
+# --prebuilt takes, and the published zip and feed. `build` and `release`
+# run on the owner's Mac as the runner's own user (docs/RUNNER.md).
+jobs:
+  build:
+    name: build
+    # Only the just-in-time runner scripts/runner_session.py starts has
+    # sashwire-release, so no other runner takes a release job; CI runs on
+    # GitHub's runners, never on the owner's Mac (docs/RUNNER.md).
+    runs-on: [self-hosted, sashwire-release]
+    # Outside the `release` environment, which holds the keys.
+    permissions:
+      contents: read # to check out the tag
+    # Room for the universal release build, as in ci.yml.
+    timeout-minutes: 40
+    # One build at a time; a running build is never cancelled.
+    concurrency:
+      group: release-build
+      cancel-in-progress: false
+    # The runner's Xcode 27.2 is Xcode.app; chosen without sudo. xcrun,
+    # and the /usr/bin tools it stands in for (python3, git, strip), skip
+    # its lookup cache, which sandboxed SwiftPM plugins can write: each
+    # lookup then asks xcodebuild -find.
+    env:
+      DEVELOPER_DIR: /Applications/Xcode.app/Contents/Developer
+      xcrun_nocache: "1"
+    # The SHA-256 of the archive it uploads, which `release` checks.
+    outputs:
+      sha256: ${{ steps.build.outputs.sha256 }}
+    steps:
+      # First, before any checkout or key: the job must run as the
+      # runner's own user (docs/RUNNER.md), a standard user that can't
+      # open any person's home, the owner's keychains and SSH keys
+      # included, in a session of its own. It runs each tool by
+      # its absolute path; of others it names only a home outside /Users
+      # it can open, with its UID. scripts/test_release_workflow.py runs
+      # it with stand-ins for id, dsmemberutil, launchctl and dscacheutil.
+      - name: Runner user
+        id: runner-user
+        env:
+          EXPECTED_USER: sashwire-runner
+          EXPECTED_HOME: /Users/sashwire-runner
+        run: |
+          user=$(/usr/bin/id -un) || user=
+          if [ "$user" != "$EXPECTED_USER" ]; then
+            echo "::error::This job doesn't run as $EXPECTED_USER, the runner's own user (docs/RUNNER.md)"
+            exit 1
+          fi
+          uid=$(/usr/bin/id -u) || uid=
+          # dsmemberutil follows nested groups; id lists the process's.
+          groups=$(/usr/bin/id -Gn) || groups=
+          membership=$(/usr/bin/dsmemberutil checkmembership -U "$EXPECTED_USER" -G admin) || membership=
+          case " $groups " in
+            *" admin "* | *" wheel "* | *" operator "*) membership=admin ;;
+          esac
+          if [ "$membership" != "user is not a member of the group" ]; then
+            echo "::error::$EXPECTED_USER is an administrator, or its groups can't be read; it must be a standard user"
+            exit 1
+          fi
+          # The control: unless it can list its own home, a closed home
+          # elsewhere proves nothing.
+          if [ "$HOME" != "$EXPECTED_HOME" ] || ! /bin/ls -A -- "$HOME" > /dev/null 2>&1; then
+            echo "::error::HOME isn't $EXPECTED_USER's home folder, or this job can't list it"
+            exit 1
+          fi
+          # A session of its own (a LaunchDaemon's: 0), not the login
+          # session of the user who ran sudo.
+          manager=$(/bin/launchctl manageruid) || manager=
+          if [ "$manager" != 0 ] && [ "$manager" != "$uid" ]; then
+            echo "::error::This job runs in another user's login session; start the runner with scripts/runner_session.py (docs/RUNNER.md)"
+            exit 1
+          fi
+          # Every person's home but its own, each user from UID 501 up or
+          # with a home in /Users, must be closed to it: neither listed
+          # nor entered. Other folders in /Users, such as Shared, aren't
+          # homes. Its own entry in the list is the list's control.
+          own=
+          check() {
+            if [ "$name" = "$EXPECTED_USER" ]; then
+              if [ "$id" = "$uid" ] && [ "$dir" = "$HOME" ]; then
+                own=yes
+              fi
+              return 0
+            fi
+            person=
+            case $id in
+              '' | *[!0-9]*) ;;
+              *) [ "$id" -lt 501 ] || person=yes ;;
+            esac
+            in_users=
+            case $dir in
+              /Users/*) person=yes in_users=yes ;;
+            esac
+            [ -n "$person" ] || return 0
+            case $dir in
+              /*) ;;
+              *)
+                echo "::error::Can't tell where another person's home folder is; $EXPECTED_USER can't be checked"
+                exit 1
+                ;;
+            esac
+            # ls needs to enter a folder to list it, so -r too.
+            if [ -r "$dir" ] || [ -x "$dir" ] || /bin/ls -A -- "$dir" > /dev/null 2>&1 || (cd -- "$dir") 2> /dev/null; then
+              if [ -n "$in_users" ]; then
+                echo "::error::This job can open another person's home folder; $EXPECTED_USER must not (docs/RUNNER.md)"
+              else
+                # A folder outside /Users, such as /var/empty, is no
+                # person's own: named, with why it counts.
+                echo "::error::This job can open the home folder of UID $id, $dir, outside /Users: an account from UID 501 up counts as a person's. Give it a closed home of its own, or a UID below 501 if it is a service account (docs/RUNNER.md)"
+              fi
+              exit 1
+            fi
+          }
+          users=$(/usr/bin/dscacheutil -q user) || users=
+          name= id= dir=
+          while IFS= read -r line; do
+            case $line in
+              'name: '*) name=${line#name: } ;;
+              'uid: '*) id=${line#uid: } ;;
+              'dir: '*) dir=${line#dir: } ;;
+              '')
+                check
+                name= id= dir=
+                ;;
+            esac
+          done <<< "$users"
+          check
+          if [ -z "$own" ]; then
+            echo "::error::The list of users doesn't show $EXPECTED_USER with this HOME; it can't be checked"
+            exit 1
+          fi
+
+      # Pinned to a commit SHA, as in ci.yml. Full history, so origin/main
+      # is there for the next step.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+
+      - name: Tag on main
+        run: |
+          if ! git merge-base --is-ancestor "$GITHUB_SHA" origin/main; then
+            echo "::error::$GITHUB_REF_NAME is not on main; nothing was released"
+            exit 1
+          fi
+
+      # Xcode 27.2, as in ci.yml: the Xcode that built 0.1.0; another
+      # Xcode at that path stops the job. macos-26's newest, 26.6, fails
+      # the universal build on the lint plugins. The log names it.
+      - name: Toolchain and packages
+        run: |
+          xcode=$(xcodebuild -version | sed -n 1p)
+          if [ "$xcode" != "Xcode 27.2" ]; then
+            echo "::error::This runner's Xcode is '$xcode'; CI and releases build with Xcode 27.2"
+            exit 1
+          fi
+          xcodebuild -version
+          swift --version
+          swift package resolve
+
+      # Archives only what --prebuilt takes from SwiftPM's bin folder,
+      # unsigned (signing is release's): both executables and
+      # Sparkle.framework, its symlinks kept and no extended attributes.
+      # The archive is outside .build; its SHA-256 is the job's output.
+      - name: Build
+        id: build
+        run: |
+          bin=$(python3 -I scripts/release.py --build-only)
+          if [ ! -d "$bin" ]; then
+            echo "::error::release.py --build-only printed no bin folder"
+            exit 1
+          fi
+          archive="$RUNNER_TEMP/sashwire-build.tar"
+          tar --no-mac-metadata -cf "$archive" -C "$bin" SashwireApp sashwire Sparkle.framework
+          sha256=$(shasum -a 256 "$archive" | cut -d ' ' -f 1)
+          echo "sha256=$sha256" >> "$GITHUB_OUTPUT"
+
+      # A re-run of every job builds again, replacing the artifact.
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: build
+          path: ${{ runner.temp }}/sashwire-build.tar
+          if-no-files-found: error
+          retention-days: 7
+          overwrite: true
+
+      # Last, even after a failure or a cancel. When the job ends, the
+      # runner stops every process that still carries its
+      # RUNNER_TRACKING_ID, which release.py's tools keep. This stops the
+      # job's processes that lost it: the runner user's whose arguments
+      # name a file in this checkout, as swift build's --scratch-path and
+      # .build's plugins do. The compiler's jobs may not (swift-driver
+      # hands swift-frontend a response file); they keep the variable,
+      # so the runner stops them. Nothing is picked by name, so the
+      # owner's Xcode, editors and other checkouts are left alone. If any
+      # is left, the job fails and release never starts.
+      # scripts/test_release_workflow.py runs it only with stand-ins for
+      # ps, sleep and kill.
+      - name: Stop build processes
+        if: always() && steps.runner-user.outcome == 'success'
+        run: |
+          # First, a checkout path that could name more than this
+          # job's checkout stops it ("/" would match every process).
+          # It must be absolute and at least two folders deep, in
+          # ASCII letters, digits, ".", "_", "-" and "/" only (a
+          # newline would make grep -F search for two strings), with
+          # no empty, . or .. folder; not the home folder or above
+          # it; a git checkout reached through no symbolic link (or
+          # the search would find nothing); and checked out at
+          # GITHUB_SHA. This workflow runs only on tag pushes, where
+          # GITHUB_SHA is the tagged commit, which the checkout step
+          # above checks out (it names no other ref). The characters
+          # are listed, as in a UTF-8 locale bash 3.2's a-z takes é.
+          case "$GITHUB_WORKSPACE/" in
+            *[!abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789._/-]*) workspace=bad ;;
+            */./* | */../* | *//*) workspace=bad ;;
+            /?*/?*/) workspace=ok ;;
+            *) workspace=bad ;;
+          esac
+          case "$HOME/" in
+            "$GITHUB_WORKSPACE"/*) workspace=bad ;;
+          esac
+          if [ "$workspace" != ok ] || [ ! -d "$GITHUB_WORKSPACE/.git" ]; then
+            echo "::error::GITHUB_WORKSPACE ('$GITHUB_WORKSPACE') isn't a checkout this step can safely search for"
+            exit 1
+          fi
+          if [ "$(cd "$GITHUB_WORKSPACE" && pwd -P)" != "$GITHUB_WORKSPACE" ]; then
+            echo "::error::GITHUB_WORKSPACE ('$GITHUB_WORKSPACE') goes through a symbolic link"
+            exit 1
+          fi
+          head=$(git -C "$GITHUB_WORKSPACE" rev-parse --verify --quiet HEAD) || head=
+          if [ -z "$head" ] || [ "$head" != "$GITHUB_SHA" ]; then
+            echo "::error::GITHUB_WORKSPACE ('$GITHUB_WORKSPACE') isn't checked out at GITHUB_SHA ('$GITHUB_SHA')"
+            exit 1
+          fi
+          uid=$(id -u)
+          # Sets left to their PIDs and arguments. ps shows arguments,
+          # never environments, and runs alone, so the filter never lists
+          # itself; the checkout's path is a fixed string, not a pattern.
+          # Only PIDs above 1 count, and never this shell or its parent.
+          leftovers() {
+            listed=$(ps -ww -U "$uid" -o pid=,args=) || return
+            left=$(printf '%s\n' "$listed" | grep -F -- "$GITHUB_WORKSPACE/" \
+              | awk -v self="$$" -v parent="$PPID" '$1 ~ /^[0-9]+$/ && $1 > 1 && $1 != self && $1 != parent' \
+              || [ "$?" -eq 1 ]) || return
+          }
+          # A process may end before its signal: kill then fails for it.
+          leftovers
+          if [ -n "$left" ]; then
+            kill $(printf '%s\n' "$left" | awk '{ print $1 }') || true
+            for _ in 1 2 3 4 5 6 7 8 9 10; do
+              sleep 1
+              leftovers
+              [ -n "$left" ] || break
+            done
+          fi
+          if [ -n "$left" ]; then
+            kill -KILL $(printf '%s\n' "$left" | awk '{ print $1 }') || true
+            sleep 1
+          fi
+          leftovers
+          if [ -n "$left" ]; then
+            echo "::error::Build processes are still running (PID and arguments):"
+            printf '%s\n' "$left"
+            exit 1
+          fi
+
+  release:
+    name: release
+    needs: build
+    runs-on: [self-hosted, sashwire-release]
+    environment: release
+    # Notarization alone may take an hour (release_sign.NOTARY_TIMEOUT).
+    timeout-minutes: 90
+    # One release at a time; a running release is never cancelled.
+    concurrency:
+      group: release
+      cancel-in-progress: false
+    # The runner's Xcode 27.2 is Xcode.app; chosen without sudo. xcrun,
+    # and the /usr/bin tools it stands in for (python3, git, strip), skip
+    # its lookup cache, which sandboxed SwiftPM plugins can write: each
+    # lookup then asks xcodebuild -find.
+    env:
+      DEVELOPER_DIR: /Applications/Xcode.app/Contents/Developer
+      xcrun_nocache: "1"
+    steps:
+      # As in build: first, the runner's own user, a standard one that
+      # can't open any person's home, in a session of its own.
+      - name: Runner user
+        id: runner-user
+        env:
+          EXPECTED_USER: sashwire-runner
+          EXPECTED_HOME: /Users/sashwire-runner
+        run: |
+          user=$(/usr/bin/id -un) || user=
+          if [ "$user" != "$EXPECTED_USER" ]; then
+            echo "::error::This job doesn't run as $EXPECTED_USER, the runner's own user (docs/RUNNER.md)"
+            exit 1
+          fi
+          uid=$(/usr/bin/id -u) || uid=
+          # dsmemberutil follows nested groups; id lists the process's.
+          groups=$(/usr/bin/id -Gn) || groups=
+          membership=$(/usr/bin/dsmemberutil checkmembership -U "$EXPECTED_USER" -G admin) || membership=
+          case " $groups " in
+            *" admin "* | *" wheel "* | *" operator "*) membership=admin ;;
+          esac
+          if [ "$membership" != "user is not a member of the group" ]; then
+            echo "::error::$EXPECTED_USER is an administrator, or its groups can't be read; it must be a standard user"
+            exit 1
+          fi
+          # The control: unless it can list its own home, a closed home
+          # elsewhere proves nothing.
+          if [ "$HOME" != "$EXPECTED_HOME" ] || ! /bin/ls -A -- "$HOME" > /dev/null 2>&1; then
+            echo "::error::HOME isn't $EXPECTED_USER's home folder, or this job can't list it"
+            exit 1
+          fi
+          # A session of its own (a LaunchDaemon's: 0), not the login
+          # session of the user who ran sudo.
+          manager=$(/bin/launchctl manageruid) || manager=
+          if [ "$manager" != 0 ] && [ "$manager" != "$uid" ]; then
+            echo "::error::This job runs in another user's login session; start the runner with scripts/runner_session.py (docs/RUNNER.md)"
+            exit 1
+          fi
+          # Every person's home but its own, each user from UID 501 up or
+          # with a home in /Users, must be closed to it: neither listed
+          # nor entered. Other folders in /Users, such as Shared, aren't
+          # homes. Its own entry in the list is the list's control.
+          own=
+          check() {
+            if [ "$name" = "$EXPECTED_USER" ]; then
+              if [ "$id" = "$uid" ] && [ "$dir" = "$HOME" ]; then
+                own=yes
+              fi
+              return 0
+            fi
+            person=
+            case $id in
+              '' | *[!0-9]*) ;;
+              *) [ "$id" -lt 501 ] || person=yes ;;
+            esac
+            in_users=
+            case $dir in
+              /Users/*) person=yes in_users=yes ;;
+            esac
+            [ -n "$person" ] || return 0
+            case $dir in
+              /*) ;;
+              *)
+                echo "::error::Can't tell where another person's home folder is; $EXPECTED_USER can't be checked"
+                exit 1
+                ;;
+            esac
+            # ls needs to enter a folder to list it, so -r too.
+            if [ -r "$dir" ] || [ -x "$dir" ] || /bin/ls -A -- "$dir" > /dev/null 2>&1 || (cd -- "$dir") 2> /dev/null; then
+              if [ -n "$in_users" ]; then
+                echo "::error::This job can open another person's home folder; $EXPECTED_USER must not (docs/RUNNER.md)"
+              else
+                # A folder outside /Users, such as /var/empty, is no
+                # person's own: named, with why it counts.
+                echo "::error::This job can open the home folder of UID $id, $dir, outside /Users: an account from UID 501 up counts as a person's. Give it a closed home of its own, or a UID below 501 if it is a service account (docs/RUNNER.md)"
+              fi
+              exit 1
+            fi
+          }
+          users=$(/usr/bin/dscacheutil -q user) || users=
+          name= id= dir=
+          while IFS= read -r line; do
+            case $line in
+              'name: '*) name=${line#name: } ;;
+              'uid: '*) id=${line#uid: } ;;
+              'dir: '*) dir=${line#dir: } ;;
+              '')
+                check
+                name= id= dir=
+                ;;
+            esac
+          done <<< "$users"
+          check
+          if [ -z "$own" ]; then
+            echo "::error::The list of users doesn't show $EXPECTED_USER with this HOME; it can't be checked"
+            exit 1
+          fi
+
+      # The same commit build built, with its tags for release.py's check.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+
+      # Xcode 27.2, as in build, read from its version.plist: this job runs
+      # no SwiftPM and builds nothing. release.py's Gatekeeper check needs
+      # assessments on; failing here saves a notarization.
+      - name: Toolchain and Gatekeeper
+        run: |
+          xcode=$(plutil -extract CFBundleShortVersionString raw "$DEVELOPER_DIR/../version.plist")
+          if [ "$xcode" != "27.2" ]; then
+            echo "::error::This runner's Xcode is '$xcode'; CI and releases build with Xcode 27.2"
+            exit 1
+          fi
+          gatekeeper=$(spctl --status)
+          if [ "$gatekeeper" != "assessments enabled" ]; then
+            echo "::error::Gatekeeper on this runner says '$gatekeeper'; the release's check would fail"
+            exit 1
+          fi
+
+      # Into the runner's temporary folder, which it empties when a job
+      # starts.
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: build
+          path: ${{ runner.temp }}/build
+
+      # The archive build made: its SHA-256 must be the one build
+      # recorded, checked before any key is on the runner. Then it is
+      # unpacked into a new folder for --prebuilt. That shows it unchanged
+      # up to here, not after: a process running as the runner's user
+      # could still change the folder.
+      - name: Built app
+        env:
+          BUILD_SHA256: ${{ needs.build.outputs.sha256 }}
+        run: |
+          archive="$RUNNER_TEMP/build/sashwire-build.tar"
+          prebuilt="$RUNNER_TEMP/prebuilt"
+          if ! [[ "$BUILD_SHA256" =~ ^[0-9a-f]{64}$ ]]; then
+            echo "::error::The build job recorded no SHA-256 for its artifact"
+            exit 1
+          fi
+          digest=$(shasum -a 256 "$archive" | cut -d ' ' -f 1)
+          if [ "$digest" != "$BUILD_SHA256" ]; then
+            echo "::error::The build artifact's SHA-256 is $digest, not $BUILD_SHA256 as built"
+            exit 1
+          fi
+          mkdir "$prebuilt"
+          tar -xf "$archive" -C "$prebuilt"
+          # No link at the top: one could point --prebuilt anywhere.
+          for name in SashwireApp sashwire; do
+            if [ -L "$prebuilt/$name" ] || [ ! -f "$prebuilt/$name" ]; then
+              echo "::error::The build artifact's $name isn't a regular file"
+              exit 1
+            fi
+          done
+          if [ -L "$prebuilt/Sparkle.framework" ] || [ ! -d "$prebuilt/Sparkle.framework" ]; then
+            echo "::error::The build artifact's Sparkle.framework isn't a folder"
+            exit 1
+          fi
+
+      # Sparkle's sign_update, which reads the Sparkle key, into a new
+      # folder in this job's temporary folder: from the archive SwiftPM
+      # would fetch for Package.resolved's Sparkle, by /usr/bin/curl over
+      # HTTPS, refused unless its SHA-256 is the one pinned in
+      # sparkle_tools.py, before anything is unpacked, and unless its code
+      # signature is sign_update's. release.py checks it again in its
+      # preflight and just before each use.
+      - name: Sparkle tools
+        run: python3 -I scripts/sparkle_tools.py "$RUNNER_TEMP/sparkle"
+
+      # Release's TMPDIR, where release.py makes its work folder: in the
+      # home folder, which build's sandboxed plugins can't write, unlike
+      # the user's temporary folder; and kept after the job, unlike the
+      # runner's, for finishing a failed release by hand.
+      - name: Work folder
+        run: mkdir -p -m 700 "$HOME/.sashwire-release-work"
+
+      # The Cloudflare account the update bucket is in, which names its S3
+      # URL, so no file in the repository names it. Not a credential: a
+      # secret of the `release` environment only so that GitHub masks it
+      # in every log line. Checked, never shown, before any key is on the
+      # runner. An unset secret reads as "".
+      - name: R2 account
+        env:
+          R2_ACCOUNT_ID: ${{ secrets.R2_ACCOUNT_ID }}
+        run: |
+          if [ -z "$R2_ACCOUNT_ID" ]; then
+            echo "::error::Secret R2_ACCOUNT_ID is empty or not set"
+            exit 1
+          fi
+          if ! [[ "$R2_ACCOUNT_ID" =~ ^[0-9a-f]{32}$ ]]; then
+            echo "::error::Secret R2_ACCOUNT_ID isn't 32 lowercase hex digits"
+            exit 1
+          fi
+
+      # From here on, keys are on the runner. Each step that takes one
+      # first stops if it is empty: an unset secret reads as "".
+
+      # A temporary keychain, first in the search list, with the Developer
+      # ID identity. Only codesign may use the key (-T and the partition
+      # list), so it never prompts, and the keychain never locks by itself.
+      - name: Keychain
+        env:
+          DEVELOPER_ID_P12: ${{ secrets.DEVELOPER_ID_P12 }}
+          DEVELOPER_ID_P12_PASSWORD: ${{ secrets.DEVELOPER_ID_P12_PASSWORD }}
+        run: |
+          if [ -z "$DEVELOPER_ID_P12" ]; then
+            echo "::error::Secret DEVELOPER_ID_P12 is empty or not set"
+            exit 1
+          fi
+          if [ -z "$DEVELOPER_ID_P12_PASSWORD" ]; then
+            echo "::error::Secret DEVELOPER_ID_P12_PASSWORD is empty or not set"
+            exit 1
+          fi
+          # A build service that outlived build, or any other job, could
+          # read the keys. pkill exits 1 when none is running.
+          pkill -f SWBBuildService || [ "$?" -eq 1 ]
+          pkill -f XCBBuildService || [ "$?" -eq 1 ]
+          umask 077
+          keychain="$RUNNER_TEMP/release.keychain-db"
+          p12="$RUNNER_TEMP/developer-id.p12"
+          password=$(openssl rand -base64 32)
+          security create-keychain -p "$password" "$keychain"
+          security set-keychain-settings "$keychain"
+          printf '%s' "$DEVELOPER_ID_P12" | base64 --decode > "$p12"
+          security import "$p12" -k "$keychain" -f pkcs12 -P "$DEVELOPER_ID_P12_PASSWORD" \
+            -T /usr/bin/codesign
+          rm -f "$p12"
+          security set-key-partition-list -S apple-tool:,apple:,codesign: -s \
+            -k "$password" "$keychain" > /dev/null
+          security list-keychains -d user | xargs security list-keychains -d user -s "$keychain"
+          security unlock-keychain -p "$password" "$keychain"
+
+      # The update bucket's R2 token (Object Read & Write, that bucket
+      # only) goes into a curl config file, the only place curl reads it
+      # from. printf is the shell's own, so no key is on a command line.
+      # An R2 key's ID and secret are lowercase hex: anything else, such as
+      # a pasted newline or quote, would corrupt the config.
+      - name: Key files
+        env:
+          NOTARY_API_KEY: ${{ secrets.NOTARY_API_KEY }}
+          SPARKLE_PRIVATE_KEY: ${{ secrets.SPARKLE_PRIVATE_KEY }}
+          R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+        run: |
+          if [ -z "$NOTARY_API_KEY" ]; then
+            echo "::error::Secret NOTARY_API_KEY is empty or not set"
+            exit 1
+          fi
+          if [ -z "$SPARKLE_PRIVATE_KEY" ]; then
+            echo "::error::Secret SPARKLE_PRIVATE_KEY is empty or not set"
+            exit 1
+          fi
+          if [ -z "$R2_ACCESS_KEY_ID" ]; then
+            echo "::error::Secret R2_ACCESS_KEY_ID is empty or not set"
+            exit 1
+          fi
+          if [ -z "$R2_SECRET_ACCESS_KEY" ]; then
+            echo "::error::Secret R2_SECRET_ACCESS_KEY is empty or not set"
+            exit 1
+          fi
+          if ! [[ "$R2_ACCESS_KEY_ID" =~ ^[0-9a-f]{32}$ ]]; then
+            echo "::error::Secret R2_ACCESS_KEY_ID isn't 32 lowercase hex digits"
+            exit 1
+          fi
+          if ! [[ "$R2_SECRET_ACCESS_KEY" =~ ^[0-9a-f]{64}$ ]]; then
+            echo "::error::Secret R2_SECRET_ACCESS_KEY isn't 64 lowercase hex digits"
+            exit 1
+          fi
+          umask 077
+          printf '%s' "$NOTARY_API_KEY" > "$RUNNER_TEMP/notary.p8"
+          printf '%s' "$SPARKLE_PRIVATE_KEY" > "$RUNNER_TEMP/sparkle.key"
+          printf 'user = "%s:%s"\n' "$R2_ACCESS_KEY_ID" "$R2_SECRET_ACCESS_KEY" > "$RUNNER_TEMP/r2.curlrc"
+
+      # No Swift build in this job: --prebuilt releases what build made,
+      # signed for Sparkle with the sign_update Sparkle tools fetched.
+      # The keys reach release.py only as paths, plus the two IDs and the
+      # R2 account. It copies the zip and the feed it published to
+      # --published.
+      # --no-wait: Live feed waits for the site, once the keys are gone.
+      # TMPDIR: the folder Work folder made.
+      - name: Release
+        env:
+          NOTARY_API_KEY_ID: ${{ secrets.NOTARY_API_KEY_ID }}
+          NOTARY_API_ISSUER: ${{ secrets.NOTARY_API_ISSUER }}
+          R2_ACCOUNT_ID: ${{ secrets.R2_ACCOUNT_ID }}
+        run: |
+          if [ -z "$NOTARY_API_KEY_ID" ]; then
+            echo "::error::Secret NOTARY_API_KEY_ID is empty or not set"
+            exit 1
+          fi
+          if [ -z "$NOTARY_API_ISSUER" ]; then
+            echo "::error::Secret NOTARY_API_ISSUER is empty or not set"
+            exit 1
+          fi
+          if [ -z "$R2_ACCOUNT_ID" ]; then
+            echo "::error::Secret R2_ACCOUNT_ID is empty or not set"
+            exit 1
+          fi
+          work_root="$HOME/.sashwire-release-work"
+          TMPDIR="$work_root" python3 -I scripts/release.py --prebuilt "$RUNNER_TEMP/prebuilt" \
+            --updates-auth "$RUNNER_TEMP/r2.curlrc" --r2-account "$R2_ACCOUNT_ID" \
+            --notary-key "$RUNNER_TEMP/notary.p8" \
+            --notary-key-id "$NOTARY_API_KEY_ID" --notary-issuer "$NOTARY_API_ISSUER" \
+            --sparkle-key "$RUNNER_TEMP/sparkle.key" \
+            --sign-update "$RUNNER_TEMP/sparkle/sign_update" \
+            --keychain "$RUNNER_TEMP/release.keychain-db" \
+            --published "$RUNNER_TEMP/github-release" --no-wait
+
+      # Runs after a failure or a cancel too, once Runner user has passed.
+      # Tries every part, then fails if any part failed.
+      - name: Clean up
+        if: always() && steps.runner-user.outcome == 'success'
+        run: |
+          status=0
+          if [ -e "$RUNNER_TEMP/release.keychain-db" ]; then
+            security delete-keychain "$RUNNER_TEMP/release.keychain-db" || status=1
+          fi
+          rm -f "$RUNNER_TEMP/developer-id.p12" "$RUNNER_TEMP/notary.p8" \
+            "$RUNNER_TEMP/sparkle.key" "$RUNNER_TEMP/r2.curlrc" || status=1
+          exit "$status"
+
+      # The release is out; this waits up to 10 minutes for the feed's URL
+      # to serve the feed it published, and fails if it doesn't.
+      - name: Live feed
+        run: python3 -I scripts/release.py --wait-live --published "$RUNNER_TEMP/github-release"
+
+      # Only once the release is out and the keys are gone: the zip and
+      # the feed the release published, which it copied there, for
+      # github-release.
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release
+          path: ${{ runner.temp }}/github-release
+          if-no-files-found: error
+          retention-days: 7
+
+  # Adds the release to the repository's GitHub Releases page, with the
+  # zip and its signed feed, a lasting copy of the bucket's (RELEASING.md,
+  # If the bucket's feed can't be read). No environment and no secret: its only credential is this job's
+  # token, which may write releases. It runs on GitHub's runner, not the
+  # owner's Mac, so a compromised action here can't reach the owner's
+  # home.
+  github-release:
+    name: github-release
+    needs: release
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    concurrency:
+      group: github-release
+      cancel-in-progress: false
+    permissions:
+      contents: write # to create the release and upload its zip and feed
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release
+          path: release
+
+      # gh puts --notes before the generated notes.
+      - name: GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version=${GITHUB_REF_NAME#v}
+          zip="release/Sashwire-$version.zip"
+          feed="release/appcast.xml"
+          digest=$(shasum -a 256 "$zip" | cut -d ' ' -f 1)
+          notes="SHA-256: $digest
+
+          Installed copies update themselves from sashwire.homelab.digital."
+          gh release create "$GITHUB_REF_NAME" "$zip" "$feed" --repo "$GITHUB_REPOSITORY" \
+            --verify-tag --title "Sashwire $version" --generate-notes --notes "$notes"

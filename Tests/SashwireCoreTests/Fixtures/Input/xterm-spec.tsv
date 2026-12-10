@@ -1,0 +1,52 @@
+# source: xterm control sequences and the Kitty graphics protocol
+graphics reply	\e_Gi=31;OK\e\\	graphics 31 "OK"
+graphics reply, extra keys	\e_Gp=1,i=31;OK\e\\	graphics 31 "OK"
+graphics error	\e_Gi=31;ENOENT:no such image\e\\	graphics 31 "ENOENT:no such image"
+graphics reply, image id 0	\e_Gi=0;OK\e\\	-
+DA1	\e[?62;22c	da1
+DA2 is not DA1	\e[>1;10;0c	-
+cell size	\e[6;20;10t	cell 10x20
+cell size too big	\e[6;2000;10t	-
+pixel mouse mode set	\e[?1016;1$y	mode 1016 set
+pixel mouse mode unknown	\e[?1016;0$y	mode 1016 notRecognized
+unknown CSI is dropped	\e[5n	-
+unfinished CSI, then the timeout	\e[1;5	-
+ctrl+up	\e[1;5A	press up+ctrl
+option+left	\e[1;3D	press left+alt
+shift+delete	\e[3;2~	press delete+shift
+shift+F1	\e[1;2P	press F1+shift
+F2, F3, F4 by SS3	\eOQ\eOR\eOS	tap F2 | tap F3 | tap F4
+up by SS3	\eOA	tap up
+end, tilde form	\e[4~	press end
+F6 to F11	\e[17~\e[18~\e[19~\e[20~\e[21~\e[23~	press F6 | press F7 | press F8 | press F9 | press F10 | press F11
+F13, tilde form	\e[25~	press F13
+unknown tilde key	\e[99~	-
+ctrl+space as NUL	\x00	tap space+ctrl
+ctrl+backslash, ctrl+6, ctrl+/	\x1c\x1e\x1f	tap \+ctrl | tap 6+ctrl | tap /+ctrl
+ctrl+j	\x0a	tap j+ctrl
+escape twice	\e\e	tap escape | tap escape
+option+[ alone, then the timeout	\e[	tap [+alt
+option+O alone, then the timeout	\eO	tap O+alt
+option+P alone, then the timeout	\eP	tap P+alt
+UTF-8 letter	\xc3\xa9	tap é "é"
+UTF-8 emoji	\xf0\x9f\x98\x80	tap 😀 "😀"
+cut-off UTF-8, then the timeout	\xc3	-
+stray continuation byte, then a	\x80a	tap a "a"
+ctrl+c ends an open sequence	\e[12\x03	tap c+ctrl
+CAN ends an open sequence quietly	\e_Gi=31\x18q	tap q "q"
+OSC reply is ignored	\e]11;rgb:0/0/0\x07x	tap x "x"
+middle button	\e[<1;10;20M\e[<1;10;20m	mouse press middle 10,20 | mouse release middle 10,20
+motion, no button	\e[<35;10;20M	mouse move 10,20
+shift, option and ctrl click	\e[<28;5;6M	mouse press left+shift+alt+ctrl 5,6
+negative position clamps to 0	\e[<0;-5;-1m	mouse release left 0,0
+extra button is dropped	\e[<128;1;1M	-
+wheel has no release	\e[<64;1;1m	-
+button 3 press is dropped	\e[<3;1;1M	-
+seven-digit position is dropped	\e[<0;1234567;1M	-
+motion ending in m stays motion	\e[<32;1;1m	mouse drag left 1,1
+focus in, focus out	\e[I\e[O	focus in | focus out
+paste with control bytes	\e[200~a\x09b\x0d\e[201~	paste start | paste "a\tb\r" | paste end
+paste holding an escape sequence and the prefix	\e[200~\e[Ax\x1dq\e[201~	paste start | paste "\u{1B}[Ax\u{1D}q" | paste end
+paste holding ctrl+c: the paste wins over abort bytes	\e[200~a\x03b\e[201~	paste start | paste "a\u{03}b" | paste end
+paste never ended, then the timeout	\e[200~ab	paste start | paste "ab" | paste end
+end marker outside a paste	\e[201~	-

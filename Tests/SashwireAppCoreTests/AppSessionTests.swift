@@ -1,0 +1,332 @@
+import Foundation
+import SashwireTestSupport
+import Testing
+
+@testable import SashwireAppCore
+@testable import SashwireCore
+
+// Handshake, peer checks, listing and protocol errors. Showing a window is
+// in AppSessionTests+Show.swift; how sessions and shares end, in
+// AppSessionTests+Ending.swift; installed apps and launches, in
+// AppSessionTests+Launch.swift.
+@Suite("App session", .timeLimit(.minutes(1)))
+struct AppSessionTests {
+    typealias Fixtures = AppCoreFixtures
+    typealias Rig = SessionRig
+
+    // A zsh straight under launchd: not inside an SSH session.
+    static let localFacts = PeerFacts(
+        uid: 501,
+        signature: .satisfiesRequirement,
+        runtime: .hardened,
+        ancestors: [Rig.ancestor("/bin/zsh", 501), Rig.ancestor("/sbin/launchd", 0)]
+    )
+
+    // The refusal for an unfinished setup, compared as the constant.
+    static let setupNeeded = SessionReplies.setupNeeded
+
+    static let unsupported = ErrorReply(
+        code: .unsupported, message: "This version of Sashwire.app can't do that yet.")
+
+    // MARK: - Handshake and peer checks
+
+    @Test("the app sends its hello first")
+    func sendsHelloFirst() async {
+        let rig = Rig()
+
+        await rig.session.run()
+
+        #expect(rig.connection.sent.first == .hello(.current))
+    }
+
+    @Test("a peer outside an SSH session is told why, then closed without being read")
+    func deniedPeerGetsReason() async {
+        let rig = Rig(
+            [.listRequest], verifier: .facts(Self.localFacts), sleeper: FakePollSleeper(.immediate))
+
+        await rig.session.run()
+
+        let reason = ErrorReply(code: .notAllowed, message: PeerDenial.notInSSHSession.message)
+        #expect(rig.connection.sent == [.hello(.current), .error(reason)])
+        #expect(rig.connection.closeCount == 1)
+        #expect(rig.connection.receiveCount == 0)
+        #expect(rig.log.events == [.denied(.notInSSHSession)])
+        #expect(rig.catalog.callCount == 0)
+    }
+
+    @Test("a peer whose facts can't be gathered is denied as unverifiable")
+    func unverifiablePeerDenied() async {
+        let rig = Rig([.listRequest], verifier: .failure, sleeper: FakePollSleeper(.immediate))
+
+        await rig.session.run()
+
+        let reason = ErrorReply(code: .notAllowed, message: PeerDenial.unverifiable.message)
+        #expect(rig.connection.sent == [.hello(.current), .error(reason)])
+        #expect(rig.connection.closeCount == 1)
+        #expect(rig.log.events == [.denied(.unverifiable)])
+    }
+
+    @Test("an allowed session logs its start and its end")
+    func logsStartAndEnd() async {
+        let rig = Rig()
+
+        await rig.session.run()
+
+        #expect(rig.log.events == [.started, .ended(.peerClosed)])
+        #expect(rig.connection.closeCount == 1)
+    }
+
+    @Test("a hello that can't be sent ends the session as an I/O error")
+    func helloSendFailure() async {
+        let connection = FakeConnection(Rig.opening([.listRequest]), sending: .failsAfter(0))
+        let rig = Rig(connection: connection)
+
+        await rig.session.run()
+
+        #expect(rig.connection.sent.isEmpty)
+        #expect(rig.log.events == [.started, .ended(.ioError)])
+        #expect(rig.connection.closeCount == 1)
+    }
+
+    // MARK: - Listing
+
+    @Test("a list request gets the listable apps and windows")
+    func listReplies() async {
+        let rig = Rig([.listRequest])
+
+        await rig.session.run()
+
+        let apps = CatalogFilter.apps(
+            from: [Fixtures.w42], excludingBundleID: "org.vinnyt.sashwire")
+        #expect(rig.connection.sent == [.hello(.current), .listReply(apps)])
+    }
+
+    @Test(
+        "a catalog that fails is reported",
+        arguments: [
+            (CatalogError.permissionMissing, setupNeeded),
+            (
+                .failed,
+                ErrorReply(
+                    code: .internal, message: "Sashwire.app couldn't list the windows on screen.")
+            ),
+        ]
+    )
+    func listCatalogFailure(error: CatalogError, reply: ErrorReply) async {
+        let rig = Rig([.listRequest], catalog: FakeCatalog(failure: error))
+
+        await rig.session.run()
+
+        #expect(rig.connection.sent == [.hello(.current), .error(reply)])
+    }
+
+    @Test("a reply that can't be sent ends the session as an I/O error")
+    func replySendFailure() async {
+        let script = Rig.opening([.listRequest, .listRequest])
+        let rig = Rig(connection: FakeConnection(script, sending: .failsAfter(1)))
+
+        await rig.session.run()
+
+        #expect(rig.connection.sent == [.hello(.current)])
+        #expect(rig.catalog.callCount == 1)
+        #expect(rig.log.events == [.started, .ended(.ioError)])
+        #expect(rig.connection.closeCount == 1)
+    }
+
+    // MARK: - Missing permissions
+
+    @Test(
+        "a request refused for Screen Recording is logged once, so setup can ask for it",
+        arguments: MissingAt.allCases
+    )
+    func missingPermissionReported(missingAt: MissingAt) async {
+        let rig = missingAt.rig()
+
+        await rig.session.run()
+
+        #expect(rig.connection.sent == [.hello(.current), .error(Self.setupNeeded)])
+        #expect(rig.log.events.filter { $0 == .permissionMissing(.screenRecording) }.count == 1)
+    }
+
+    // The event is logged before the refusal is sent, so setup hears of
+    // it even when the CLI is already gone.
+    @Test("a Screen Recording refusal that can't be sent is still logged")
+    func unsentRefusalReported() async {
+        let connection = FakeConnection(Rig.opening([.listRequest]), sending: .failsAfter(1))
+        let rig = Rig(connection: connection, screenRecording: .denied)
+
+        await rig.session.run()
+
+        #expect(rig.connection.sent == [.hello(.current)])
+        #expect(
+            rig.log.events == [
+                .started, .permissionMissing(.screenRecording), .ended(.ioError),
+            ])
+    }
+
+    @Test(
+        "other refusals aren't logged as a missing permission",
+        arguments: [
+            (
+                Message.show(PaneSize(windowID: 99, pixelWidth: 800, pixelHeight: 460)),
+                FakeCatalog([Fixtures.w42])
+            ),
+            (.listRequest, FakeCatalog(failure: .failed)),
+        ]
+    )
+    func otherErrorsNotReported(request: Message, catalog: FakeCatalog) async {
+        let rig = Rig([request], catalog: catalog)
+
+        await rig.session.run()
+
+        #expect(rig.connection.sent.count == 2)
+        #expect(rig.log.events == [.started, .ended(.peerClosed)])
+    }
+
+    // MARK: - Requests this slice doesn't serve, and protocol errors
+
+    @Test(
+        "a request this version doesn't serve is refused and the session goes on",
+        arguments: [
+            Message.menuRequest(windowID: 42),
+            .menuPress(MenuPress(windowID: 42, index: 0)),
+        ]
+    )
+    func unsupportedRequest(request: Message) async {
+        let rig = Rig([request, .listRequest])
+
+        await rig.session.run()
+
+        let apps = CatalogFilter.apps(from: [Fixtures.w42], excludingBundleID: Fixtures.ownBundleID)
+        #expect(
+            rig.connection.sent == [.hello(.current), .error(Self.unsupported), .listReply(apps)])
+    }
+
+    @Test(
+        "a message only the app sends ends the session as a protocol error",
+        arguments: [
+            Message.listReply([]),
+            .appsReply([]),
+            .launchReply(
+                AppEntry(
+                    pid: 7, bundleID: "com.apple.Notes", name: "Notes",
+                    windows: [WindowEntry(id: 9, title: "", width: 600, height: 400)])),
+            .frame(Rig.frame(1)),
+            .status(
+                Status(remoteViewing: .allowed, screenRecording: .granted, accessibility: .denied)),
+            .menuReply(MenuReply(windowID: 42, entries: [])),
+            .error(ErrorReply(code: .internal, message: "no")),
+        ]
+    )
+    func serverOnlyMessageEndsSession(message: Message) async {
+        let rig = Rig([message, .listRequest])
+
+        await rig.session.run()
+
+        #expect(rig.log.events == [.started, .ended(.protocolError)])
+        #expect(rig.connection.sent == [.hello(.current)])
+        #expect(rig.connection.closeCount == 1)
+    }
+
+    @Test(
+        "a CLI of another protocol version is closed",
+        arguments: [
+            FakeConnection.Incoming.failure(WireError.versionMismatch(peer: 2)),
+            .message(.hello(Hello(version: 2, release: "9.0.0"))),
+        ]
+    )
+    func versionMismatchCloses(hello: FakeConnection.Incoming) async {
+        let connection = FakeConnection([hello, .message(.listRequest)])
+        let rig = Rig(connection: connection)
+
+        await rig.session.run()
+
+        #expect(rig.log.events == [.started, .ended(.versionMismatch(peer: 2))])
+        #expect(rig.connection.sent == [.hello(.current)])
+        #expect(rig.connection.closeCount == 1)
+    }
+
+    @Test(
+        "a CLI that breaks the handshake or the framing ends the session as a protocol error",
+        arguments: [
+            [Message.listRequest].map(FakeConnection.Incoming.message),
+            Rig.opening([.hello(.current)]),
+            Rig.opening([]) + [.failure(WireError.malformed(.show))],
+            [.failure(WireError.handshakeRequired)],
+        ]
+    )
+    func brokenProtocolEndsSession(script: [FakeConnection.Incoming]) async {
+        let rig = Rig(connection: FakeConnection(script))
+
+        await rig.session.run()
+
+        #expect(rig.log.events == [.started, .ended(.protocolError)])
+        #expect(rig.connection.sent == [.hello(.current)])
+        #expect(rig.connection.closeCount == 1)
+    }
+
+    @Test("a read that fails ends the session as an I/O error")
+    func receiveFailureIsIOError() async {
+        let rig = Rig(
+            connection: FakeConnection(Rig.opening([]) + [.failure(FakeConnection.Failure())]))
+
+        await rig.session.run()
+
+        #expect(rig.log.events == [.started, .ended(.ioError)])
+        #expect(rig.connection.closeCount == 1)
+    }
+
+    // MARK: - Logs
+
+    @Test("the log never holds titles, app names, the client label or the peer's strings")
+    func neverLogsTitles() async throws {
+        let secret = "SECRET\u{1B}]52;c;"
+        let window = Fixtures.window(id: 42, appName: secret + "app", title: secret + "title")
+        let shown = Rig(
+            [.clientInfo(ClientInfo(sshClient: secret + "client")), .listRequest, .show(Rig.pane)],
+            then: .staysOpen, catalog: FakeCatalog([window]))
+        let denied = Rig(
+            verifier: .facts(
+                PeerFacts(
+                    uid: 501, signature: .failsRequirement(teamID: secret, identifier: secret),
+                    runtime: .hardened, ancestors: [])),
+            sleeper: FakePollSleeper(.immediate))
+
+        async let served: Void = shown.session.run()
+        await shown.log.wait(for: .sharing(windowID: 42))
+        try shown.firstStart().sink.end(.windowClosed)
+        await shown.log.wait(for: .stoppedSharing(windowID: 42))
+        shown.connection.hangUp()
+        await served
+        await denied.session.run()
+
+        let lines = (shown.log.events + denied.log.events).map(\.description)
+        #expect(lines.count == 5)
+        #expect(!lines.contains { $0.contains("SECRET") })
+    }
+}
+
+extension AppSessionTests {
+    // A request, and the check that finds Screen Recording missing for it.
+    enum MissingAt: CaseIterable, Sendable {
+        case listPermission, showPermission, listCatalog, showCatalog, showReader, showCapture
+
+        // A session whose one request is refused at this check.
+        func rig() -> Rig {
+            switch self {
+            case .listPermission:
+                Rig([.listRequest], screenRecording: .denied)
+            case .showPermission:
+                Rig([.show(Rig.pane)], screenRecording: .denied)
+            case .listCatalog:
+                Rig([.listRequest], catalog: FakeCatalog(failure: .permissionMissing))
+            case .showCatalog:
+                Rig([.show(Rig.pane)], catalog: FakeCatalog(failure: .permissionMissing))
+            case .showReader:
+                Rig([.show(Rig.pane)], reader: [.failure(.permissionMissing)])
+            case .showCapture:
+                Rig([.show(Rig.pane)], capture: FakeCapture(startFailure: .permissionMissing))
+            }
+        }
+    }
+}
