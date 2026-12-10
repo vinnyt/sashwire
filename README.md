@@ -9,6 +9,10 @@
 </p>
 
 <p align="center">
+  <a href="https://sashwire.homelab.digital">sashwire.homelab.digital</a>
+</p>
+
+<p align="center">
   <a href="https://github.com/vinnyt/sashwire/actions/workflows/ci.yml"><img src="https://github.com/vinnyt/sashwire/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-GPL--3.0-blue" alt="License: GPL-3.0"></a>
   <img src="https://img.shields.io/badge/macOS-15%20%7C%2026-black" alt="macOS 15 or 26">
