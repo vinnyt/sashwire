@@ -49,8 +49,11 @@ import SashwireCore
 ///
 /// `stop()` releases every key and button held, once; from then on all
 /// input is dropped. `releaseHeld()` releases them and goes on taking
-/// input. A press waiting for focus when the injector stops is
-/// dropped when its wait step ends, and takes no further step. Callers
+/// input. Both may first ask the window server what lies under the
+/// pointer, waiting for the main actor. A press waiting for focus when
+/// the injector stops is dropped when its wait step ends, and takes no
+/// further step; any event whose landing is being decided, by the window
+/// server or the app, is dropped when the decision ends. Callers
 /// inject one event at a time, awaiting each, so events keep their order.
 actor InputInjector {
     /// One step of confirming the window is focused.
@@ -177,6 +180,12 @@ actor InputInjector {
             area = found
         case .refused(let reason):
             return .dropped(reason)
+        }
+
+        // `stop()` may have run while the decision waited, and releases
+        // what is held itself.
+        guard !isStopped else {
+            return .dropped(.stopped)
         }
 
         let inputs = inputState.plan(

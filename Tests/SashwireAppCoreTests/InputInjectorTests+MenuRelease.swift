@@ -108,4 +108,41 @@ extension InputInjectorTests.Menus {
             rig.poster.posted.last
                 == Fixtures.postedMouse(.up, .left, at: dragged.point, clickCount: 1))
     }
+
+    // Review 3, Minor 1: `stop()` asks the window server before it
+    // releases, waiting on the main actor; a release decided meanwhile
+    // must not post past it. Pressed on the sheet, the release goes onto
+    // the document, asking no app.
+    @Test("a release decided while the injector stops is dropped, and stop releases its button")
+    func releaseDuringStop() async throws {
+        let press = Self.spot(500, 300)
+        let config = try #require(
+            CaptureGeometry.configuration(
+                window: Fixtures.document, displays: [Fixtures.main], pane: Self.pane,
+                including: [Self.sheet]))
+        let focus = FakeFocus(
+            states: [.focused], match: Self.sheetMatch,
+            windows: [Self.sheetWindow, Self.documentWindow], hits: .held)
+        let rig = InjectorRig(
+            focus: focus, geometry: ShareGeometry(display: Fixtures.main.frame, config: config))
+        focus.windowGate.releaseOne()
+
+        _ = await rig.injector.inject(Fixtures.mouse(.down, .left, at: press.pixel))
+        async let up = rig.injector.inject(
+            Fixtures.mouse(.up, .left, at: Self.spot(150, 300).pixel))
+        await focus.windowGate.waitForArrivals(2)
+        async let stopped: Void = rig.injector.stop()
+        await focus.windowGate.waitForArrivals(3)
+        focus.windowGate.releaseOne()
+        let result = await up
+        focus.windowGate.release()
+        await stopped
+
+        #expect(result == .dropped(.stopped))
+        #expect(
+            rig.poster.posted.suffix(2) == [
+                Fixtures.postedMouse(.down, .left, at: press.point, clickCount: 1),
+                Fixtures.postedMouse(.up, .left, at: press.point, clickCount: 1),
+            ])
+    }
 }

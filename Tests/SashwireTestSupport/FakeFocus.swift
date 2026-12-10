@@ -31,6 +31,10 @@ public final class FakeFocus: WindowFocusing {
     /// answers, as `raiseGate` does for raises.
     public let elementGate: Gate
 
+    /// The gate every window server read at a point passes before it
+    /// answers, as a read waiting for the main actor would.
+    public let windowGate: Gate
+
     private let states: Mutex<[FocusState]>
     private let then: FocusState
     private let window: Rect?
@@ -60,7 +64,7 @@ public final class FakeFocus: WindowFocusing {
     /// `raise`, after waiting at a gate in `raises` mode, and activations
     /// answer `activate`. Each of these calls moves `clock`, if given, on
     /// by `callTime` before it answers, as a slow app would, and each hit
-    /// read by `hitTime`.
+    /// read by `hitTime`, after waiting at a gate in `hits` mode.
     /// Reads of the panel or sheet shown with the window answer `panels`
     /// in order, the last for good; with none, there is none. They aren't
     /// listed in `calls`.
@@ -79,7 +83,8 @@ public final class FakeFocus: WindowFocusing {
         elements: Gate.Mode = .open,
         clock: FakeInputClock? = nil,
         callTime: Duration = .zero,
-        hitTime: Duration = .zero
+        hitTime: Duration = .zero,
+        hits: Gate.Mode = .open
     ) {
         self.states = Mutex(states)
         self.then = then
@@ -94,6 +99,7 @@ public final class FakeFocus: WindowFocusing {
         self.hitTime = hitTime
         raiseGate = Gate(raises, onCancel: .keepsWaiting)
         elementGate = Gate(elements, onCancel: .keepsWaiting)
+        windowGate = Gate(hits, onCancel: .keepsWaiting)
         self.clock = clock
         self.callTime = callTime
     }
@@ -127,12 +133,14 @@ public final class FakeFocus: WindowFocusing {
     }
 
     /// The first scripted window holding `point`, or the first of the
-    /// default ones, `hitTime` later. Not listed in `calls`.
+    /// default ones, once past `windowGate`, `hitTime` later. Not listed
+    /// in `calls`.
     public func window(at point: Point) async -> ScreenWindow? {
         let read = windowReads.withLock { reads in
             reads += 1
             return reads
         }
+        await windowGate.pass()
         clock?.advance(by: hitTime)
         let listed = read > 1 ? laterWindows ?? windows : windows
         return (listed ?? defaultWindows).first { Self.holds($0.frame, point) }
