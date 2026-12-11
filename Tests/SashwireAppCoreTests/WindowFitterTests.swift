@@ -92,32 +92,37 @@ struct WindowFitterTests {
         #expect(resizer.frame == Fixtures.rect(840, 440, 600, 400))
     }
 
-    // Each restore below comes once the fit has read the window, so the
-    // fit isn't dropped before it reads.
+    // Each test below waits until the fit has read the window and given
+    // up on it, which it logs, so a restore can't end the fit first. The
+    // next fit then doesn't even read the window.
     @Test("a window whose size can't be set is never moved, resized or put back")
     func fixedSize() async {
-        let resizer = FakeResizer(window: Self.original, sizing: .fixed, reads: .held)
-        let fitter = Self.fitter(resizer)
+        let resizer = FakeResizer(window: Self.original, sizing: .fixed)
+        let log = RecordingLog()
+        let fitter = Self.fitter(resizer, log: log)
 
         await fitter.fit(to: Self.pane)
-        await resizer.readGate.waitForArrivals(1)
-        resizer.readGate.release()
+        await log.wait(for: .windowKeptSize(windowID: 42))
+        await fitter.fit(to: PixelSize(width: 1000, height: 580))
         await fitter.restore()
 
+        #expect(resizer.targets.count == 1)
         #expect(resizer.sets.isEmpty)
         #expect(resizer.frame == Self.original)
     }
 
     @Test("a window in full screen is never moved, resized or put back")
     func fullScreen() async {
-        let resizer = FakeResizer(window: Self.original, isFullScreen: true, reads: .held)
-        let fitter = Self.fitter(resizer)
+        let resizer = FakeResizer(window: Self.original, isFullScreen: true)
+        let log = RecordingLog()
+        let fitter = Self.fitter(resizer, log: log)
 
         await fitter.fit(to: Self.pane)
-        await resizer.readGate.waitForArrivals(1)
-        resizer.readGate.release()
+        await log.wait(for: .windowKeptSize(windowID: 42))
+        await fitter.fit(to: PixelSize(width: 1000, height: 580))
         await fitter.restore()
 
+        #expect(resizer.targets.count == 1)
         #expect(resizer.sets.isEmpty)
         #expect(resizer.moves.isEmpty)
     }

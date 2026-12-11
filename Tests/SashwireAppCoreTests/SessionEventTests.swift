@@ -12,6 +12,7 @@ struct SessionEventTests {
             (.sharing(windowID: 42), "sharing window 42"),
             (.stoppedSharing(windowID: 42), "stopped sharing window 42"),
             (.windowNotPutBack(windowID: 42), "window 42 not put back"),
+            (.windowKeptSize(windowID: 42), "window 42 keeps its size"),
             (.ended(.versionMismatch(peer: 2)), "session ended: versionMismatch 2"),
             (.ended(.peerClosed), "session ended: peerClosed"),
             (.ended(.protocolError), "session ended: protocolError"),

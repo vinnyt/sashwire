@@ -208,6 +208,7 @@ actor WindowFitter {
 
         if read.isFullScreen || read.sizing == .fixed {
             isFixed = true
+            log.record(.windowKeptSize(windowID: target.windowID))
             return
         }
 
