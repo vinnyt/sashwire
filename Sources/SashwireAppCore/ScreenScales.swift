@@ -9,9 +9,9 @@ public struct ScreenScale: Equatable, Sendable {
     /// Pixels per point, such as 2 on a Retina display.
     public let scale: Double
 
-    /// The part of the screen windows go in, without the menu bar and the
-    /// Dock, in global points; nil when it isn't known.
-    public let visibleFrame: Rect?
+    // The part of the screen windows go in, without the menu bar and the
+    // Dock, in global points; nil when it isn't known.
+    let visibleFrame: Rect?
 
     /// The screen showing display `displayID` at `scale` pixels per point.
     public init(displayID: UInt32, scale: Double) {

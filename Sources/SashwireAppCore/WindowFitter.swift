@@ -49,7 +49,7 @@ actor WindowFitter {
 
     // How far, in points, a frame read back may be from the one asked for
     // and still count as put back: AppKit may round half points.
-    static let restoreTolerance = 1.0
+    private static let restoreTolerance = 1.0
 
     private enum Role {
         // Not counted yet: no fit was asked for.
