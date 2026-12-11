@@ -3,6 +3,10 @@ import SashwireCore
 /// What the session has set up and learned, whatever its pane shows: the
 /// picker or a window. Its steps update it; the cleanup reads it to undo
 /// exactly what was set up.
+///
+/// The session's panes sit in `layout`; what the focused one shows is
+/// `focusedPane`'s, and `shown`, `picker` and `launcher` are its (see
+/// `ShowPane.swift`). A session has one pane, filling the terminal.
 struct ShowState {
     /// How far setting up got, in order. The cleanup undoes every stage
     /// reached, newest first.
@@ -69,22 +73,15 @@ struct ShowState {
     /// The terminal's size when it was last drawn in.
     var terminal = TerminalSize(columns: 0, rows: 0, cellWidth: 0, cellHeight: 0)
 
-    /// The window the pane shows; nil while it shows none. The session
-    /// sets it once the app is asked to share the window and drops it when
-    /// the pane goes back to the picker; the cleanup hides one still set.
-    var shown: ShownWindow?
+    /// Where the session's panes are drawn, and which has focus.
+    var layout = PaneLayout(pane: ShowPane.firstID)
 
-    /// The window picker: the windows listed, the filter and the
-    /// selection. The pane shows it while no window is shown.
-    var picker = WindowPicker()
+    /// The pane with focus, which keys go to: the only pane.
+    var focusedPane = ShowPane(id: ShowPane.firstID)
 
     /// Turns what the terminal sends while the picker is up into picker
     /// commands. The session makes it for the input modes the probe found.
     var keys = PickerKeys(modes: InputModes(keyboard: .legacy, mouse: .cells))
-
-    /// The launch list, while the pane shows it in place of the window
-    /// list; nil otherwise. A fresh one each time Launch… is chosen.
-    var launcher: LaunchPicker?
 
     /// The requests that wait for the app's answer, and what the session
     /// holds back while a launch waits.

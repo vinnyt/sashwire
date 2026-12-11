@@ -88,7 +88,8 @@ struct ShowFlowTileTests {
             windowID: 42, sequence: 2, width: 32, height: 10, bytesPerRow: 128, dirtyRects: [],
             pixels: Data(repeating: 1, count: 1280))
         let placement = try #require(
-            ShowGeometry.placement(frameWidth: 32, frameHeight: 10, terminal: state.terminal))
+            ShowGeometry.placement(
+                frameWidth: 32, frameHeight: 10, in: .onePane(in: state.terminal)))
 
         await Self.show([Loop.frame(1), wide], flow, &state)
 

@@ -78,7 +78,7 @@ extension ShowFlowLoopTests {
             #expect(await outcome == ShowRig.quit)
             let terminal = TerminalSize(columns: 100, rows: 30, cellWidth: 10, cellHeight: 20)
             let placement = try #require(
-                ShowGeometry.placement(frameWidth: 16, frameHeight: 10, terminal: terminal))
+                ShowGeometry.placement(frameWidth: 16, frameHeight: 10, in: .onePane(in: terminal)))
             let expected = [
                 try Loop.drawing(Loop.frame(1)), Self.redraw(columns: 100),
                 try Loop.drawing(Loop.frame(1), at: placement),

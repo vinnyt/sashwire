@@ -247,8 +247,7 @@ struct ShowFlow {
         _ window: ResolvedWindow, client: ClientInfo, _ state: inout ShowState
     ) async throws(ShowEnd) {
         let size = try measure(&state)
-        guard let pane = ShowGeometry.paneSize(windowID: window.window.id, terminal: size)
-        else {
+        guard let pane = state.paneSize(windowID: window.window.id, in: size) else {
             throw .failed(.terminalTooSmall)
         }
 

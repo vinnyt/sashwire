@@ -40,17 +40,17 @@ public struct Placement: Equatable, Sendable {
     }
 }
 
-/// Where `sashwire show` draws: one pane filling the terminal, a title row
-/// above content that shows the window. Each frame is letterboxed in the
+/// Where `sashwire show` draws in a pane (`PaneFrame`): a title row above
+/// content that shows the window. Each frame is letterboxed in the
 /// content and centred, in whole cells:
 ///
 ///     t t t t t t t t   row 0: title
 ///     . . # # # # . .   rows 1…: content, the frame (#) centred
 ///     . . # # # # . .
+///
+/// A session's one pane fills the terminal; its frame comes from the
+/// session's layout (`ShowState.paneFrame(in:)`).
 public enum ShowGeometry {
-    /// The pane `show` draws in, the only one in its layout.
-    private static let paneID = PaneID(1)
-
     /// One cell's size: the terminal's pixels over its cells, rounded
     /// down. `nil` when either count is not positive or a side comes to
     /// less than a pixel, as when an SSH terminal reports 0 pixels.
@@ -68,13 +68,13 @@ public enum ShowGeometry {
         return size
     }
 
-    /// The content's size in pixels, which the window is resized to match.
-    /// `nil` when the terminal is below `PaneLimits` or its cell size is
+    /// `pane`'s content size in pixels, which the window is resized to
+    /// match. `nil` when the pane is below `PaneLimits` or its cell size is
     /// unknown (0), or a side has more pixels than `UInt32` holds.
-    public static func paneSize(windowID: UInt32, terminal: TerminalSize) -> PaneSize? {
-        guard let pixels = usablePane(in: terminal)?.contentPixels,
-            let width = UInt32(exactly: pixels.width),
-            let height = UInt32(exactly: pixels.height)
+    public static func paneSize(windowID: UInt32, in pane: PaneFrame) -> PaneSize? {
+        guard contentCell(of: pane) != nil,
+            let width = UInt32(exactly: pane.contentPixels.width),
+            let height = UInt32(exactly: pane.contentPixels.height)
         else {
             return nil
         }
@@ -82,16 +82,16 @@ public enum ShowGeometry {
         return PaneSize(windowID: windowID, pixelWidth: width, pixelHeight: height)
     }
 
-    /// The cells a `frameWidth` × `frameHeight` pixel frame covers: fitted
-    /// in the content keeping its aspect ratio, rounded to whole cells (at
-    /// least one, at most the content), and centred.
+    /// The cells a `frameWidth` × `frameHeight` pixel frame covers in
+    /// `pane`: fitted in its content keeping its aspect ratio, rounded to
+    /// whole cells (at least one, at most the content), and centred.
     ///
-    /// `nil` when the frame has no pixels on an axis, the terminal is below
+    /// `nil` when the frame has no pixels on an axis, the pane is below
     /// `PaneLimits`, or its cell size is unknown (0).
-    public static func placement(frameWidth: Int, frameHeight: Int, terminal: TerminalSize)
+    public static func placement(frameWidth: Int, frameHeight: Int, in pane: PaneFrame)
         -> Placement?
     {
-        guard frameWidth > 0, frameHeight > 0, let pane = usablePane(in: terminal) else {
+        guard frameWidth > 0, frameHeight > 0, let cell = contentCell(of: pane) else {
             return nil
         }
 
@@ -102,27 +102,28 @@ public enum ShowGeometry {
         let picture = CoordinateMapping.letterbox(
             Size(width: Double(frameWidth), height: Double(frameHeight)), in: area)
 
-        // `usablePane(in:)` checked the pixels are positive, so the cell
-        // sides are too.
         let cells = pane.content
-        let columns = wholeCells(
-            picture.size.width / Double(terminal.cellWidth), upTo: cells.columns)
-        let rows = wholeCells(picture.size.height / Double(terminal.cellHeight), upTo: cells.rows)
+        let columns = wholeCells(picture.size.width / Double(cell.width), upTo: cells.columns)
+        let rows = wholeCells(picture.size.height / Double(cell.height), upTo: cells.rows)
         return Placement(
             column: cells.column + (cells.columns - columns) / 2,
             row: cells.row + (cells.rows - rows) / 2, columns: columns, rows: rows)
     }
 
-    /// Where the pane is drawn in `terminal`, or `nil` when it can't show a
-    /// window: it is below `PaneLimits`, or the cell size is unknown so its
-    /// content has no pixels.
-    private static func usablePane(in terminal: TerminalSize) -> PaneFrame? {
-        guard let pane = PaneLayout(pane: paneID).frames(in: terminal).first, pane.isUsable,
-            pane.contentPixels.width > 0, pane.contentPixels.height > 0
-        else {
+    /// One cell of `pane`'s content: its pixels over its cells, which the
+    /// layout makes exact (800 pixels over 80 columns is 10). `nil` when the
+    /// pane can't show a window: it is below `PaneLimits`, or its content
+    /// has no cells or less than a pixel a cell, as while the terminal's
+    /// cell size is unknown (0).
+    private static func contentCell(of pane: PaneFrame) -> CellSize? {
+        guard pane.isUsable else {
             return nil
         }
-        return pane
+
+        let pixels = pane.contentPixels
+        return cellSize(
+            columns: pane.content.columns, rows: pane.content.rows, pixelWidth: pixels.width,
+            pixelHeight: pixels.height)
     }
 
     /// `cells` rounded to the nearest whole cell, from 1 to `limit`.

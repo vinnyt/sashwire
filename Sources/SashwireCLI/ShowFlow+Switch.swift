@@ -46,7 +46,7 @@ import SashwireCore
 // list, start the ticker.
 extension ShowFlow {
     /// Shows `window` in the pane in place of the picker; `origin` says
-    /// where it came from. With no usable pane (`ShowGeometry.paneSize`
+    /// where it came from. With no usable pane (`ShowState.paneSize`
     /// nil) the picker stays, with `WindowPicker.tooSmall` in its header:
     /// the launch list's start, whose app's window it was, ends with it.
     ///
@@ -69,8 +69,7 @@ extension ShowFlow {
         _ state: inout ShowState
     ) async throws(ShowEnd) {
         let windowID = window.window.id
-        guard let pane = ShowGeometry.paneSize(windowID: windowID, terminal: state.terminal)
-        else {
+        guard let pane = state.paneSize(windowID: windowID, in: state.terminal) else {
             if state.launcher == nil {
                 state.picker.note(PickerNotice(text: WindowPicker.tooSmall))
             } else {
@@ -136,8 +135,7 @@ extension ShowFlow {
     func showFollowed(
         _ window: ResolvedWindow, after closed: ShownWindow, _ state: inout ShowState
     ) async throws(ShowEnd) {
-        guard ShowGeometry.paneSize(windowID: window.window.id, terminal: state.terminal) != nil
-        else {
+        guard state.paneSize(windowID: window.window.id, in: state.terminal) != nil else {
             let notice = PickerNotice(text: WindowPicker.tooSmall)
             try await backToPicker(from: closed, notice: notice, &state)
             return

@@ -74,9 +74,12 @@ extension ShowFlow {
         case .inputIdle(let token):
             try await handleIdle(token, &state)
         case .frame(let frame):
+            // Read first: `shown` forwards to the focused pane, so writing
+            // through it holds all of `state`, which can't be read then.
+            let arrivedAt = state.eventPostedAt
             state.shown?.lastFrame = frame
-            state.shown?.lastFrameArrivedAt = state.eventPostedAt
-            try await draw(frame, arrivedAt: state.eventPostedAt, &state)
+            state.shown?.lastFrameArrivedAt = arrivedAt
+            try await draw(frame, arrivedAt: arrivedAt, &state)
         case .signal(.resize):
             try await resize(&state)
         case .tick(let token):
@@ -105,9 +108,9 @@ extension ShowFlow {
         guard
             !state.helpOpen,
             var shown = state.shown,
+            let pane = state.paneFrame(in: state.terminal),
             let placement = ShowGeometry.placement(
-                frameWidth: Int(frame.width), frameHeight: Int(frame.height),
-                terminal: state.terminal)
+                frameWidth: Int(frame.width), frameHeight: Int(frame.height), in: pane)
         else {
             return
         }
@@ -196,7 +199,7 @@ extension ShowFlow {
             FrameDrawing.deleteImages + TerminalControl.clearScreen
                 + shown.titleRow(columns: size.columns))
 
-        let pane = ShowGeometry.paneSize(windowID: shown.window.window.id, terminal: size)
+        let pane = state.paneSize(windowID: shown.window.window.id, in: size)
         if let pane, pane != shown.pane {
             await send(.resize(pane), &state)
         }

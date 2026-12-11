@@ -222,7 +222,10 @@ extension ShowFlow {
     private func pickStep(_ command: PickerCommand, _ state: inout ShowState)
         async throws(ShowEnd) -> PickStep
     {
-        if let outcome = state.launcher?.handle(command, terminalRows: state.terminal.rows) {
+        // Read first: `launcher` forwards to the focused pane, so changing
+        // it holds all of `state`, which can't be read then.
+        let rows = state.terminal.rows
+        if let outcome = state.launcher?.handle(command, terminalRows: rows) {
             return try await launchStep(outcome, &state)
         }
 
