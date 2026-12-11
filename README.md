@@ -516,7 +516,7 @@ lists the risks that remain. Please don't open a public issue.
 
 ## Not yet
 
-These are planned, and not in 1.0.0:
+These are planned, and not in 1.1.0:
 
 - **Splits:** several windows side by side, each in its own pane
   (prefix `|` and `-`).
