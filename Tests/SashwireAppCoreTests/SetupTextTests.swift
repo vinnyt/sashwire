@@ -25,7 +25,7 @@ struct SetupTextTests {
         arguments: [
             (SetupStep.screenRecording, "Screen Recording", "to show your windows"),
             (.reopen, "Reopen Sashwire", "to start using Screen Recording"),
-            (.accessibility, "Accessibility", "to type and click"),
+            (.accessibility, "Accessibility", "to type, click and resize"),
             (.remoteLogin, "Remote Login", "to connect over SSH"),
             (.commandLineTool, "Command-line tool", "to run sashwire over SSH"),
             (.done, "Ready", ""),
@@ -83,7 +83,8 @@ struct SetupTextTests {
     func accessibilityMessage() {
         #expect(
             SetupText.message(of: .accessibility)
-                == "Sashwire needs Accessibility to type and click into windows for you. "
+                == "Sashwire needs Accessibility to type and click into windows for you, "
+                + "and to resize the one you show to fit your terminal. "
                 + "It can't be used until this is on.")
     }
 

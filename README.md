@@ -446,8 +446,9 @@ Settings, and a small helper beside it holds Sashwire's icon. Drag the icon
 into the list, then turn Sashwire on; if Sashwire is already listed, just turn
 it on. Screen Recording takes effect once Sashwire reopens; the window has a
 button for that. An Accessibility step follows: Sashwire types and clicks
-into windows for you, so it can't be used until this is on either; **Not
-now** only closes the window. A Remote Login step
+into windows for you, and resizes the one you show to fit your terminal, so
+it can't be used until this is on either; **Not now** only closes the
+window. A Remote Login step
 makes sure the Mac accepts SSH connections. An optional last step offers the
 command-line tool; **Skip**, or closing the window, leaves it to
 **Install Command-Line Tool…** in the menu. **Set Up Sashwire…** in the menu
