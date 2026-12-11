@@ -42,7 +42,9 @@ struct SessionRig {
     let settings: FakeSettings
     let scanner: FakeAppScanner
     let launcher: FakeLauncher
+    let dependencies: SessionDependencies
     let session: AppSession
+    private let verifier: FakeVerifier.Answer
 
     // A session whose CLI sends `hello`, then `messages`, then `ending`.
     // The shared window is always focused unless `focus` says, and focus
@@ -94,7 +96,7 @@ struct SessionRig {
         let input = InputDependencies(
             poster: poster, focus: focus, sleeper: FakePollSleeper(.immediate),
             clock: FakeInputClock())
-        let dependencies = SessionDependencies(
+        dependencies = SessionDependencies(
             catalog: catalog,
             reader: self.reader,
             resizer: resizer,
@@ -111,9 +113,18 @@ struct SessionRig {
             launching: LaunchDependencies(scanner: scanner, launcher: launcher),
             heldRefusals: heldRefusals
         )
+        self.verifier = verifier
         session = AppSession(
             connection: self.connection, verifier: FakeVerifier(verifier),
             dependencies: dependencies)
+    }
+
+    // Another session of the same server, whose CLI speaks over
+    // `connection`: it has this rig's fakes and shares its app-wide state,
+    // as the app's sessions share theirs.
+    func session(over connection: FakeConnection) -> AppSession {
+        AppSession(
+            connection: connection, verifier: FakeVerifier(verifier), dependencies: dependencies)
     }
 
     // The CLI's script: `hello`, then `messages`.

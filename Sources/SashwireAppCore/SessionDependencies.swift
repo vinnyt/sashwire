@@ -48,6 +48,10 @@ public struct SessionDependencies: Sendable {
     /// The places for refused peers held open, shared by every session.
     public let heldRefusals: HeldRefusals
 
+    // The shared windows and their frames before they were fitted, shared
+    // by every session that shares these dependencies, as a server's do.
+    let fittedWindows = FittedWindows()
+
     /// Dependencies for a session. Every session of one server must share
     /// `heldRefusals`.
     public init(
@@ -82,5 +86,12 @@ public struct SessionDependencies: Sendable {
         self.input = input
         self.launching = launching
         self.heldRefusals = heldRefusals
+    }
+}
+
+extension SessionDependencies {
+    // What each share's `WindowFitter` uses.
+    var fitting: FitDependencies {
+        FitDependencies(resizer: resizer, windows: fittedWindows)
     }
 }

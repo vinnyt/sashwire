@@ -254,6 +254,33 @@ extension AppSessionTests {
             #expect(resizer.frame == Self.original)
         }
 
+        // A CLI still connected, as when the Mac hasn't noticed a dropped
+        // connection, while the same window is shown from a second one.
+        // The second's list reply means its show is done.
+        @Test("a second session showing the window leaves it, and it goes back after both")
+        func twoSessions() async {
+            let resizer = FakeResizer(window: Self.original)
+            let rig = Rig([.show(Rig.pane)], then: .staysOpen, resizer: resizer)
+            async let firstServed: Void = rig.session.run()
+            await resizer.waitForSets(1)
+            let other = FakeConnection(
+                Rig.opening([
+                    .show(PaneSize(windowID: 42, pixelWidth: 1000, pixelHeight: 580)),
+                    .listRequest,
+                ]), then: .staysOpen)
+            async let secondServed: Void = rig.session(over: other).run()
+            await other.waitForSent { $0.count == 2 }
+
+            rig.connection.hangUp()
+            await firstServed
+            #expect(resizer.sets == [Self.fitted])
+
+            other.hangUp()
+            await secondServed
+            #expect(resizer.sets == [Self.fitted, Self.original])
+            #expect(resizer.frame == Self.original)
+        }
+
         @Test("showing another window puts the first back before the next is fitted")
         func switchRestores() async {
             let notes = Fixtures.window(

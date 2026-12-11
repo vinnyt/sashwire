@@ -14,9 +14,7 @@ struct SessionStateTests {
         for id in UInt64(1)...3 {
             let (sink, _) = FrameSink.make()
             let wakeup = TrackerWakeup()
-            let fitter = WindowFitter(
-                target: FocusTarget(pid: 100, windowID: 42), display: AppCoreFixtures.main,
-                resizer: FakeResizer(), wakeup: wakeup)
+            let fitter = WindowFitterTests.fitter(FakeResizer(), wakeup: wakeup)
             let share = ActiveShare(
                 id: id, windowID: 42, stream: FakeStream(), sink: sink, wakeup: wakeup,
                 input: InjectorRig().injector, picture: SharePicture(backdrops: FakeBackdrops()),

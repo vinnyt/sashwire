@@ -17,11 +17,15 @@ struct WindowFitterTests {
     static let pane = PixelSize(width: 800, height: 460)
     static let fitted = Fixtures.rect(100, 100, 400, 230)
 
-    static func fitter(_ resizer: FakeResizer, wakeup: TrackerWakeup = TrackerWakeup())
-        -> WindowFitter
-    {
+    // A fitter of window 42 through `resizer`; fitters of one window share
+    // `windows`, as a server's sessions do.
+    static func fitter(
+        _ resizer: FakeResizer, wakeup: TrackerWakeup = TrackerWakeup(),
+        windows: FittedWindows = FittedWindows()
+    ) -> WindowFitter {
         WindowFitter(
-            target: target, display: PaneFitTests.display, resizer: resizer, wakeup: wakeup)
+            target: target, display: PaneFitTests.display, wakeup: wakeup,
+            using: FitDependencies(resizer: resizer, windows: windows))
     }
 
     // MARK: - Fitting

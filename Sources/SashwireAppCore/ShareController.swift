@@ -182,7 +182,7 @@ struct ShareController: Sendable {
             geometry: ShareGeometry(display: plan.display.frame, config: plan.config),
             dependencies: dependencies.input)
         let fitter = WindowFitter(
-            target: target, display: plan.display, resizer: dependencies.resizer, wakeup: wakeup)
+            target: target, display: plan.display, wakeup: wakeup, using: dependencies.fitting)
         let share = ActiveShare(
             id: id, windowID: windowID, stream: stream, sink: sink, wakeup: wakeup, input: input,
             picture: SharePicture(backdrops: dependencies.backdrops, start: plan.config),
