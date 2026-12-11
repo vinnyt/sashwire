@@ -351,8 +351,9 @@ Decisions (2026-12-10):
   but doesn't move the window in. Then the window goes back to its
   frame from before the first fit, even if moved by hand since.
 - **Putting back:** the frame read back must match within a point;
-  otherwise it is tried again, three tries 0.2 s apart, inside the 2 s
-  stop limit at quit. A window that has gone ends it. If every try fails,
+  otherwise it is tried again, three tries 0.2 s apart, meant to end
+  inside the 2 s stop limit at quit (a slow app may be cut short). A
+  window that has gone ends it. If every try fails,
   "window N not put back" is logged, and the frame is kept so the
   window's next share puts it back to it.
 - **Limits:** a crash leaves the window fitted; a quit puts it back only

@@ -39,11 +39,11 @@ struct FitDependencies: Sendable {
 /// even if it was moved by hand since. A window never changed is left
 /// alone; one that has gone needs nothing.
 actor WindowFitter {
-    // Where this share stands among the window's shares (`FittedWindows`).
     // How many times a restore tries to put the window back, and how long
-    // it waits between tries: 0.4 s of waits and three tries, each giving
-    // up on an app after Accessibility's 0.2 s timeout, fit well inside
-    // the app's 2 s limit for stopping at quit (`AppServer.stopLimit`).
+    // it waits between tries. Each Accessibility message to an app that
+    // doesn't answer gives up after 0.2 s, so for most apps three tries and
+    // 0.4 s of waits end inside the app's 2 s limit for stopping at quit
+    // (`AppServer.stopLimit`); a quit may cut a slow app's tries short.
     static let restoreTries = 3
     static let restoreWait: Duration = .milliseconds(200)
 
@@ -51,6 +51,7 @@ actor WindowFitter {
     // and still count as put back: AppKit may round half points.
     private static let restoreTolerance = 1.0
 
+    // Where this share stands among the window's shares (`FittedWindows`).
     private enum Role {
         // Not counted yet: no fit was asked for.
         case unjoined
