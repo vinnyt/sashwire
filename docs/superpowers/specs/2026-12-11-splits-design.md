@@ -1,6 +1,6 @@
 # Splits (#15) — design
 
-- Date: 2026-12-11. Issue: #15 (milestone 1.1). Builds on #10 (resize
+- Date: 2026-12-11. Issue: #15 (milestone 1.2). Builds on #10 (resize
   the shared window to fit its pane), described here as the baseline.
 - Status: ready for planning. The owner's decisions are binding; calls
   made for the owner, or in this design, are marked and open to change.
@@ -27,15 +27,15 @@ spec's goal 3 (spec :46-48), and the README lists it as not done yet.
    the focused pane.
 4. Each window fitted to its pane, at once, on split, close and
    terminal resize.
-5. A run with one pane looks and behaves as in 1.0.
+5. A run with one pane looks and behaves as in 1.1.
 
-## Non-goals (1.1)
+## Non-goals
 
 - Zoom: a pane filling the terminal for a while.
 - Resizing or equalising splits. Even halves only, so three panes side
   by side are 50/25/25.
-- Starting with several panes, or named layouts: #41 (1.2).
-- One capture stream per window shared by panes or runs: #9 (1.2).
+- Starting with several panes, or named layouts: #41.
+- One capture stream per window shared by panes or runs: #9.
   Splits don't need it: a run shows a window in one pane at a time.
 - Adaptive frame rate or scale: #8.
 - Rebinding keys, or changing the 4-pane warning: #7.
@@ -54,7 +54,7 @@ spec's goal 3 (spec :46-48), and the README lists it as not done yet.
   (spec :373-378).
 - One pane's drawing erases or covers another's: images, title rows,
   picker text.
-- Any change to a one-pane run of 1.0, other than prefix `|`, `-`, `o`,
+- Any change to a one-pane run of 1.1, other than prefix `|`, `-`, `o`,
   `x` and the arrows now acting, and the help listing them.
 
 ## Constraints
@@ -118,16 +118,16 @@ After the prefix (Ctrl-]):
   (`:158-170`). In the last pane `x` quits, like `q` (decided for the
   owner; open to change).
 - `q` quits the run, every pane. `w`, `?` and the prefix twice work as
-  in 1.0, in the focused pane.
+  in 1.1, in the focused pane.
 - A prefix armed in one pane never acts in another: a focus change by
   the mouse disarms it.
 
-Esc and Ctrl-C (owner): wherever 1.0 ends the run with them, they close
+Esc and Ctrl-C (owner): wherever 1.1 ends the run with them, they close
 the focused pane instead, and quit only in the last pane. Those places
 (`ShowFlow.swift:13-19`; `ShowFlow+Input.swift:100-139`, `:156-182`):
 Esc in a picker with no window to go back to; Ctrl-C in a picker or
 launch list, before a window's first frame, or while the pane waits for
-the app's new window. Esc that goes back does so as in 1.0. In a shown
+the app's new window. Esc that goes back does so as in 1.1. In a shown
 window both go to the window.
 
 Leaving a pane, by key or click, releases every key and button its
@@ -139,11 +139,11 @@ window holds, as terminal focus lost does (`InputForwarder.swift:129-130`).
   and refresh it; one list request serves every picker and hint.
 - **Window goes away** (closed, stopped at the Mac, moved display,
   capture failed, setup unfinished): only that pane changes, as the one
-  pane does in 1.0 (following the app's new window after a close, else
+  pane does in 1.1 (following the app's new window after a close, else
   its picker with the same notice and Esc). Other panes are untouched.
 - **Stop all sharing** (menu): every pane goes to its picker with
   "Sharing was stopped at the Mac." **Remote viewing turned off** still
-  ends the run, as in 1.0: no pane could show anything (decided in this
+  ends the run, as in 1.1: no pane could show anything (decided in this
   design; open to change).
 - **Same window in another pane** (owner): choosing it asks first, in
   the picker's notice row, for example "TextEdit is shown in another
@@ -162,7 +162,7 @@ window holds, as terminal focus lost does (`InputForwarder.swift:129-130`).
   in the picker. Decided for the owner (open to change): asked once per
   run, so after a `y` no pane asks again; no ceiling beyond the 10 × 3
   minimum; the 4 becomes a setting with #7. Moving a window never asks.
-- A launch picks its window as in 1.0, then the two rules above apply.
+- A launch picks its window as in 1.1, then the two rules above apply.
   The app runs one launch at a time (`AppSession.swift:20-24`); another
   pane's launch meanwhile is refused in that pane, with today's message.
 
@@ -177,7 +177,7 @@ window holds, as terminal focus lost does (`InputForwarder.swift:129-130`).
 - Wheel and pointer moves over an unfocused pane are ignored.
 - A button pressed in the focused pane keeps going to it until released,
   clamped to its picture's edge as today.
-- In a focused picker pane, clicks and the wheel work as in 1.0, rows
+- In a focused picker pane, clicks and the wheel work as in 1.1, rows
   counted from the pane's top, not the screen's
   (`PickerKeys.swift:170-195`).
 - Moving focus by keys raises the new pane's window too (decided in this
@@ -192,11 +192,11 @@ window holds, as terminal focus lost does (`InputForwarder.swift:129-130`).
 - A pane a terminal resize makes smaller than 10 × 3 (`isUsable` false,
   `LayoutTypes.swift:162-170`) keeps its window at its last size (no
   `resize`), draws no picture and says "too small" in its title row
-  until it is large enough. With one pane, as in 1.0, nothing says so.
+  until it is large enough. With one pane, as in 1.1, nothing says so.
 
 ### Look (owner)
 
-- **One pane:** exactly 1.0. No ●, no lines, no dimming.
+- **One pane:** exactly 1.1. No ●, no lines, no dimming.
 - **Title rows:** the text (window title with hint or notice, or the
   picker's first row), then ● in the focused pane only, then a line to
   the pane's right edge; a line cell may lead, as sketched. The text is
@@ -391,7 +391,7 @@ ship in one bundle (decided in this design).
   what waits (`ShowFlow+Switch.swift:157-206`, `:286-323`). Now replies
   match by id, nothing is held, and one list request is still out at a
   time. An error with a `windowID` goes to the pane showing it and is
-  handled there by code as 1.0 does (`ShowFlow+Switch.swift:254-286`).
+  handled there by code as 1.1 does (`ShowFlow+Switch.swift:254-286`).
 - **Input.** Today the prefix lives in each window's forwarder and,
   apart, in `PickerKeys` (`PickerKeys.swift:46-58`, `:89-95`). Now
   `PrefixKeys` decides `|`, `-`, arrows, `o` and `x` the same way for
@@ -443,7 +443,7 @@ change with the pull request that changes what they describe.
 1. **Panes inside, one on screen (refactor; nothing visible changes).**
    CLI: one-pane `PaneLayout` in `ShowState`, geometry from `PaneFrame`,
    drawing bounded to the pane, image id bands, frame and resize slots
-   per window. Tests: 1.0's behaviour tests pass; nothing drawn outside
+   per window. Tests: 1.1's behaviour tests pass; nothing drawn outside
    a pane; two windows' frames and resizes both kept.
 2. **Protocol 2 and several shares (nothing visible changes).** Wire,
    app, CLI id matching and keyed errors, no launch hold. Tests: changed
@@ -468,7 +468,7 @@ change with the pull request that changes what they describe.
 4. **Mouse across panes,** as in Mouse; tested in cell and pixel modes.
 5. **Look and cost:** lines, "too small", the unfocused frame cap, the
    5-pane question. Tests: line weight per cell for several layouts;
-   one pane draws as 1.0; unfocused frames at most every 200 ms and the
+   one pane draws as 1.1; unfocused frames at most every 200 ms and the
    last one drawn; the question once per run. By hand: focused echo with
    another pane busy, at 20 Mbit/s and 30 ms.
 6. **Same-app windows (app),** any time after 2. Tests: each tracker's
@@ -496,7 +496,7 @@ change with the pull request that changes what they describe.
 
 - #15: two windows side by side in Ghostty over SSH, both live, input
   only to the focused one; layout, focus and keys tested (increment 3).
-- All increments merged; a one-pane run behaves as 1.0; every window is
+- All increments merged; a one-pane run behaves as 1.1; every window is
   put back when its pane closes and when the run ends; the README's
   bindings and the main spec's Terminal UX, Input and Protocol sections
   describe splits and protocol 2.
