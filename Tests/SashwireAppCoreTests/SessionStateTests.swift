@@ -13,9 +13,14 @@ struct SessionStateTests {
             connection: FakeConnection([]), registry: ShareRegistry { _ in }, log: RecordingLog())
         for id in UInt64(1)...3 {
             let (sink, _) = FrameSink.make()
+            let wakeup = TrackerWakeup()
+            let fitter = WindowFitter(
+                target: FocusTarget(pid: 100, windowID: 42), display: AppCoreFixtures.main,
+                resizer: FakeResizer(), wakeup: wakeup)
             let share = ActiveShare(
-                id: id, windowID: 42, stream: FakeStream(), sink: sink, wakeup: TrackerWakeup(),
-                input: InjectorRig().injector, picture: SharePicture(backdrops: FakeBackdrops()),
+                id: id, windowID: 42, stream: FakeStream(), sink: sink, wakeup: wakeup,
+                input: InjectorRig().injector, fitter: fitter,
+                picture: SharePicture(backdrops: FakeBackdrops()),
                 pane: PixelSize(width: 800, height: 460))
             _ = await state.install(share) { _ in [{}, {}] }
             let installed = try #require(await state.take(.share(id)))

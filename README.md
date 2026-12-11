@@ -276,6 +276,15 @@ folders. Enter starts one and shows its first window. `sashwire launch`
 does the same from a script, printing how many windows the app has
 instead.
 
+The window on the Mac is resized to as many pixels as your pane has,
+so text stays sharp, and resized again when the pane changes. It moves
+only if it would no longer fit on its display, and never grows past the
+part of the display the menu bar and the Dock leave free. A window its
+app won't make that size, or one that can't be resized, is scaled to
+fit the pane and centred. When the window stops being shown, as when
+you switch windows, quit `sashwire` or the connection drops, it goes
+back where it was, at its old size.
+
 If a permission is turned off while a window is shown, the window gives
 way to the picker, which says to finish setup in place of the window
 list. For Accessibility that takes up to about 3 seconds, less if you
@@ -447,7 +456,7 @@ opens the window again.
 | Permission | Why |
 |---|---|
 | Screen Recording | to capture the windows you choose to share |
-| Accessibility | to type and click into them, and bring them to the front |
+| Accessibility | to type and click into them, bring them to the front, and resize them to fit your pane |
 
 Only Sashwire.app receives these permissions.
 **Don't grant Screen Recording to `sshd-keygen-wrapper` or to Terminal for
@@ -500,8 +509,6 @@ These are planned, and not in 1.0.0:
 - **Splits:** several windows side by side, each in its own pane
   (prefix `|` and `-`).
 - **The app's menu bar as a text menu** (prefix `m`).
-- **Resizing the window on the Mac to fit your pane.** Today the picture
-  is scaled to fit the pane, and centred.
 - **Saying so when the Mac is locked.**
 - **Lowering the frame rate to suit a slow link.**
 - **A config file** for the prefix and key bindings.

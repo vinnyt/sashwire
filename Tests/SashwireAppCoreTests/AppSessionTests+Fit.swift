@@ -1,0 +1,254 @@
+import Foundation
+import SashwireCore
+import SashwireTestSupport
+import Testing
+
+@testable import SashwireAppCore
+
+extension AppSessionTests {
+    // The shared window fitted to its pane through Accessibility, and put
+    // back. Window 42 starts 1440 × 900 points at (100, 100) on the 2×
+    // main display; an 800 × 460 pane fits it to 400 × 230 points there.
+    // The reader reports wherever the fake window is when it is read.
+    @Suite("App session: fitting the window to its pane", .timeLimit(.minutes(1)))
+    struct Fit {
+        static let original = Fixtures.w42.frame
+        static let fitted = Fixtures.rect(100, 100, 400, 230)
+
+        // Reads that find window 42 wherever `resizer` has it.
+        static func following(_ resizer: FakeResizer) -> [FakeReader.Answer] {
+            let read: @Sendable () -> WindowSnapshot? = {
+                resizer.frame.map { WindowSnapshot(frame: $0, displays: [Fixtures.main]) }
+            }
+            return [.reading(read)]
+        }
+
+        // How the window at `frame` is captured into the 800 × 460 pane.
+        static func config(_ frame: Rect) throws -> CaptureConfig {
+            try #require(
+                CaptureGeometry.configuration(
+                    window: frame, displays: [Fixtures.main],
+                    pane: PixelSize(width: 800, height: 460)))
+        }
+
+        // MARK: - Fitting
+
+        @Test("showing a window resizes it so its pixels match the pane")
+        func showFits() async {
+            let resizer = FakeResizer(window: Self.original)
+            let rig = Rig([.show(Rig.pane)], then: .staysOpen, resizer: resizer)
+            async let served: Void = rig.session.run()
+
+            await resizer.waitForSets(1)
+
+            #expect(resizer.sets == [Self.fitted])
+            #expect(resizer.targets.first == FocusTarget(pid: 100, windowID: 42))
+            rig.connection.hangUp()
+            await served
+        }
+
+        @Test("the capture follows the resized window, pixel for pixel")
+        func captureFollows() async throws {
+            let resizer = FakeResizer(window: Self.original)
+            let rig = Rig(
+                [.show(Rig.pane)], then: .staysOpen, reader: Self.following(resizer),
+                resizer: resizer)
+            async let served: Void = rig.session.run()
+            await rig.log.wait(for: .sharing(windowID: 42))
+            let stream = try rig.firstStart().stream
+
+            await stream.waitForApplies(1)
+
+            #expect(stream.applied == [try Self.config(Self.fitted)])
+            #expect(stream.applied.first?.outputSize == PixelSize(width: 800, height: 460))
+            rig.connection.hangUp()
+            await served
+        }
+
+        @Test("a resized pane resizes the window again")
+        func resizeFits() async {
+            let resizer = FakeResizer(window: Self.original)
+            let resized = PaneSize(windowID: 42, pixelWidth: 1000, pixelHeight: 580)
+            let rig = Rig([.show(Rig.pane)], then: .staysOpen, resizer: resizer)
+            async let served: Void = rig.session.run()
+            await resizer.waitForSets(1)
+
+            rig.connection.push(.resize(resized))
+            await resizer.waitForSets(2)
+
+            #expect(resizer.sets == [Self.fitted, Fixtures.rect(100, 100, 500, 290)])
+            rig.connection.hangUp()
+            await served
+        }
+
+        // Smaller than the pane, so the CLI letterboxes it.
+        @Test("a window held to its maximum size is captured pixel for pixel at that size")
+        func heldToMaximum() async throws {
+            let resizer = FakeResizer(
+                window: Self.original, maximum: Size(width: 300, height: 200))
+            let rig = Rig(
+                [.show(Rig.pane)], then: .staysOpen, reader: Self.following(resizer),
+                resizer: resizer)
+            async let served: Void = rig.session.run()
+            await rig.log.wait(for: .sharing(windowID: 42))
+            let stream = try rig.firstStart().stream
+
+            await stream.waitForApplies(1)
+
+            #expect(stream.applied.first?.outputSize == PixelSize(width: 600, height: 400))
+            rig.connection.hangUp()
+            await served
+        }
+
+        // 600 × 400 points are 1200 × 800 pixels, fitted to 690 × 460.
+        @Test("a window held to its minimum size is scaled to fit the pane")
+        func heldToMinimum() async throws {
+            let resizer = FakeResizer(
+                window: Self.original, minimum: Size(width: 600, height: 400))
+            let rig = Rig(
+                [.show(Rig.pane)], then: .staysOpen, reader: Self.following(resizer),
+                resizer: resizer)
+            async let served: Void = rig.session.run()
+            await rig.log.wait(for: .sharing(windowID: 42))
+            let stream = try rig.firstStart().stream
+
+            await stream.waitForApplies(1)
+
+            #expect(stream.applied == [try Self.config(Fixtures.rect(100, 100, 600, 400))])
+            #expect(stream.applied.first?.outputSize == PixelSize(width: 690, height: 460))
+            rig.connection.hangUp()
+            await served
+        }
+
+        @Test("a window of a fixed size is captured scaled to fit, as before, and left alone")
+        func fixedSize() async throws {
+            let resizer = FakeResizer(window: Self.original, isResizable: false)
+            let rig = Rig(
+                [.show(Rig.pane)], then: .staysOpen, reader: Self.following(resizer),
+                resizer: resizer)
+            async let served: Void = rig.session.run()
+            await resizer.readGate.waitForArrivals(1)
+
+            rig.connection.hangUp()
+            await served
+
+            #expect(try rig.firstStart().config == Rig.config(PixelSize(width: 800, height: 460)))
+            #expect(resizer.sets.isEmpty)
+            #expect(resizer.frame == Self.original)
+        }
+
+        // MARK: - Input after a fit
+
+        // The resized window is captured from (100, 100, 400, 230) into
+        // 800 × 460 frames: pixel (400, 230) is (300, 215) on screen.
+        @Test("a click after the window is resized lands where the resized window shows it")
+        func clickAfterFit() async throws {
+            let resizer = FakeResizer(window: Self.original)
+            let rig = Rig(
+                [.show(Rig.pane)], then: .staysOpen, reader: Self.following(resizer),
+                resizer: resizer)
+            async let served: Void = rig.session.run()
+            await rig.log.wait(for: .sharing(windowID: 42))
+            let start = try rig.firstStart()
+            await start.stream.waitForApplies(1)
+            let frame = Frame(
+                windowID: 42, sequence: 1, width: 800, height: 460, bytesPerRow: 3200,
+                dirtyRects: [], pixels: Data(count: 3200 * 460))
+
+            start.sink.deliver(frame)
+            await rig.connection.waitForSent { $0.contains(.frame(frame)) }
+            rig.connection.push(.input(Fixtures.mouse(.down, .left, at: Point(x: 400, y: 230))))
+            await rig.poster.waitForPosts(2)
+
+            #expect(
+                rig.poster.posted.last
+                    == Fixtures.postedMouse(
+                        .down, .left, at: Point(x: 300, y: 215), clickCount: 1))
+            rig.connection.hangUp()
+            await served
+        }
+
+        // MARK: - Putting the window back
+
+        @Test("hiding the window puts it back where and as large as it was")
+        func hideRestores() async {
+            let resizer = FakeResizer(window: Self.original)
+            let rig = Rig([.show(Rig.pane)], then: .staysOpen, resizer: resizer)
+            async let served: Void = rig.session.run()
+            await resizer.waitForSets(1)
+
+            rig.connection.push(.hide(windowID: 42))
+            await rig.log.wait(for: .stoppedSharing(windowID: 42))
+
+            #expect(resizer.sets == [Self.fitted, Self.original])
+            #expect(resizer.frame == Self.original)
+            rig.connection.hangUp()
+            await served
+        }
+
+        @Test("stopping all sharing at the Mac puts the window back")
+        func stopAllRestores() async {
+            let resizer = FakeResizer(window: Self.original)
+            let rig = Rig([.show(Rig.pane)], then: .staysOpen, resizer: resizer)
+            async let served: Void = rig.session.run()
+            await resizer.waitForSets(1)
+
+            await rig.registry.stopAll(.stoppedAtMac)
+
+            #expect(resizer.frame == Self.original)
+            rig.connection.hangUp()
+            await served
+        }
+
+        @Test("the session dropping puts the window back")
+        func disconnectRestores() async {
+            let resizer = FakeResizer(window: Self.original)
+            let rig = Rig([.show(Rig.pane)], then: .staysOpen, resizer: resizer)
+            async let served: Void = rig.session.run()
+            await resizer.waitForSets(1)
+
+            rig.connection.hangUp()
+            await served
+
+            #expect(resizer.sets == [Self.fitted, Self.original])
+            #expect(resizer.frame == Self.original)
+        }
+
+        // Quitting the app stops its server, which cancels every session.
+        @Test("cancelling the session, as quitting does, puts the window back")
+        func quitRestores() async {
+            let resizer = FakeResizer(window: Self.original)
+            let rig = Rig([.show(Rig.pane)], then: .staysOpen, resizer: resizer)
+            let running = Task { await rig.session.run() }
+            await resizer.waitForSets(1)
+
+            running.cancel()
+            await rig.connection.waitForClose()
+            rig.connection.hangUp()
+            await running.value
+
+            #expect(resizer.sets == [Self.fitted, Self.original])
+            #expect(resizer.frame == Self.original)
+        }
+
+        @Test("showing another window puts the first back before the next is fitted")
+        func switchRestores() async {
+            let notes = Fixtures.window(
+                id: 43, pid: 200, bundleID: "com.apple.Notes", appName: "Notes", title: "Groceries")
+            let resizer = FakeResizer(window: Self.original)
+            let rig = Rig(
+                [.show(Rig.pane)], then: .staysOpen,
+                catalog: FakeCatalog([Fixtures.w42, notes]), resizer: resizer)
+            async let served: Void = rig.session.run()
+            await resizer.waitForSets(1)
+
+            rig.connection.push(.show(PaneSize(windowID: 43, pixelWidth: 800, pixelHeight: 460)))
+            await resizer.waitForSets(3)
+
+            #expect(resizer.sets.prefix(2) == [Self.fitted, Self.original])
+            #expect(resizer.targets.map(\.windowID) == [42, 42, 42, 43, 43])
+            rig.connection.hangUp()
+            await served
+        }
+    }
+}

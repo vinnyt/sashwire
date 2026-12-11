@@ -1,10 +1,11 @@
 import AppKit
 import SashwireAppCore
+import SashwireCore
 
-/// Keeps a `ScreenScaleCache` filled from AppKit's screens: read once on
-/// `start()`, then again each time the screens change
-/// (`NSApplication.didChangeScreenParametersNotification`). AppKit is read
-/// on the main thread only; sessions read the cache.
+/// Keeps a `ScreenScaleCache` filled from AppKit's screens, their scales
+/// and visible frames: read once on `start()`, then again each time the
+/// screens change (`NSApplication.didChangeScreenParametersNotification`).
+/// AppKit is read on the main thread only; sessions read the cache.
 @MainActor
 public final class ScreenScaleWatcher {
     // An `NSScreen`'s `deviceDescription` key for its display ID.
@@ -36,14 +37,19 @@ public final class ScreenScaleWatcher {
         cache.update(screenScales())
     }
 
-    // Each screen's display ID and pixels per point, in AppKit's order.
+    // Each screen's display ID, pixels per point and visible frame, in
+    // AppKit's order. The first screen is the primary one, which AppKit
+    // measures from.
     private static func screenScales() -> [ScreenScale] {
-        NSScreen.screens.compactMap { screen in
+        let primaryHeight = Double(NSScreen.screens.first?.frame.height ?? 0)
+        return NSScreen.screens.compactMap { screen in
             guard let number = screen.deviceDescription[screenNumberKey] as? NSNumber else {
                 return nil
             }
 
-            return ScreenScale(displayID: number.uint32Value, scale: screen.backingScaleFactor)
+            return ScreenScale(
+                displayID: number.uint32Value, scale: screen.backingScaleFactor,
+                appKitVisibleFrame: Rect(screen.visibleFrame), primaryHeight: primaryHeight)
         }
     }
 }

@@ -8,6 +8,9 @@ public struct SessionDependencies: Sendable {
     /// Reads where a shared window is.
     public let reader: any WindowFrameReading
 
+    /// Moves and resizes a shared window to fit its pane, and back.
+    public let resizer: any WindowResizing
+
     /// Starts captures.
     public let capture: any CaptureService
 
@@ -50,6 +53,7 @@ public struct SessionDependencies: Sendable {
     public init(
         catalog: any WindowCatalog,
         reader: any WindowFrameReading,
+        resizer: any WindowResizing,
         capture: any CaptureService,
         backdrops: any BackdropMaking,
         permissions: any PermissionReading,
@@ -65,6 +69,7 @@ public struct SessionDependencies: Sendable {
     ) {
         self.catalog = catalog
         self.reader = reader
+        self.resizer = resizer
         self.capture = capture
         self.backdrops = backdrops
         self.permissions = permissions

@@ -506,7 +506,9 @@ child's parent unique ID (`p_puniqueid`) with its parent's unique ID
   `unsafeBitCast` to `SecStaticCode` (in C both are pointers to the
   same `__SecCode` type, and the call takes either); and CasementMac
   passes Accessibility out-parameters (`AXUIElementCopyAttributeValue`,
-  `AXValueGetValue`, `AXUIElementGetPid`) the same way and typed text to
+  `AXValueGetValue`, `AXUIElementGetPid`,
+  `AXUIElementIsAttributeSettable`) the same way, a point or size to
+  `AXValueCreate`, which copies it, and typed text to
   `CGEvent.keyboardSetUnicodeString` as a Swift array; and
   `PixelConversion` (SashwireCore) passes a frame's bytes and the output
   buffer to Accelerate's `vImageConvert_BGRA8888toRGB888` from

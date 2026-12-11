@@ -9,10 +9,34 @@ public struct ScreenScale: Equatable, Sendable {
     /// Pixels per point, such as 2 on a Retina display.
     public let scale: Double
 
+    /// The part of the screen windows go in, without the menu bar and the
+    /// Dock, in global points; nil when it isn't known.
+    public let visibleFrame: Rect?
+
     /// The screen showing display `displayID` at `scale` pixels per point.
     public init(displayID: UInt32, scale: Double) {
         self.displayID = displayID
         self.scale = scale
+        visibleFrame = nil
+    }
+
+    /// The screen showing display `displayID` at `scale` pixels per point,
+    /// whose visible frame AppKit gives as `appKitVisibleFrame`: measured
+    /// from the bottom-left corner of the primary screen, `primaryHeight`
+    /// points tall, y up.
+    public init(
+        displayID: UInt32, scale: Double, appKitVisibleFrame: Rect, primaryHeight: Double
+    ) {
+        self.displayID = displayID
+        self.scale = scale
+
+        // Global points measure from the primary screen's top-left corner,
+        // y down: a frame's top is the primary screen's height less its
+        // AppKit top.
+        let appKitTop = appKitVisibleFrame.origin.y + appKitVisibleFrame.size.height
+        visibleFrame = Rect(
+            origin: Point(x: appKitVisibleFrame.origin.x, y: primaryHeight - appKitTop),
+            size: appKitVisibleFrame.size)
     }
 }
 
@@ -25,15 +49,17 @@ public struct ScreenScales: Equatable, Sendable {
         self.screens = screens
     }
 
-    /// Display `id`, covering `frame`, at the scale of the first screen
-    /// showing it. Nil when no screen shows it: its scale is unknown, so
-    /// it is left out of the displays a window can be captured on.
+    /// Display `id`, covering `frame`, at the scale and with the visible
+    /// frame of the first screen showing it. Nil when no screen shows it:
+    /// its scale is unknown, so it is left out of the displays a window
+    /// can be captured on.
     public func displayInfo(id: UInt32, frame: Rect) -> DisplayInfo? {
         guard let screen = screens.first(where: { $0.displayID == id }) else {
             return nil
         }
 
-        return DisplayInfo(id: id, frame: frame, scale: screen.scale)
+        return DisplayInfo(
+            id: id, frame: frame, scale: screen.scale, visibleFrame: screen.visibleFrame)
     }
 }
 

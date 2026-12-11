@@ -31,6 +31,7 @@ struct AppServerTests {
             let dependencies = SessionDependencies(
                 catalog: FakeCatalog([Fixtures.w42]),
                 reader: FakeReader([]),
+                resizer: FakeResizer(),
                 capture: FakeCapture(),
                 backdrops: FakeBackdrops(),
                 permissions: FakePermissions(),

@@ -1,24 +1,19 @@
 import SashwireCore
 
-// A request refused, with the reply that says why.
-struct Refusal: Error {
-    let reply: ErrorReply
+// A share that passed the checks: the window, how to capture it, the
+// display it is captured on and the pane.
+private struct SharePlan {
+    let window: CatalogWindow
+    let config: CaptureConfig
+    let display: DisplayInfo
+    let pane: PixelSize
 }
 
-// Starts, changes and ends a session's share: the window it captures, the
-// task sending its frames, the task following the window and the injector
-// posting the CLI's input into it. Each share is stopped once, by whoever
-// takes it from `SessionState`.
+// Starts, changes and ends a session's share: the window it captures and
+// fits to the pane, the task sending its frames, the task following the
+// window and the injector posting the CLI's input into it. Each share is
+// stopped once, by whoever takes it from `SessionState`.
 struct ShareController: Sendable {
-    // A share that passed the checks: the window, how to capture it, the
-    // frame of the display it is captured on (global points) and the pane.
-    private struct SharePlan {
-        let window: CatalogWindow
-        let config: CaptureConfig
-        let display: Rect
-        let pane: PixelSize
-    }
-
     private let connection: any Connection
     private let dependencies: SessionDependencies
     private let state: SessionState
@@ -44,12 +39,12 @@ struct ShareController: Sendable {
         try await startSharing(plan)
     }
 
-    // Fits the capture to a resized pane: records the pane and wakes the
-    // share's tracker, which reads it and the window at once and applies
-    // what changed, as it does at each poll. A pane with no pixels is
-    // refused and the capture keeps its configuration. A resize for a
-    // window other than the shared one is ignored: the CLI may have sent
-    // it before its `show` of another window arrived.
+    // Fits the capture and the window to a resized pane: records the pane,
+    // wakes the share's tracker, which reads it and the window at once and
+    // applies what changed, then fits the window (`WindowFitter`). A pane
+    // with no pixels is refused and the capture keeps its configuration. A
+    // resize for a window other than the shared one is ignored: the CLI may
+    // have sent it before its `show` of another window arrived.
     func resize(_ request: PaneSize) async throws(Refusal) {
         let pane = try Self.usableSize(of: request)
         guard let share = await state.resize(request.windowID, to: pane) else {
@@ -57,6 +52,7 @@ struct ShareController: Sendable {
         }
 
         share.wakeup.signal()
+        await share.fitter.fit(to: pane)
     }
 
     // Stops sharing window `windowID`; any other window is ignored.
@@ -105,8 +101,7 @@ struct ShareController: Sendable {
         try gate.require()
         let window = try await listedWindow(request.windowID)
         let placed = try await placement(of: window.id, in: pane)
-        return SharePlan(
-            window: window, config: placed.config, display: placed.display, pane: pane)
+        return SharePlan(window: window, config: placed.config, display: placed.display, pane: pane)
     }
 
     // Window `windowID`, if `CatalogFilter` would list it.
@@ -129,9 +124,9 @@ struct ShareController: Sendable {
     }
 
     // How to capture window `windowID` where it is now into `pane`, and
-    // the frame of the display it is captured on.
+    // the display it is captured on.
     private func placement(of windowID: UInt32, in pane: PixelSize) async throws(Refusal)
-        -> (config: CaptureConfig, display: Rect)
+        -> (config: CaptureConfig, display: DisplayInfo)
     {
         let snapshot: WindowSnapshot?
         do throws(CatalogError) {
@@ -148,15 +143,15 @@ struct ShareController: Sendable {
             throw Refusal(reply: SessionReplies.noSuchWindow(windowID))
         }
 
-        return (config, display.frame)
+        return (config, display)
     }
 
     // Starts capturing the planned window, adds it to the registry and
     // makes it the share, with a task sending its frames, one following
-    // the window and an injector for its input. If the session ends
-    // meanwhile, the share stops at once; if the registry stopped it, or
-    // remote viewing went off, meanwhile, it stops once installed, and
-    // the CLI is told why.
+    // the window and an injector for its input; then fits the window to
+    // the pane. If the session ends meanwhile, the share stops at once; if
+    // the registry stopped it, or remote viewing went off, meanwhile, it
+    // stops once installed, and the CLI is told why.
     private func startSharing(_ plan: SharePlan) async throws(Refusal) {
         let windowID = plan.window.id
         let (sink, events) = FrameSink.make()
@@ -180,13 +175,17 @@ struct ShareController: Sendable {
         let id = await register(plan.window, stoppedThrough: slot)
         dependencies.log.record(.sharing(windowID: windowID))
 
+        let target = FocusTarget(pid: plan.window.appPID, windowID: windowID)
+        let wakeup = TrackerWakeup()
         let input = InputInjector(
-            target: FocusTarget(pid: plan.window.appPID, windowID: windowID),
-            geometry: ShareGeometry(display: plan.display, config: plan.config),
+            target: target,
+            geometry: ShareGeometry(display: plan.display.frame, config: plan.config),
             dependencies: dependencies.input)
+        let fitter = WindowFitter(
+            target: target, display: plan.display, resizer: dependencies.resizer, wakeup: wakeup)
         let share = ActiveShare(
-            id: id, windowID: windowID, stream: stream, sink: sink, wakeup: TrackerWakeup(),
-            input: input,
+            id: id, windowID: windowID, stream: stream, sink: sink, wakeup: wakeup, input: input,
+            fitter: fitter,
             picture: SharePicture(backdrops: dependencies.backdrops, start: plan.config),
             pane: plan.pane)
         let refused = await state.install(share) { [self] installed in
@@ -209,6 +208,8 @@ struct ShareController: Sendable {
         if dependencies.settings.remoteViewing() != .allowed {
             await endShare(id, telling: SessionReplies.remoteViewingOff)
         }
+
+        await fitter.fit(to: plan.pane)
     }
 
     // Adds `window` to the registry and returns the share's ID. The

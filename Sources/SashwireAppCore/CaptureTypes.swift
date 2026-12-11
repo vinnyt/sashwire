@@ -26,11 +26,17 @@ public struct DisplayInfo: Equatable, Sendable {
     /// Pixels per point, such as 2 on a Retina display.
     public let scale: Double
 
-    /// Display `id`, covering `frame` at `scale` pixels per point.
-    public init(id: UInt32, frame: Rect, scale: Double) {
+    /// The part of the display windows go in, without the menu bar and
+    /// the Dock, in global points: `frame` when it isn't known.
+    public let visibleFrame: Rect
+
+    /// Display `id`, covering `frame` at `scale` pixels per point, whose
+    /// windows go in `visibleFrame`, if known.
+    public init(id: UInt32, frame: Rect, scale: Double, visibleFrame: Rect? = nil) {
         self.id = id
         self.frame = frame
         self.scale = scale
+        self.visibleFrame = visibleFrame ?? frame
     }
 }
 

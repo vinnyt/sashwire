@@ -36,6 +36,43 @@ struct ScreenScalesTests {
                 == DisplayInfo(id: 2, frame: external, scale: 1))
     }
 
+    // AppKit measures from the primary screen's bottom-left corner, y up:
+    // the built-in screen's 37-point menu bar is at its top, and the
+    // external one's 80-point Dock at its bottom.
+    @Test("a display gets its screen's visible frame, turned to global points")
+    func visibleFrameOfItsScreen() {
+        let cache = ScreenScaleCache()
+        cache.update([
+            ScreenScale(
+                displayID: 1, scale: 2,
+                appKitVisibleFrame: Rect(
+                    origin: Point(x: 0, y: 0), size: Size(width: 1512, height: 945)),
+                primaryHeight: 982),
+            ScreenScale(
+                displayID: 2, scale: 1,
+                appKitVisibleFrame: Rect(
+                    origin: Point(x: 1512, y: -18), size: Size(width: 1920, height: 1000)),
+                primaryHeight: 982),
+        ])
+
+        let screens = cache.current()
+
+        #expect(
+            screens.displayInfo(id: 1, frame: builtIn)?.visibleFrame
+                == Rect(origin: Point(x: 0, y: 37), size: Size(width: 1512, height: 945)))
+        #expect(
+            screens.displayInfo(id: 2, frame: external)?.visibleFrame
+                == Rect(origin: Point(x: 1512, y: 0), size: Size(width: 1920, height: 1000)))
+    }
+
+    @Test("a screen whose visible frame isn't known leaves the display's whole frame")
+    func visibleFrameUnknown() {
+        let cache = ScreenScaleCache()
+        cache.update([ScreenScale(displayID: 1, scale: 2)])
+
+        #expect(cache.current().displayInfo(id: 1, frame: builtIn)?.visibleFrame == builtIn)
+    }
+
     @Test("a display no screen shows is left out: its scale is unknown")
     func unknownDisplayLeftOut() {
         let cache = ScreenScaleCache()

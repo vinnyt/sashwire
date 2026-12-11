@@ -12,6 +12,10 @@ public final class FakeReader: WindowFrameReading {
         /// Reading the window fails with this error.
         case failure(CatalogError)
 
+        /// The window is where this says when it is read; nil means it is
+        /// gone.
+        case reading(@Sendable () -> WindowSnapshot?)
+
         /// The reading task is cancelled during the read, as when the
         /// session stops capture meanwhile; then `answer` is given.
         indirect case cancelling(Answer)
@@ -54,6 +58,8 @@ public final class FakeReader: WindowFrameReading {
             return snapshot
         case .failure(let error):
             throw error
+        case .reading(let read):
+            return read()
         case .cancelling(let next):
             withUnsafeCurrentTask { $0?.cancel() }
             return try give(next)
