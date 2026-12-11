@@ -120,7 +120,7 @@ actor AppLink {
 
     /// What a read that threw `error` means: `.versionMismatch` for a peer
     /// of another protocol version, `.connectionLost` for anything else.
-    private static func failure(reading error: any Error) -> CLIFailure {
+    static func failure(reading error: any Error) -> CLIFailure {
         guard case .versionMismatch(let peer) = error as? WireError else {
             return .connectionLost
         }

@@ -53,15 +53,25 @@ struct AnswerLimitTests {
         #expect(link.closeCount == 0)
     }
 
+    // The time runs out only once the request's send has started, so it
+    // ends a send under way, not one that never began.
     @Test("a request still being sent when the time is up ends too")
     func heldSendEnds() async {
         let link = FakeLink([], then: .staysOpen, sending: .heldAfter(0))
         let appLink = AppLink(link)
+        let timer = FakeSleeper(.stepped)
+        let limit = AnswerLimit(timer: timer)
+        let answering = Task {
+            try await limit.answer(from: appLink) { () throws(CLIFailure) in
+                try await appLink.windows()
+            }
+        }
+
+        await link.waitForAttempted { $0 == [.listRequest] }
+        timer.advance()
 
         await #expect(throws: CLIFailure.noAnswer) {
-            try await AnswerLimit(timer: FakeSleeper(.immediate)).answer(from: appLink) {
-                () throws(CLIFailure) in try await appLink.windows()
-            }
+            try await answering.value
         }
         #expect(link.attempted == [.listRequest])
         #expect(link.sent.isEmpty)

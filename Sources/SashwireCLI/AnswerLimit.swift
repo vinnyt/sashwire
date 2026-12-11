@@ -1,10 +1,10 @@
 import SashwireCore
 
-/// The longest `sashwire` waits for each answer from Sashwire.app before a
-/// session is on screen: the app's hello as the connection is checked, the
-/// window list `sashwire list` prints and `sashwire show` finds its window
-/// in, and `sashwire launch`'s installed apps and launch. A session, once
-/// on screen, streams with no limit.
+/// The longest `sashwire` waits for each answer from Sashwire.app until it
+/// takes over the terminal: the app's hello as the connection is checked,
+/// the window list `sashwire list` prints and `sashwire show` finds its
+/// window in, and `sashwire launch`'s installed apps and launch. Once it
+/// has the terminal, nothing is limited.
 ///
 ///     request ── answered in time ─────────────────────> the answer
 ///        └─ `duration` passes -> close the link -> `.noAnswer`

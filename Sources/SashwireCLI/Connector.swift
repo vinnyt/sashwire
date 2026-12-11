@@ -115,9 +115,8 @@ public struct Connector: Sendable {
             throw .untrustedServer
         }
 
-        let hello = try await firstMessage(of: server.link)
-        // At once: the reading now names whoever wrote that message.
-        guard let answered = server.peer.reading() else {
+        let (hello, answered) = try await firstMessage(of: server)
+        guard let answered else {
             await server.link.close()
             throw .closedBeforeCheck
         }
@@ -130,20 +129,44 @@ public struct Connector: Sendable {
         return VerifiedLink(server.link, first: hello)
     }
 
-    // The app's first message, read through an `AppLink`: it reports
-    // failures as the flows do, and closes `link` only once, though the
-    // limit may close it first. A read that fails or doesn't end within
-    // `AnswerLimit.duration` closes `link`; nothing has been sent.
-    private func firstMessage(of link: any ServerLink) async throws(CLIFailure) -> Message {
-        let reader = AppLink(link)
+    // The app's first message, and the server's end read again as it
+    // comes in. A read that fails, or doesn't end within
+    // `AnswerLimit.duration`, closes the link and is reported as `AppLink`
+    // reports it; nothing has been sent. The link is closed through an
+    // `AppLink`, which closes it only once, though the limit may close it
+    // first.
+    private func firstMessage(of server: ConnectedServer) async throws(CLIFailure)
+        -> (Message, ServerReading?)
+    {
+        let closer = AppLink(server.link)
         do throws(CLIFailure) {
-            return try await AnswerLimit(timer: environment.answerTimer).answer(from: reader) {
-                () throws(CLIFailure) in try await reader.next()
+            return try await AnswerLimit(timer: environment.answerTimer).answer(from: closer) {
+                () throws(CLIFailure) in
+                let hello = try await Self.read(server.link)
+                // At once, before even the limit's timer is stopped: the
+                // reading now names whoever wrote that message.
+                return (hello, server.peer.reading())
             }
         } catch {
-            await reader.close()
+            await closer.close()
             throw error
         }
+    }
+
+    // The next message on `link`, its failures as `AppLink` reports them.
+    private static func read(_ link: any ServerLink) async throws(CLIFailure) -> Message {
+        let received: Message?
+        do {
+            received = try await link.receive()
+        } catch {
+            throw AppLink.failure(reading: error)
+        }
+
+        guard let received else {
+            throw .serverClosed
+        }
+
+        return received
     }
 }
 

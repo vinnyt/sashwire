@@ -189,8 +189,8 @@ struct LaunchFlowTests {
     ]
 
     // The limit times each answer: the hello, which is in at once, then
-    // each request's reply. Stepping the last of those sleeps runs its
-    // time out.
+    // each request's reply. Stepping the last of those sleeps, once its
+    // request is sent, runs its time out.
     @Test("an app that doesn't answer a request in time is given up on", arguments: unanswered)
     func noAnswerInTime(unanswered: Unanswered) async {
         let link = FakeLink(unanswered.script, then: .staysOpen)
@@ -202,6 +202,8 @@ struct LaunchFlowTests {
         // One for the hello, one for each request sent.
         let waits = unanswered.sent.count
         await answerTimer.waitForParks(waits)
+        let sent = unanswered.sent
+        await link.waitForSent { $0 == sent }
         answerTimer.advance()
 
         #expect(await outcome == CLIRunner.outcome(for: .noAnswer))

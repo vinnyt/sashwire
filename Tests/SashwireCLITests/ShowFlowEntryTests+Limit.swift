@@ -12,7 +12,8 @@ extension ShowFlowEntryTests {
     @Suite("Show flow: answer limit", .timeLimit(.minutes(1)))
     struct AnswerWaits {
         // The limit's first sleep times the hello, which is in at once;
-        // its second, the list. Stepping that one runs the time out.
+        // its second, the list. Stepping that one, once the request is
+        // sent, runs the time out.
         @Test("a show whose app doesn't answer the window lookup in time is given up on")
         func noListInTime() async {
             let link = FakeLink([.message(.hello(.current))], then: .staysOpen)
@@ -27,6 +28,7 @@ extension ShowFlowEntryTests {
             async let outcome = CLIRunner.run(["show", "Safari"], environment: environment)
 
             await answerTimer.waitForParks(2)
+            await link.waitForSent { $0 == [.hello(.current), .listRequest] }
             answerTimer.advance()
 
             #expect(await outcome == ShowRig.failure(CLIFailure.noAnswer.message))
