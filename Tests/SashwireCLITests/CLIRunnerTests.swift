@@ -116,6 +116,31 @@ struct CLIRunnerTests {
         #expect(link.sent.last == .launch(notes.target))
     }
 
+    // SIGINT ends the process unless the CLI watches it, which only a
+    // session does, once it has the terminal. So while a command waits for
+    // the app, Ctrl-C ends it as ever; otherwise the limit ends the wait.
+    @Test(
+        "every command gives up on an app that sends no hello, watching no signals meanwhile",
+        arguments: [["list"], ["launch", "Notes"], ["show", "Safari"], []]
+    )
+    func noHelloInTime(arguments: [String]) async {
+        let link = FakeLink([], then: .staysOpen)
+        let answerTimer = FakeSleeper(.immediate)
+        let terminal = FakeTerminal(.size(ShowRig.fullSize))
+        let environment = EnvironmentFixtures.environment(
+            EnvironmentFixtures.connecting(to: link), answerTimer: answerTimer,
+            terminal: terminal)
+
+        let outcome = await CLIRunner.run(arguments, environment: environment)
+
+        #expect(outcome == CLIRunner.outcome(for: .noAnswer))
+        #expect(outcome.exitCode.rawValue == 1)
+        #expect(answerTimer.recorded == [AnswerLimit.duration])
+        #expect(terminal.calls.isEmpty)
+        #expect(link.attempted.isEmpty)
+        #expect(link.closeCount == 1)
+    }
+
     @Test("a failure prints its message after the tool's name and exits with failure")
     func failureOutcome() {
         let outcome = CLIRunner.outcome(for: .serverClosed)

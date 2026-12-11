@@ -24,17 +24,20 @@ struct ConnectorTests {
         .connects(ConnectedServer(link: link, peer: FakeServerPeer(readings, link: link)))
     }
 
-    // A connector for user 501 running a CLI outside the app bundle.
+    // A connector for user 501 running a CLI outside the app bundle, whose
+    // wait for the app's hello is timed by `answerTimer`.
     private static func connector(
         _ transport: FakeTransport,
         runner: FakeRunner = FakeRunner([0]),
-        sleeper: FakeSleeper = FakeSleeper(.immediate)
+        sleeper: FakeSleeper = FakeSleeper(.immediate),
+        answerTimer: FakeSleeper = FakeSleeper(.never)
     ) -> Connector {
         Connector(
             environment: CLIEnvironment(
                 transport: transport,
                 runner: runner,
                 sleeper: sleeper,
+                answerTimer: answerTimer,
                 stopwatch: FakeStopwatch(),
                 timingLog: RecordingTimingLog(),
                 terminal: FakeTerminal(.notATerminal),
@@ -137,6 +140,20 @@ struct ConnectorTests {
             try await Self.connector(transport, sleeper: FakeSleeper(.failing)).connect()
         }
         #expect(transport.attempts == 1)
+    }
+
+    @Test("an app that sends no hello within the limit is given up on, nothing sent")
+    func noHelloInTime() async {
+        let link = FakeLink([], then: .staysOpen)
+        let answerTimer = FakeSleeper(.immediate)
+        let transport = FakeTransport([Self.server(link)])
+
+        await #expect(throws: CLIFailure.noAnswer) {
+            try await Self.connector(transport, answerTimer: answerTimer).connect()
+        }
+        #expect(answerTimer.recorded == [AnswerLimit.duration])
+        #expect(link.attempted.isEmpty)
+        #expect(link.closeCount == 1)
     }
 
     @Test(

@@ -235,6 +235,11 @@ emphasis on individual windows rather than the desktop supports it.
 - Talks only to the socket; never calls capture or input APIs. If the
   app isn't running, it tries to start it (`open -a Casement`), otherwise
   prints how to.
+- Until a session is on screen, waits at most 30 seconds for each of the
+  app's answers (its hello, the window list, the installed apps, a
+  launch): a little above the app's own 20-second launch limit. Past
+  that it says the app didn't answer and exits with status 1, so a
+  script never hangs on a stuck app. A session's stream has no limit.
 - Owns the terminal: raw mode, alternate screen, Kitty graphics output,
   key and mouse parsing, pane layout, prefix-key state machine, picker,
   one title row per pane.

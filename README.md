@@ -276,6 +276,12 @@ folders. Enter starts one and shows its first window. `sashwire launch`
 does the same from a script, printing how many windows the app has
 instead.
 
+Until a window or the picker is on screen, `sashwire` waits at most 30
+seconds for each answer from Sashwire.app, a little longer than its
+slowest answer, a launch, takes. If the app doesn't answer in time,
+`sashwire` says so and exits with status 1, so a script never hangs on a
+stuck app.
+
 If a permission is turned off while a window is shown, the window gives
 way to the picker, which says to finish setup in place of the window
 list. For Accessibility that takes up to about 3 seconds, less if you

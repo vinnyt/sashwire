@@ -229,7 +229,8 @@ struct ShowFlowEntryTests {
         let terminal = FakeTerminal(.size(Rig.fullSize))
         let environment = CLIEnvironment(
             transport: FakeTransport([], then: .failed), runner: FakeRunner([]),
-            sleeper: FakeSleeper(.never), stopwatch: FakeStopwatch(),
+            sleeper: FakeSleeper(.never), answerTimer: FakeSleeper(.never),
+            stopwatch: FakeStopwatch(),
             timingLog: RecordingTimingLog(), terminal: terminal,
             sshConnection: nil,
             resolvedExecutable: nil, userID: EnvironmentFixtures.userID)

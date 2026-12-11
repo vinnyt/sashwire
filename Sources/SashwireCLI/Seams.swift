@@ -189,6 +189,11 @@ public struct CLIEnvironment: Sendable {
     /// Waits between attempts.
     public let sleeper: any Sleeper
 
+    /// Times the limit on each answer from Sashwire.app (`AnswerLimit`).
+    /// A sleeper of its own, so tests can time that limit apart from the
+    /// session's waits.
+    public let answerTimer: any Sleeper
+
     /// Times what a session does, for its timing log.
     public let stopwatch: any Stopwatch
 
@@ -212,6 +217,7 @@ public struct CLIEnvironment: Sendable {
         transport: any Transport,
         runner: any CommandRunner,
         sleeper: any Sleeper,
+        answerTimer: any Sleeper,
         stopwatch: any Stopwatch,
         timingLog: any TimingLog,
         terminal: any TerminalIO,
@@ -222,6 +228,7 @@ public struct CLIEnvironment: Sendable {
         self.transport = transport
         self.runner = runner
         self.sleeper = sleeper
+        self.answerTimer = answerTimer
         self.stopwatch = stopwatch
         self.timingLog = timingLog
         self.terminal = terminal

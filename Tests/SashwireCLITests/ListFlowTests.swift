@@ -110,6 +110,25 @@ struct ListFlowTests {
         #expect(link.closeCount == 1)
     }
 
+    // The limit's first sleep times the hello, which is in at once; its
+    // second, the list. Stepping that one runs the time out.
+    @Test("an app that doesn't answer the list request in time is given up on")
+    func noListInTime() async {
+        let link = FakeLink([.message(.hello(.current))], then: .staysOpen)
+        let answerTimer = FakeSleeper(.stepped)
+        let environment = EnvironmentFixtures.environment(
+            EnvironmentFixtures.connecting(to: link), answerTimer: answerTimer)
+        async let outcome = ListFlow(environment: environment).run()
+
+        await answerTimer.waitForParks(2)
+        answerTimer.advance()
+
+        #expect(await outcome == CLIRunner.outcome(for: .noAnswer))
+        #expect(answerTimer.recorded == [AnswerLimit.duration, AnswerLimit.duration])
+        #expect(link.sent == [.hello(.current), .listRequest])
+        #expect(link.closeCount == 1)
+    }
+
     @Test("a reply other than the list is unexpected")
     func unexpectedReply() async {
         let status = Status(

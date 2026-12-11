@@ -17,6 +17,13 @@ struct CLIFailureTests {
         #expect(CLIFailure.appNotRunning.message.contains("within \(seconds) seconds."))
     }
 
+    @Test("the no-answer message gives the limit")
+    func noAnswerGivesLimit() {
+        let seconds = AnswerLimit.duration.components.seconds
+
+        #expect(CLIFailure.noAnswer.message.contains("within \(seconds) seconds."))
+    }
+
     @Test("a server's message is cut to 200 cells")
     func longServerMessage() {
         let reply = ErrorReply(code: .internal, message: String(repeating: "x", count: 300))
@@ -70,6 +77,11 @@ private let messageSamples: [(CLIFailure, String)] = [
             + "before it could be checked. If this keeps happening, update Sashwire.app."
     ),
     (.connectionLost, "lost the connection to Sashwire.app."),
+    (
+        .noAnswer,
+        "Sashwire.app didn't answer within 30 seconds. "
+            + "If it's stuck, quit it on the Mac and open it again."
+    ),
     (.unexpectedReply, "Sashwire.app sent an unexpected reply."),
     (.noTerminal, "sashwire needs a terminal. Run it with ssh -t."),
     (.terminalTooSmall, "the terminal is too small. Make it at least 10 columns by 3 rows."),

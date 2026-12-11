@@ -174,6 +174,42 @@ struct LaunchFlowTests {
         #expect(link.closeCount == 1)
     }
 
+    // A request the app leaves unanswered: what the app sends before it
+    // goes silent, and what the CLI has sent by then.
+    struct Unanswered: Sendable {
+        let script: [FakeLink.Incoming]
+        let sent: [Message]
+    }
+
+    static let unanswered = [
+        Unanswered(script: [.message(.hello(.current))], sent: [.hello(.current), .appsRequest]),
+        Unanswered(
+            script: listing([notes]),
+            sent: [.hello(.current), .appsRequest, .launch(notes.target)]),
+    ]
+
+    // The limit times each answer: the hello, which is in at once, then
+    // each request's reply. Stepping the last of those sleeps runs its
+    // time out.
+    @Test("an app that doesn't answer a request in time is given up on", arguments: unanswered)
+    func noAnswerInTime(unanswered: Unanswered) async {
+        let link = FakeLink(unanswered.script, then: .staysOpen)
+        let answerTimer = FakeSleeper(.stepped)
+        let environment = EnvironmentFixtures.environment(
+            EnvironmentFixtures.connecting(to: link), answerTimer: answerTimer)
+        async let outcome = LaunchFlow(environment: environment).run("Notes")
+
+        // One for the hello, one for each request sent.
+        let waits = unanswered.sent.count
+        await answerTimer.waitForParks(waits)
+        answerTimer.advance()
+
+        #expect(await outcome == CLIRunner.outcome(for: .noAnswer))
+        #expect(answerTimer.recorded == Array(repeating: AnswerLimit.duration, count: waits))
+        #expect(link.sent == unanswered.sent)
+        #expect(link.closeCount == 1)
+    }
+
     @Test("an app that never starts listening is reported after the wait")
     func notRunning() async {
         let environment = EnvironmentFixtures.environment(
@@ -194,6 +230,7 @@ struct LaunchFlowTests {
             transport: EnvironmentFixtures.connecting(to: link),
             runner: FakeRunner([]),
             sleeper: FakeSleeper(.immediate),
+            answerTimer: FakeSleeper(.never),
             stopwatch: FakeStopwatch(),
             timingLog: RecordingTimingLog(),
             terminal: terminal,

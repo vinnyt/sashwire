@@ -9,6 +9,8 @@ import Synchronization
 ///
 ///     check: read the server's end -> read the app's hello -> read it again
 ///
+/// The hello has `AnswerLimit`'s time to come.
+///
 /// macOS names the process at the server's end by the one that last used
 /// it, even by a write that failed. Read as the connection is made, that
 /// is the listener, or whatever last wrote to it: a program can start the
@@ -48,7 +50,8 @@ public struct Connector: Sendable {
     /// A connection to Sashwire.app, which has passed the checks. Throws
     /// `.launchFailed` when the app couldn't be started, `.appNotRunning`
     /// when it didn't listen within `launchWait`, `.untrustedServer` when
-    /// the listener failed the checks, and `.connectionLost` when
+    /// the listener failed the checks, `.noAnswer` when its hello didn't
+    /// come within `AnswerLimit.duration`, and `.connectionLost` when
     /// connecting failed for another reason.
     public func connect() async throws(CLIFailure) -> any ServerLink {
         if case .connected(let server) = try await attempt() {
@@ -127,23 +130,20 @@ public struct Connector: Sendable {
         return VerifiedLink(server.link, first: hello)
     }
 
-    // The app's first message. A read that fails closes `link` and is
-    // reported as `AppLink` reports it; nothing has been sent.
+    // The app's first message, read through an `AppLink`: it reports
+    // failures as the flows do, and closes `link` only once, though the
+    // limit may close it first. A read that fails or doesn't end within
+    // `AnswerLimit.duration` closes `link`; nothing has been sent.
     private func firstMessage(of link: any ServerLink) async throws(CLIFailure) -> Message {
-        let received: Message?
-        do {
-            received = try await link.receive()
+        let reader = AppLink(link)
+        do throws(CLIFailure) {
+            return try await AnswerLimit(timer: environment.answerTimer).answer(from: reader) {
+                () throws(CLIFailure) in try await reader.next()
+            }
         } catch {
-            await link.close()
-            throw AppLink.failure(reading: error)
+            await reader.close()
+            throw error
         }
-
-        guard let received else {
-            await link.close()
-            throw .serverClosed
-        }
-
-        return received
     }
 }
 
