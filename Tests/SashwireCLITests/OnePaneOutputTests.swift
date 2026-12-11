@@ -10,6 +10,9 @@ private typealias Loop = ShowFlowLoopTests
 // What a one-pane run writes to the terminal, recorded against 1.1: the
 // goldens are 1.1's bytes, but for compressed pixels. A change that
 // alters what one pane writes fails here; never edit a golden to pass.
+// A test here that times out waits for a write that never came: a write
+// count changed, which is a byte change. Investigate it; never edit a
+// golden to make a later task pass.
 @Suite("One pane's terminal output", .timeLimit(.minutes(1)))
 struct OnePaneOutputTests {
     // 12 rows by 40 columns of 10 × 20-pixel cells, so golden lines stay
@@ -107,6 +110,9 @@ struct OnePaneOutputTests {
         rig.terminal.type("\r")
         await rig.terminal.waitForWrites(8)
         await rig.link.waitForSent { $0.filter(ShowRig.isShow).count == 2 }
+        // The first frame after it: drawn whole again.
+        rig.link.push(.frame(Loop.frame(1)))
+        await rig.terminal.waitForWrites(9)
         rig.terminal.type(ShowRig.quitKeys(.legacy))
 
         #expect(await outcome == ShowRig.quit)
@@ -265,7 +271,8 @@ extension OnePaneOutputTests {
         """#
 
     // Frame 1, prefix w's delete and the picker's page, the page once the
-    // list came, then Enter: the screen cleared and the title row.
+    // list came, then Enter: the screen cleared and the title row. Then
+    // frame 1 again, whole: nothing of it is left on screen.
     static let pickerGolden = #"""
         ␛_Gi=31,s=1,v=1,a=q,t=d,f=24;…␛\¶
         ␛[?u␛[?1016$p␛[c¶
@@ -322,6 +329,24 @@ extension OnePaneOutputTests {
         --¶
         ␛[2J¶
         ␛[1;1H␛[2KSafari — GitHub¶
+        --¶
+        ␛[?2026h␛_Ga=d,d=A,q=2␛\¶
+        ␛[2;3H␛_Ga=T,f=24,o=z,s=3,v=3,i=32,p=1,c=8,r=4,C=1,q=2,m=0;…␛\¶
+        ␛[2;11H␛_Ga=T,f=24,o=z,s=4,v=3,i=33,p=1,c=8,r=4,C=1,q=2,m=0;…␛\¶
+        ␛[2;19H␛_Ga=T,f=24,o=z,s=3,v=3,i=34,p=1,c=8,r=4,C=1,q=2,m=0;…␛\¶
+        ␛[2;27H␛_Ga=T,f=24,o=z,s=4,v=3,i=35,p=1,c=8,r=4,C=1,q=2,m=0;…␛\¶
+        ␛[2;35H␛_Ga=T,f=24,o=z,s=2,v=3,i=36,p=1,c=3,r=4,C=1,q=2,m=0;…␛\¶
+        ␛[6;3H␛_Ga=T,f=24,o=z,s=3,v=4,i=37,p=1,c=8,r=4,C=1,q=2,m=0;…␛\¶
+        ␛[6;11H␛_Ga=T,f=24,o=z,s=4,v=4,i=38,p=1,c=8,r=4,C=1,q=2,m=0;…␛\¶
+        ␛[6;19H␛_Ga=T,f=24,o=z,s=3,v=4,i=39,p=1,c=8,r=4,C=1,q=2,m=0;…␛\¶
+        ␛[6;27H␛_Ga=T,f=24,o=z,s=4,v=4,i=40,p=1,c=8,r=4,C=1,q=2,m=0;…␛\¶
+        ␛[6;35H␛_Ga=T,f=24,o=z,s=2,v=4,i=41,p=1,c=3,r=4,C=1,q=2,m=0;…␛\¶
+        ␛[10;3H␛_Ga=T,f=24,o=z,s=3,v=3,i=42,p=1,c=8,r=3,C=1,q=2,m=0;…␛\¶
+        ␛[10;11H␛_Ga=T,f=24,o=z,s=4,v=3,i=43,p=1,c=8,r=3,C=1,q=2,m=0;…␛\¶
+        ␛[10;19H␛_Ga=T,f=24,o=z,s=3,v=3,i=44,p=1,c=8,r=3,C=1,q=2,m=0;…␛\¶
+        ␛[10;27H␛_Ga=T,f=24,o=z,s=4,v=3,i=45,p=1,c=8,r=3,C=1,q=2,m=0;…␛\¶
+        ␛[10;35H␛_Ga=T,f=24,o=z,s=2,v=3,i=46,p=1,c=3,r=3,C=1,q=2,m=0;…␛\¶
+        ␛[?2026l¶
         --¶
         ␛[?2004l␛[?1004l␛[?1006l␛[?1002l␛[?1000l␛_Ga=d,d=A,q=2␛\¶
         ␛[?25h␛[?7h␛[?1049l␛[c¶
