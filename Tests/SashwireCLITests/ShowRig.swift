@@ -56,6 +56,9 @@ struct ShowRig {
     // Reads zero until a test moves it on.
     let stopwatch = FakeStopwatch()
 
+    // Times the limit on each of the app's answers, which never runs out.
+    let answerTimer = FakeSleeper(.never)
+
     // Keeps the session's timing summaries.
     let timingLog = RecordingTimingLog()
 
@@ -117,6 +120,7 @@ struct ShowRig {
             transport: EnvironmentFixtures.connecting(to: link),
             runner: FakeRunner([]),
             sleeper: sleeper,
+            answerTimer: answerTimer,
             stopwatch: stopwatch,
             timingLog: timingLog,
             terminal: terminal,

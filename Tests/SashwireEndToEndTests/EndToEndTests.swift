@@ -195,12 +195,15 @@ struct EndToEndRig {
             dependencies: dependencies, appEnd: { SocketConnection($0) })
     }
 
-    // `sashwire` with `arguments`, sleeping on `sleeper`. By default the
-    // probe's and the drain's timeouts never fire, nor does any ticker;
-    // the terminal answers the drain's DA1 query, as every terminal does.
-    func run(_ arguments: [String], sleeper: FakeSleeper = FakeSleeper(.never)) async
-        -> CLIOutcome
-    {
+    // `sashwire` with `arguments`, sleeping on `sleeper` and timing the
+    // limit on each of the app's answers on `answerTimer`. By default the
+    // probe's and the drain's timeouts never fire, nor does any ticker or
+    // that limit; the terminal answers the drain's DA1 query, as every
+    // terminal does.
+    func run(
+        _ arguments: [String], sleeper: FakeSleeper = FakeSleeper(.never),
+        answerTimer: FakeSleeper = FakeSleeper(.never)
+    ) async -> CLIOutcome {
         let terminal = terminal
         let answering = Task {
             await terminal.waitForWrite(where: Self.asksForDrain)
@@ -216,6 +219,7 @@ struct EndToEndRig {
             transport: transport,
             runner: FakeRunner([]),
             sleeper: sleeper,
+            answerTimer: answerTimer,
             stopwatch: FakeStopwatch(),
             timingLog: RecordingTimingLog(),
             terminal: terminal,

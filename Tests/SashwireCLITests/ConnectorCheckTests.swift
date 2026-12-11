@@ -97,6 +97,23 @@ struct ConnectorCheckTests {
         #expect(link.closeCount == 1)
     }
 
+    // Whatever the connector awaits after the hello is in gives another
+    // process time to use the server's end, and so become the one it
+    // names: here, stopping the limit's timer for the hello.
+    @Test("the server's end is read again as the hello comes in, before the limit's timer stops")
+    func readsAsHelloComes() async throws {
+        let link = Self.app()
+        let answerTimer = FakeSleeper(.never)
+        let peer = ImpostorAfterTimer(timer: answerTimer, before: Self.trusted)
+        let transport = FakeTransport([.connects(ConnectedServer(link: link, peer: peer))])
+        let environment = EnvironmentFixtures.environment(transport, answerTimer: answerTimer)
+
+        let connected = try await Connector(environment: environment).connect()
+
+        #expect(try await connected.receive() == .hello(.current))
+        #expect(answerTimer.cancelledCount == 1)
+    }
+
     // macOS can't name the process at an end that has closed.
     @Test("an app whose end can't be read once its hello is in is reported as closed unchecked")
     func closedBeforeCheck() async {
@@ -167,5 +184,21 @@ struct ConnectorCheckTests {
         }
         #expect(link.attempted.isEmpty)
         #expect(link.closeCount == 1)
+    }
+}
+
+// A server's end read as `before` until `timer` has had a sleep
+// cancelled, then as an impostor: a process that used the end after that.
+private struct ImpostorAfterTimer: ServerPeer {
+    let timer: FakeSleeper
+    let before: ServerReading
+
+    func reading() -> ServerReading? {
+        guard timer.cancelledCount > 0 else {
+            return before
+        }
+
+        return FakeServerPeer.reading(
+            token: 2, ServerFacts(uid: EnvironmentFixtures.userID, signature: .unsigned))
     }
 }

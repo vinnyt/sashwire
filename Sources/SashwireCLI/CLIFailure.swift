@@ -32,6 +32,9 @@ public enum CLIFailure: Error, Equatable, Sendable {
     /// Sashwire.app answered with a message the CLI didn't expect.
     case unexpectedReply
 
+    /// Sashwire.app didn't answer within `AnswerLimit.duration`.
+    case noAnswer
+
     /// Standard input or output isn't a terminal.
     case noTerminal
 
@@ -68,6 +71,9 @@ public enum CLIFailure: Error, Equatable, Sendable {
     // Whole seconds the connector waits for the app to start.
     private static let launchSeconds = Connector.launchWait.components.seconds
 
+    // Whole seconds the CLI waits for each of the app's answers.
+    private static let answerSeconds = AnswerLimit.duration.components.seconds
+
     /// What went wrong and what to do about it, for people. Untrusted text
     /// in it has been through `TerminalText.fitted(_:toCells:)`.
     public var message: String {
@@ -103,6 +109,10 @@ public enum CLIFailure: Error, Equatable, Sendable {
 
         case .unexpectedReply:
             return "Sashwire.app sent an unexpected reply."
+
+        case .noAnswer:
+            return "Sashwire.app didn't answer within \(Self.answerSeconds) seconds. "
+                + "If it's stuck, quit it on the Mac and open it again."
 
         case .noTerminal:
             return "sashwire needs a terminal. Run it with ssh -t."

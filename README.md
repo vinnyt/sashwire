@@ -276,6 +276,11 @@ folders. Enter starts one and shows its first window. `sashwire launch`
 does the same from a script, printing how many windows the app has
 instead.
 
+Until it takes over the terminal, `sashwire` waits at most 30 seconds
+for each answer from Sashwire.app, a little longer than a launch, its
+slowest answer, can take. If the app doesn't answer in time, `sashwire`
+says so and exits with status 1, so a script never hangs on a stuck app.
+
 The window on the Mac is resized to as many pixels as your pane has,
 so text stays sharp, and resized again when the pane changes. It grows
 no larger than the part of the display the menu bar and the Dock leave
@@ -285,11 +290,11 @@ to fit the pane and centred. A window that can't be resized, one in full
 screen, and one another session already shows are left as they are,
 scaled to fit and centred the same way; once that other session ends,
 the window is resized at your next pane change. When the window stops
-being shown, as when you switch windows or quit
-`sashwire`, it goes back where it was, at its old size; if another
-session still shows it, it goes back once that one stops too. When the
-connection drops, the window goes back only once the Mac's SSH server
-notices, which can take minutes.
+being shown, as when you switch windows or quit `sashwire`, it goes
+back where it was, at its old size; if another session still shows it,
+it goes back once that one stops too. When the connection drops, the
+window goes back only once the Mac's SSH server notices, which can take
+minutes.
 
 If a permission is turned off while a window is shown, the window gives
 way to the picker, which says to finish setup in place of the window

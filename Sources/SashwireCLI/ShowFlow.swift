@@ -317,7 +317,9 @@ extension ShowFlow {
     /// `sashwire` or `sashwire show <target>`: connects to Sashwire.app,
     /// then runs the session from `start` in `environment`'s terminal. A
     /// window to show is found in the app's list first, before the
-    /// terminal is touched. Once open, the link is closed on every path.
+    /// terminal is touched. Until then each of the app's answers, its
+    /// hello and the list, has `AnswerLimit`'s time to come; the session
+    /// has no limit. Once open, the link is closed on every path.
     static func run(_ start: SessionStart, environment: CLIEnvironment) async -> CLIOutcome {
         let link: AppLink
         do throws(CLIFailure) {
@@ -329,7 +331,8 @@ extension ShowFlow {
         let opening: Opening
         do throws(CLIFailure) {
             try await link.handshake()
-            opening = try await Self.opening(for: start, over: link)
+            let limit = AnswerLimit(timer: environment.answerTimer)
+            opening = try await Self.opening(for: start, over: link, within: limit)
         } catch {
             await link.close()
             return CLIRunner.outcome(for: error)
@@ -343,14 +346,17 @@ extension ShowFlow {
     }
 
     // What the session opens with: the picker, or the window `target`
-    // names in the app's list.
-    private static func opening(for start: SessionStart, over link: AppLink)
-        async throws(CLIFailure) -> Opening
-    {
+    // names in the app's list, which must come within `limit`.
+    private static func opening(
+        for start: SessionStart, over link: AppLink, within limit: AnswerLimit
+    ) async throws(CLIFailure) -> Opening {
         guard case .window(let target) = start else {
             return .picker
         }
 
-        return .window(try TargetResolver.resolve(target, in: try await link.windows()).get())
+        let apps = try await limit.answer(from: link) { () throws(CLIFailure) in
+            try await link.windows()
+        }
+        return .window(try TargetResolver.resolve(target, in: apps).get())
     }
 }

@@ -53,6 +53,7 @@ struct PickerRig {
             transport: EnvironmentFixtures.connecting(to: link),
             runner: FakeRunner([]),
             sleeper: sleeper,
+            answerTimer: FakeSleeper(.never),
             stopwatch: FakeStopwatch(),
             timingLog: RecordingTimingLog(),
             terminal: terminal,
