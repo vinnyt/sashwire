@@ -239,8 +239,9 @@ emphasis on individual windows rather than the desktop supports it.
   the app's answers (its hello, the window list, the installed apps, a
   launch): a little above the app's own 20-second launch limit. Past
   that it says the app didn't answer and exits with status 1, so a
-  script never hangs on a stuck app. Once it has the terminal, nothing
-  is limited: a show waits for its first frame as long as it takes.
+  script never hangs on a stuck app. Once it has the terminal, no
+  answer from the app is limited: a show waits for its first frame as
+  long as it takes.
 - Owns the terminal: raw mode, alternate screen, Kitty graphics output,
   key and mouse parsing, pane layout, prefix-key state machine, picker,
   one title row per pane.

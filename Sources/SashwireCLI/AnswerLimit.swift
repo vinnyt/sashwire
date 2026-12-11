@@ -4,7 +4,7 @@ import SashwireCore
 /// takes over the terminal: the app's hello as the connection is checked,
 /// the window list `sashwire list` prints and `sashwire show` finds its
 /// window in, and `sashwire launch`'s installed apps and launch. Once it
-/// has the terminal, nothing is limited.
+/// has the terminal, no answer from the app is limited.
 ///
 ///     request ── answered in time ─────────────────────> the answer
 ///        └─ `duration` passes -> close the link -> `.noAnswer`
