@@ -280,11 +280,12 @@ The window on the Mac is resized to as many pixels as your pane has,
 so text stays sharp, and resized again when the pane changes. It grows
 no larger than the part of the display the menu bar and the Dock leave
 free, unless its app won't make it that small, and moves only as far as
-it must to stay there. A window its app keeps larger is scaled down to
-fit the pane; one it keeps smaller is shown at its own size, centred. A
-window that can't be resized, one in full screen, and one another
-session already shows are left as they are, scaled to fit and centred.
-When the window stops being shown, as when you switch windows or quit
+it must to stay there. A window its app won't make that size is scaled
+to fit the pane and centred. A window that can't be resized, one in full
+screen, and one another session already shows are left as they are,
+scaled to fit and centred the same way; once that other session ends,
+the window is resized at your next pane change. When the window stops
+being shown, as when you switch windows or quit
 `sashwire`, it goes back where it was, at its old size; if another
 session still shows it, it goes back once that one stops too. When the
 connection drops, the window goes back only once the Mac's SSH server
