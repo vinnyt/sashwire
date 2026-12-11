@@ -25,9 +25,10 @@ struct PaneCanvasTests {
             layout.frames(in: PaneFixtures.terminal) == [PaneFixtures.left, PaneFixtures.right])
     }
 
+    // The row has no text, so only the erase can reach the right pane.
     @Test("the reader sees an erased line reach past a pane")
     func readerCatchesEraseLine() {
-        let drawn = DrawnCells(TerminalControl.drawRow(0, "x"), in: PaneFixtures.terminal)
+        let drawn = DrawnCells(TerminalControl.drawRow(0, ""), in: PaneFixtures.terminal)
 
         #expect(!drawn.lie(in: right.cells))
     }
@@ -40,6 +41,17 @@ struct PaneCanvasTests {
         #expect(canvas.row(0, "Safari") == TerminalControl.drawRow(0, "Safari"))
         #expect(canvas.row(23, "x") == TerminalControl.drawRow(23, "x"))
         #expect(canvas.clear == TerminalControl.clearScreen)
+    }
+
+    // 1.1 draws a row in a terminal of no columns or no rows too, as before
+    // the terminal is measured.
+    @Test(
+        "a pane filling a terminal with no cells draws rows as 1.1 does",
+        arguments: [(0, 0), (80, 0), (0, 24)])
+    func wholeWithNoCells(columns: Int, rows: Int) {
+        let canvas = PaneCanvas.whole(columns: columns, rows: rows)
+
+        #expect(canvas.row(0, "x") == TerminalControl.drawRow(0, "x"))
     }
 
     @Test("a row beside another pane blanks the pane's cells of it, then draws the text")

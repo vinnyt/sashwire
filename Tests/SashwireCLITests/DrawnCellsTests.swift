@@ -51,6 +51,23 @@ struct DrawnCellsTests {
         #expect(drawn.cells == Set(cells))
     }
 
+    // A terminal joins a character with no width, such as a lone
+    // combining mark, to the cell left of the cursor.
+    @Test("a character with no width at a side pane's first cell reaches the cell before it")
+    func zeroWidthBeside() {
+        let right = PaneCanvas(PaneFixtures.right, in: PaneFixtures.terminal)
+        let row = TerminalControl.moveCursor(row: 2, column: 40) + "\u{301}abc"
+
+        #expect(!DrawnCells(row, in: PaneFixtures.terminal).lie(in: right.cells))
+    }
+
+    @Test("a character with no width at the terminal's first column touches nothing")
+    func zeroWidthFirstColumn() {
+        let output = TerminalControl.moveCursor(row: 2, column: 0) + "\u{301}"
+
+        #expect(DrawnCells(output, in: PaneFixtures.terminal).cells.isEmpty)
+    }
+
     @Test("modes, colours and styles touch no cells")
     func noCells() {
         let output =
@@ -58,6 +75,13 @@ struct DrawnCellsTests {
             + PickerText.SGR.reset + TerminalControl.endUpdate
 
         #expect(DrawnCells(output, in: PaneFixtures.terminal).cells.isEmpty)
+    }
+
+    @Test("erasing a line touches the terminal's whole row")
+    func eraseLine() {
+        let drawn = DrawnCells(TerminalControl.drawRow(3, ""), in: PaneFixtures.terminal)
+
+        #expect(drawn.cells == Set((0..<80).map { Cell(column: $0, row: 3) }))
     }
 
     @Test("clearing the screen touches every cell")

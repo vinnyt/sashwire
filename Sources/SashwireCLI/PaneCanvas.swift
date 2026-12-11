@@ -64,9 +64,15 @@ struct PaneCanvas: Equatable, Sendable {
     /// Draws `text` on `row`, counted from the pane's top, over whatever
     /// was in the pane's cells of it. `text` is written as is, so the
     /// caller fits it to `columns`: any text from another app went through
-    /// `TerminalText.fitted(_:toCells:)`. A row outside the pane, or a pane
-    /// with no columns, draws nothing.
+    /// `TerminalText.fitted(_:toCells:)`.
+    ///
+    /// A pane that fills the terminal draws every row as 1.1 does, whatever
+    /// the terminal's size, even one of no columns or no rows. A pane beside
+    /// others draws nothing for a row outside it, or when it has no columns.
     func row(_ row: Int, _ text: String) -> String {
+        if fillsTerminal {
+            return TerminalControl.drawRow(cells.row + row, text)
+        }
         guard columns > 0, (0..<rows).contains(row) else {
             return ""
         }

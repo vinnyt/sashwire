@@ -230,7 +230,8 @@ private struct Screen {
     }
 
     // Printable text, each character over its cells from the cursor,
-    // which moves past them.
+    // which moves past them. A character with no width changes the cell
+    // left of the cursor instead.
     private mutating func write(_ text: Substring) {
         for character in text {
             guard !character.unicodeScalars.contains(where: Self.isControl) else {
@@ -238,11 +239,25 @@ private struct Screen {
                 continue
             }
             let width = CellWidth.of(character)
+            guard width > 0 else {
+                joinLeft()
+                continue
+            }
             touch(
                 columns: cursor.column..<(cursor.column + width),
                 rows: cursor.row..<(cursor.row + 1))
             cursor = DrawnCells.Cell(column: cursor.column + width, row: cursor.row)
         }
+    }
+
+    // A character with no width, such as a lone combining mark: xterm,
+    // Ghostty and kitty join it to the cell left of the cursor. At the
+    // first column there is none, so it touches nothing.
+    private mutating func joinLeft() {
+        guard cursor.column > 0 else {
+            return
+        }
+        touched.insert(DrawnCells.Cell(column: cursor.column - 1, row: cursor.row))
     }
 
     private mutating func touch(columns: Range<Int>, rows: Range<Int>) {
