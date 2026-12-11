@@ -79,9 +79,19 @@ spec's goal 3 (spec :46-48), and the README lists it as not done yet.
   150 ms keystroke echo and ≥ 10 frames/s for a still window. They
   apply to the focused pane.
 - **Terminals:** Ghostty is the reference; iTerm2 3.7.9+ and the other
-  Kitty-graphics terminals must keep working. Drawing uses only the
-  Kitty commands in use today (transmit and place, delete by id, delete
-  all), box-drawing characters and SGR dim. No colour.
+  Kitty-graphics terminals must keep working. Drawing uses the Kitty
+  commands in use today (transmit and place, delete all), box-drawing
+  characters and SGR dim, plus one command new to shipping code: delete
+  by id (`a=d,d=I`). No colour.
+- **Delete by id is unproven on some terminals** (decided in this
+  design; open to change). The iTerm2 research leaves it to a hands-on
+  test (`docs/research/2026-11-30-iterm2-graphics.md:331-332`).
+  Increment 1 checks by hand that Ghostty, Kitty, WezTerm and iTerm2
+  3.7.9+ honour it. On a terminal that doesn't, whenever one pane needs
+  a whole redraw (a refit, prefix `w`, a close, back to the picker) the
+  CLI redraws the whole terminal instead: delete all, then every pane.
+  The pictures stay right; those moments send more data. How the CLI
+  knows which terminals need this is left to the builder.
 
 ## Approaches
 
@@ -439,6 +449,13 @@ leave puts the window back (`FittedWindows.swift:4-21`).
 
 One pull request each, tested on its own; the main spec and README
 change with the pull request that changes what they describe.
+
+`main` stays releasable after every increment, so a 1.1.x fix can ship
+at any time (decided in this design; open to change). Splits stay off
+in release builds, with prefix `|` and `-` doing what they do in 1.1,
+until increments 3 to 6 have all merged; the last of them turns splits
+on. Dev builds can turn them on earlier for hand checks, by a switch
+the builder chooses that a release build can't set.
 
 1. **Panes inside, one on screen (refactor; nothing visible changes).**
    CLI: one-pane `PaneLayout` in `ShowState`, geometry from `PaneFrame`,
