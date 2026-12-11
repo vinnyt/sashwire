@@ -277,13 +277,18 @@ does the same from a script, printing how many windows the app has
 instead.
 
 The window on the Mac is resized to as many pixels as your pane has,
-so text stays sharp, and resized again when the pane changes. It moves
-only if it would no longer fit on its display, and never grows past the
-part of the display the menu bar and the Dock leave free. A window its
-app won't make that size, or one that can't be resized, is scaled to
-fit the pane and centred. When the window stops being shown, as when
-you switch windows, quit `sashwire` or the connection drops, it goes
-back where it was, at its old size.
+so text stays sharp, and resized again when the pane changes. It grows
+no larger than the part of the display the menu bar and the Dock leave
+free, unless its app won't make it that small, and moves only as far as
+it must to stay there. A window its app keeps larger is scaled down to
+fit the pane; one it keeps smaller is shown at its own size, centred. A
+window that can't be resized, one in full screen, and one another
+session already shows are left as they are, scaled to fit and centred.
+When the window stops being shown, as when you switch windows or quit
+`sashwire`, it goes back where it was, at its old size; if another
+session still shows it, it goes back once that one stops too. When the
+connection drops, the window goes back only once the Mac's SSH server
+notices, which can take minutes.
 
 If a permission is turned off while a window is shown, the window gives
 way to the picker, which says to finish setup in place of the window

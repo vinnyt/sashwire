@@ -323,6 +323,42 @@ window (Accessibility API) so its pixel size matches the pane, which
 keeps text sharp. Windows with min/max sizes are scaled and letterboxed.
 The original frame is restored when sharing of that window stops.
 
+Decisions (2026-12-10):
+
+- **Which window:** the one Accessibility finds for the shared window's
+  number, as input focus does (`AXElements.sharedWindow`).
+- **Size and place:** the pane's pixels over the display's scale, capped
+  to the display's visible frame (no menu bar, no Dock). The window keeps
+  its top-left corner; if the frame its app lets it take leaves the
+  visible frame, only its position is set, moving it in as little as it
+  must. A window whose minimum size is larger than the visible frame
+  stays larger. The capture follows whatever size the app allowed:
+  larger is scaled down, smaller is shown pixel for pixel, centred.
+- **Left alone:** a window whose size isn't settable, or that is in
+  native full screen (`AXFullScreen`), keeps today's scale-and-centre
+  and gets no write, not even at restore. One whose settability
+  Accessibility can't read is asked again at the next fit.
+- **One fit at a time:** pane changes during a fit wait; only the newest
+  is applied.
+- **Two shares of one window:** one record per window ID is shared by
+  every session of the app. The first share of a window fits it and
+  keeps its frame from before that fit. A later share while another
+  share of the window remains doesn't fit it, and keeps scale-and-centre.
+  Only the last share to stop puts the window back. A fitted frame is
+  never kept as the original.
+- **Stopping:** a share stops fitting before anything else stops, so
+  nothing resizes the window after; a fit already under way finishes,
+  but doesn't move the window in. Then the window goes back to its
+  frame from before the first fit, even if moved by hand since.
+- **Putting back:** the frame read back must match within a point;
+  otherwise it is tried again, three tries 0.2 s apart, inside the 2 s
+  stop limit at quit. A window that has gone ends it. If every try fails,
+  "window N not put back" is logged, and the frame is kept so the
+  window's next share puts it back to it.
+- **Limits:** a crash leaves the window fitted; a quit puts it back only
+  within the 2 s stop limit, with Accessibility on and the app
+  answering; a dropped connection only once sshd notices.
+
 ### Terminal UX
 
 - `casement` with no arguments: a picker of running apps and their
@@ -609,7 +645,8 @@ from the first connection, reviews before merge.
 - Tile size, compression, adaptive-rate algorithm.
 - Config format details and bindings beyond the prefix.
 - Picker UI details, pane limits, layout structure.
-- Whether two sessions may control the same window at once.
+- Whether two sessions may control the same window at once. (Both may
+  show it; only the first resizes it: see Window sizing.)
 
 ## Calls made without the owner (check these)
 
