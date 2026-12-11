@@ -30,7 +30,8 @@ struct FitDependencies: Sendable {
 ///
 /// Only the first share of a window fits it: a share that starts while
 /// another of the same window remains leaves the window as it is, and its
-/// picture is scaled to fit its pane (`FittedWindows`).
+/// picture is scaled to fit its pane (`FittedWindows`), until it is the
+/// window's only share left. Its next fit then fits the window.
 ///
 /// `end()` ends fitting for good: after it the window gets no write but
 /// one already under way. `restore()` ends fitting too and waits for a
@@ -59,7 +60,8 @@ actor WindowFitter {
         // The first share of the window, which fits it.
         case fitting
 
-        // A later share, which leaves the window as the first made it.
+        // A later share, which leaves the window as the first made it
+        // while another share of it remains.
         case showing
 
         // Counted out, once restored.
@@ -104,8 +106,8 @@ actor WindowFitter {
     }
 
     /// Fits the window to `pane` once the fit running, if any, returns, if
-    /// this share is the first of the window; the first call counts the
-    /// share in. Returns at once.
+    /// this share is the first of the window, or its only one left; the
+    /// first call counts the share in. Returns at once.
     func fit(to pane: PixelSize) {
         guard !isStopped else {
             return
@@ -113,6 +115,12 @@ actor WindowFitter {
 
         if role == .unjoined {
             role = windows.join(target.windowID) ? .fitting : .showing
+        }
+
+        // A later share left alone with the window takes over fitting it;
+        // the record keeps the frame from before the first fit.
+        if role == .showing, windows.shares(of: target.windowID) == 1 {
+            role = .fitting
         }
         guard role == .fitting, !isFixed else {
             return

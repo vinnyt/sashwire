@@ -284,6 +284,34 @@ extension AppSessionTests {
             #expect(resizer.frame == Self.original)
         }
 
+        // The first CLI's session ends while a second shows the window, as
+        // when the Mac notices a dropped connection after the owner has
+        // reconnected. The second's next pane change fits the window, and
+        // its end puts the window back once, as it first was.
+        @Test("a second session left alone with the window fits it at its next pane change")
+        func secondTakesOver() async {
+            let resizer = FakeResizer(window: Self.original)
+            let otherPane = PaneSize(windowID: 42, pixelWidth: 1000, pixelHeight: 580)
+            let rig = Rig([.show(Rig.pane)], then: .staysOpen, resizer: resizer)
+            async let firstServed: Void = rig.session.run()
+            await resizer.waitForSets(1)
+            let other = FakeConnection(
+                Rig.opening([.show(otherPane), .listRequest]), then: .staysOpen)
+            async let secondServed: Void = rig.session(over: other).run()
+            await other.waitForSent { $0.count == 2 }
+            rig.connection.hangUp()
+            await firstServed
+
+            other.push(.resize(otherPane))
+            await resizer.waitForSets(2)
+            other.hangUp()
+            await secondServed
+
+            #expect(
+                resizer.sets == [Self.fitted, Fixtures.rect(100, 100, 500, 290), Self.original])
+            #expect(resizer.frame == Self.original)
+        }
+
         @Test("showing another window puts the first back before the next is fitted")
         func switchRestores() async {
             let notes = Fixtures.window(

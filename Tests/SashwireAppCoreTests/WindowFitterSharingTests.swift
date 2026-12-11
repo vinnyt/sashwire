@@ -100,6 +100,28 @@ struct WindowFitterSharingTests {
         #expect(resizer.frame == Fit.original)
     }
 
+    // The share that fitted the window stops while a later one still
+    // shows it, as when the owner reconnects while the Mac holds a
+    // dropped session. Left alone with the window, the later share fits
+    // it at its next fit, and its stop puts it back once, as it first was.
+    @Test("a share left alone with its window fits it at its next fit")
+    func remainingShareTakesOver() async {
+        let resizer = FakeResizer(window: Fit.original)
+        let (first, second) = Self.fitters(resizer)
+        await first.fit(to: Fit.pane)
+        await resizer.waitForSets(1)
+        await second.fit(to: Self.otherPane)
+        await first.restore()
+        #expect(resizer.sets == [Fit.fitted])
+
+        await second.fit(to: Self.otherPane)
+        await resizer.waitForSets(2)
+        await second.restore()
+
+        #expect(resizer.sets == [Fit.fitted, Self.fittedToOther, Fit.original])
+        #expect(resizer.frame == Fit.original)
+    }
+
     @Test("a share of a window put back fits it afresh")
     func laterShareFitsAgain() async {
         let resizer = FakeResizer(window: Fit.original)
