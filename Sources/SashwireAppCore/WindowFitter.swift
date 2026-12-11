@@ -150,19 +150,25 @@ actor WindowFitter {
         }
 
         guard await putBack(original) else {
-            windows.unrestored(target.windowID, original: original)
             log.record(.windowNotPutBack(windowID: target.windowID))
             return
         }
+
+        windows.forget(target.windowID)
     }
 
     // Gives the window `original` until it has it, or is gone: up to
     // `restoreTries` times, `restoreWait` apart, while the app doesn't
-    // answer or keeps another frame. False when every try failed.
+    // answer or keeps another frame. A share of the window that starts
+    // during a wait has it, and `original`, from then on. False when every
+    // try failed.
     private func putBack(_ original: Rect) async -> Bool {
         for attempt in 1...Self.restoreTries {
             if attempt > 1 {
                 try? await sleeper.sleep(for: Self.restoreWait)
+                guard windows.shares(of: target.windowID) == 0 else {
+                    return true
+                }
             }
 
             switch await resizer.setFrame(original, of: target) {

@@ -73,6 +73,33 @@ struct WindowFitterSharingTests {
         #expect(resizer.frame == Fit.original)
     }
 
+    // The window's last share is putting it back, and waits after a try
+    // its app didn't answer, when a new share of the window starts. The
+    // new share fits the window from its fitted frame but keeps the frame
+    // from before the first fit, and the old share leaves the window to it.
+    @Test("a share that starts while the window is put back keeps its first frame")
+    func joinsDuringRestore() async {
+        let resizer = FakeResizer(window: Fit.original, answers: [.acts, .unanswered])
+        let windows = FittedWindows()
+        let sleeper = FakePollSleeper(.stepped)
+        let first = Fit.fitter(resizer, windows: windows, sleeper: sleeper)
+        let second = Fit.fitter(resizer, windows: windows)
+        await first.fit(to: Fit.pane)
+        await resizer.waitForSets(1)
+        async let restored: Void = first.restore()
+        await sleeper.waitForParks(1)
+
+        await second.fit(to: Self.otherPane)
+        await resizer.waitForSets(3)
+        sleeper.advance()
+        await restored
+        await second.restore()
+
+        #expect(
+            resizer.sets == [Fit.fitted, Fit.original, Self.fittedToOther, Fit.original])
+        #expect(resizer.frame == Fit.original)
+    }
+
     @Test("a share of a window put back fits it afresh")
     func laterShareFitsAgain() async {
         let resizer = FakeResizer(window: Fit.original)

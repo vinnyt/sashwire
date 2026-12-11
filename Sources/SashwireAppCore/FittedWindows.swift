@@ -10,12 +10,15 @@ import Synchronization
 // of the same window remains doesn't, and its picture is scaled to fit
 // its pane, so two panes never fight over one window. The frame kept is
 // the one from before the first fit, never a fitted one. The last share
-// of the window to leave gets it back, to put the window back.
+// of the window to leave gets it back, to put the window back. The frame
+// stays kept until the window is back, so a share that starts meanwhile
+// keeps it too, and for good if the window couldn't be put back.
 //
 //   share A joins   -> fits the window, keeps its frame F
 //   share B joins   -> doesn't fit; the window keeps A's size
 //   A leaves        -> nothing: B still shows the window
 //   B leaves        -> gets F and puts the window back
+//   window back     -> forgotten
 final class FittedWindows: Sendable {
     // A window's shares, and its frame before it was first fitted.
     private struct Record {
@@ -47,9 +50,9 @@ final class FittedWindows: Sendable {
         }
     }
 
-    // Counts a share of window `windowID` gone. When it was the last, forgets
-    // the window and returns the frame to put it back to, if a share fitted
-    // it; nil otherwise.
+    // Counts a share of window `windowID` gone. When it was the last,
+    // returns the frame to put the window back to, if a share fitted it,
+    // and keeps it until `forget(_:)`; nil otherwise.
     func leave(_ windowID: UInt32) -> Rect? {
         records.withLock { records in
             guard var record = records[windowID] else {
@@ -57,24 +60,28 @@ final class FittedWindows: Sendable {
             }
 
             record.shares -= 1
-            guard record.shares <= 0 else {
-                records[windowID] = record
+            guard record.shares <= 0, let original = record.original else {
+                records[windowID] = record.shares > 0 ? record : nil
                 return nil
             }
 
-            records[windowID] = nil
-            return record.original
+            records[windowID] = record
+            return original
         }
     }
 
-    // Window `windowID` couldn't be put back to `original` when its last
-    // share left: keeps `original` as its frame from before it was fitted,
-    // so the window's next share puts it back, not to a fitted frame.
-    func unrestored(_ windowID: UInt32, original: Rect) {
+    // How many shares of window `windowID` remain.
+    func shares(of windowID: UInt32) -> Int {
+        records.withLock { $0[windowID]?.shares ?? 0 }
+    }
+
+    // Window `windowID` is back as it was before it was fitted: forgets
+    // it, unless a share of it started meanwhile.
+    func forget(_ windowID: UInt32) {
         records.withLock { records in
-            var record = records[windowID] ?? Record()
-            record.original = original
-            records[windowID] = record
+            if records[windowID]?.shares ?? 0 <= 0 {
+                records[windowID] = nil
+            }
         }
     }
 }
