@@ -6,12 +6,13 @@ import SashwireCore
 /// Each fit reads the window's frame and gives it the one `PaneFit`
 /// chooses: the pane's pixels, inside the part of its display windows go
 /// in. The app keeps the window within its own minimum and maximum sizes,
-/// so the frame it took is read back, and moved in again when it no
-/// longer fits there. After a fit sets a frame, `wakeup` wakes the share's
+/// so the frame it took is read back, and moved in again, its size left
+/// as it is, when it no longer fits there. After a fit sets a frame, `wakeup` wakes the share's
 /// tracker, so the capture follows the window at once
 /// (`CaptureTracking`): a window held smaller or larger than the pane is
 /// scaled to fit it and letterboxed, as one never resized is. A window
-/// whose size can't be set is never moved or resized.
+/// whose size can't be set, or one in full screen, is never moved or
+/// resized.
 ///
 /// Fits run one at a time, in order. One asked for while another runs
 /// waits, and a newer one replaces it, so a burst of pane resizes ends in
@@ -94,27 +95,32 @@ actor WindowFitter {
     }
 
     // Gives the window the frame that fits `pane`, then moves it in again
-    // if the frame the app let it take doesn't fit on the display.
+    // if the frame the app let it take doesn't fit on the display. A window
+    // in full screen counts as one of a fixed size. One whose sizing
+    // Accessibility couldn't tell is left until the next fit asks again.
     private func apply(_ pane: PixelSize) async {
-        guard let read = await resizer.frame(of: target) else {
+        guard !isFixed, let read = await resizer.frame(of: target) else {
             return
         }
 
-        guard read.isResizable else {
+        if read.isFullScreen || read.sizing == .fixed {
             isFixed = true
             return
         }
 
-        guard let wanted = PaneFit.frame(for: pane, window: read.frame, on: display),
+        guard read.sizing == .resizable,
+            let wanted = PaneFit.frame(for: pane, window: read.frame, on: display),
             wanted != read.frame
         else {
             return
         }
 
         original = original ?? read.frame
-        let taken = await resizer.setFrame(wanted, of: target)
-        if let taken, let placed = PaneFit.placed(taken, on: display), placed != taken {
-            _ = await resizer.setFrame(placed, of: target)
+        let write = await resizer.setFrame(wanted, of: target)
+        if case .frame(let taken) = write, let placed = PaneFit.placed(taken, on: display),
+            placed != taken
+        {
+            _ = await resizer.setOrigin(placed.origin, of: target)
         }
         wakeup.signal()
     }

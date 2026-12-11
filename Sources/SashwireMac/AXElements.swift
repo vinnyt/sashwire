@@ -5,26 +5,6 @@ import Foundation
 import SashwireAppCore
 import SashwireCore
 
-// Serial queues for Accessibility calls, so a slow app holds one, not a
-// pooled thread: a press's calls on `input`, the tracker's on `tracker`,
-// and fitting the shared window to its pane on `frames`.
-enum AccessibilityQueue {
-    static let input = DispatchQueue(label: "org.vinnyt.sashwire.accessibility")
-    static let tracker = DispatchQueue(label: "org.vinnyt.sashwire.accessibility.tracker")
-    static let frames = DispatchQueue(label: "org.vinnyt.sashwire.accessibility.frames")
-
-    // `work`'s result, run on `queue`.
-    static func run<Value: Sendable>(
-        on queue: DispatchQueue = input, _ work: @escaping @Sendable () -> Value
-    ) async -> Value {
-        await withCheckedContinuation { continuation in
-            queue.async {
-                continuation.resume(returning: work())
-            }
-        }
-    }
-}
-
 // An Accessibility window's window server number, through the
 // undocumented `_AXUIElementGetWindow` (CAS-66), long used by window
 // managers: a window's Accessibility title can differ from the window
@@ -198,16 +178,8 @@ enum AXElements {
         error == .success ? .succeeded : .failed
     }
 
-    // Whether attribute `attribute` of `element` can be set; false when
-    // that can't be read.
-    static func isSettable(_ attribute: String, of element: AXUIElement) -> Bool {
-        var settable = DarwinBoolean(false)
-        let error = AXUIElementIsAttributeSettable(element, attribute as CFString, &settable)
-        return error == .success && settable.boolValue
-    }
-
     // Moves `window`'s top-left corner to `origin`, in global points.
-    static func move(_ window: AXUIElement, to origin: Point) -> AXStep {
+    private static func move(_ window: AXUIElement, to origin: Point) -> AXStep {
         var point = CGPoint(x: origin.x, y: origin.y)
         guard let value = AXValueCreate(.cgPoint, &point) else {
             return .failed
@@ -216,7 +188,7 @@ enum AXElements {
     }
 
     // Sets `window`'s size to `size`, in points.
-    static func resize(_ window: AXUIElement, to size: Size) -> AXStep {
+    private static func resize(_ window: AXUIElement, to size: Size) -> AXStep {
         var extent = CGSize(width: size.width, height: size.height)
         guard let value = AXValueCreate(.cgSize, &extent) else {
             return .failed
@@ -243,7 +215,7 @@ enum AXElements {
 
     // `window`'s frame, from its position, then its size; nil when either
     // can't be read.
-    static func frame(of window: AXUIElement) -> CGRect? {
+    private static func frame(of window: AXUIElement) -> CGRect? {
         var origin = CGPoint.zero
         var size = CGSize.zero
         guard let position = geometry(kAXPositionAttribute, of: window),
@@ -338,6 +310,89 @@ extension AXElements {
             AXElements.read(kAXParentAttribute, of: element).flatMap(AXElements.element).map {
                 Window(element: $0)
             }
+        }
+    }
+}
+
+// The shared window's frame and sizing, and writes to it, for
+// `AXWindowResizer`.
+extension AXElements {
+    // Whether a window is in macOS's full-screen mode. AppKit's windows
+    // answer it; the SDK has no constant for it.
+    private static let fullScreenAttribute = "AXFullScreen"
+
+    // `target`'s window's frame, sizing and full-screen state; nil when
+    // the window isn't found or its frame can't be read. A full-screen
+    // state that can't be read counts as not full screen.
+    fileprivate static func sizedFrame(of target: FocusTarget) -> AXWindowFrame? {
+        guard let window = sharedWindow(target)?.window, let frame = frame(of: window) else {
+            return nil
+        }
+
+        let isFullScreen = read(fullScreenAttribute, of: window) as? Bool == true
+        return AXWindowFrame(
+            frame: Rect(frame), sizing: sizing(of: window), isFullScreen: isFullScreen)
+    }
+
+    // Moves `target`'s window to `origin`, then, given a size, resizes
+    // it; then reads its frame. `.gone` when the window server no longer
+    // has the window; `.unanswered` when Accessibility can't find or read
+    // it now.
+    fileprivate static func write(_ origin: Point, _ size: Size?, to target: FocusTarget)
+        -> WindowWrite
+    {
+        guard let window = sharedWindow(target)?.window else {
+            return ServerWindow.target(target.windowID).frame == nil ? .gone : .unanswered
+        }
+
+        _ = move(window, to: origin)
+        if let size {
+            _ = resize(window, to: size)
+        }
+        return frame(of: window).map { .frame(Rect($0)) } ?? .unanswered
+    }
+
+    // Whether `window`'s size can be set: `.unknown` when Accessibility
+    // can't say.
+    private static func sizing(of window: AXUIElement) -> WindowSizing {
+        var settable = DarwinBoolean(false)
+        let error = AXUIElementIsAttributeSettable(window, kAXSizeAttribute as CFString, &settable)
+        guard error == .success else {
+            return .unknown
+        }
+        return settable.boolValue ? .resizable : .fixed
+    }
+}
+
+/// Reads, moves and resizes the shared window through Accessibility, for
+/// `WindowFitter`. Calls run on a serial queue of their own, apart from a
+/// press's and the tracker's, and every element waits at most
+/// `AXWindowFocus.messagingTimeout` for its app. The window is the one a
+/// raise picks (`AXElements.sharedWindow`).
+public struct AXWindowResizer: WindowResizing {
+    /// A resizer that asks Accessibility each time.
+    public init() {}
+
+    /// `target`'s window's frame, whether its size can be set, and
+    /// whether it is in full screen.
+    public func frame(of target: FocusTarget) async -> AXWindowFrame? {
+        await AccessibilityQueue.run(on: AccessibilityQueue.frames) {
+            AXElements.sizedFrame(of: target)
+        }
+    }
+
+    /// Moves `target`'s window, then resizes it, whatever the move gave,
+    /// then reads its frame again.
+    public func setFrame(_ frame: Rect, of target: FocusTarget) async -> WindowWrite {
+        await AccessibilityQueue.run(on: AccessibilityQueue.frames) {
+            AXElements.write(frame.origin, frame.size, to: target)
+        }
+    }
+
+    /// Moves `target`'s window, then reads its frame again.
+    public func setOrigin(_ origin: Point, of target: FocusTarget) async -> WindowWrite {
+        await AccessibilityQueue.run(on: AccessibilityQueue.frames) {
+            AXElements.write(origin, nil, to: target)
         }
     }
 }

@@ -122,7 +122,7 @@ extension AppSessionTests {
 
         @Test("a window of a fixed size is captured scaled to fit, as before, and left alone")
         func fixedSize() async throws {
-            let resizer = FakeResizer(window: Self.original, isResizable: false)
+            let resizer = FakeResizer(window: Self.original, sizing: .fixed)
             let rig = Rig(
                 [.show(Rig.pane)], then: .staysOpen, reader: Self.following(resizer),
                 resizer: resizer)

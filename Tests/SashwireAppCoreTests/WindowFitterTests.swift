@@ -67,7 +67,9 @@ struct WindowFitterTests {
 
     // The window starts at its minimum, 600 × 400 points at (1000, 500),
     // reaching 160 points past the right edge and 60 below the visible
-    // frame. Held to that size, the fitted window would too.
+    // frame. Held to that size, the fitted window would too. Moving it in
+    // sets its position only, so an app that applies a size late keeps
+    // the one it was given.
     @Test("a window the app holds to a minimum size that no longer fits is moved in")
     func heldToMinimum() async {
         let resizer = FakeResizer(
@@ -78,23 +80,57 @@ struct WindowFitterTests {
         await fitter.fit(to: Self.pane)
         await wakeup.wait()
 
-        #expect(
-            resizer.sets == [
-                Fixtures.rect(1000, 500, 400, 230), Fixtures.rect(840, 440, 600, 400),
-            ])
+        #expect(resizer.sets == [Fixtures.rect(1000, 500, 400, 230)])
+        #expect(resizer.moves == [Point(x: 840, y: 440)])
         #expect(resizer.frame == Fixtures.rect(840, 440, 600, 400))
     }
 
+    // Each restore below comes once the fit has read the window, so the
+    // fit isn't dropped before it reads.
     @Test("a window whose size can't be set is never moved, resized or put back")
     func fixedSize() async {
-        let resizer = FakeResizer(window: Self.original, isResizable: false)
+        let resizer = FakeResizer(window: Self.original, sizing: .fixed, reads: .held)
         let fitter = Self.fitter(resizer)
 
         await fitter.fit(to: Self.pane)
+        await resizer.readGate.waitForArrivals(1)
+        resizer.readGate.release()
         await fitter.restore()
 
         #expect(resizer.sets.isEmpty)
         #expect(resizer.frame == Self.original)
+    }
+
+    @Test("a window in full screen is never moved, resized or put back")
+    func fullScreen() async {
+        let resizer = FakeResizer(window: Self.original, isFullScreen: true, reads: .held)
+        let fitter = Self.fitter(resizer)
+
+        await fitter.fit(to: Self.pane)
+        await resizer.readGate.waitForArrivals(1)
+        resizer.readGate.release()
+        await fitter.restore()
+
+        #expect(resizer.sets.isEmpty)
+        #expect(resizer.moves.isEmpty)
+    }
+
+    // The first read can't tell whether the window's size can be set, as
+    // when its app is slow to answer; the next fit asks again.
+    @Test("a window whose sizing Accessibility can't tell is fitted when it can")
+    func unknownSizingAskedAgain() async {
+        let resizer = FakeResizer(window: Self.original, sizings: [.unknown], reads: .held)
+        let fitter = Self.fitter(resizer)
+        await fitter.fit(to: Self.pane)
+        await resizer.readGate.waitForArrivals(1)
+        resizer.readGate.releaseOne()
+
+        await fitter.fit(to: Self.pane)
+        await resizer.readGate.waitForArrivals(2)
+        resizer.readGate.release()
+        await resizer.waitForSets(1)
+
+        #expect(resizer.sets == [Self.fitted])
     }
 
     @Test("a window that can't be found is left alone")
@@ -192,8 +228,7 @@ struct WindowFitterTests {
 
         #expect(
             resizer.sets == [
-                Fixtures.rect(1000, 500, 400, 230), Fixtures.rect(840, 440, 600, 400),
-                Fixtures.rect(1000, 500, 600, 400),
+                Fixtures.rect(1000, 500, 400, 230), Fixtures.rect(1000, 500, 600, 400),
             ])
         #expect(resizer.frame == Fixtures.rect(1000, 500, 600, 400))
     }

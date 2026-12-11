@@ -4,35 +4,66 @@ import Synchronization
 
 /// A `WindowResizing` with one window that keeps within its own minimum
 /// and maximum sizes, as an app does: Accessibility doesn't report them,
-/// so only the frame read back shows them. It records the frames it is
-/// asked for and the windows it is asked about.
+/// so only the frame read back shows them. It records the frames and
+/// origins it is asked for and the windows it is asked about.
 public final class FakeResizer: WindowResizing {
+    /// How a write answers.
+    public enum Answer: Sendable {
+        /// It changes the window and answers its frame.
+        case acts
+
+        /// It changes nothing and answers `.unanswered`, as when the app is
+        /// busy.
+        case unanswered
+
+        /// It changes nothing and answers the window's frame, as an app
+        /// that ignores the write.
+        case ignored
+    }
+
+    // What the window answers: the sizing its first reads give, then
+    // `sizing`; how its first writes answer, then `.acts`.
+    private struct Script {
+        var sizings: [WindowSizing]
+        var answers: [Answer]
+    }
+
     /// The gate every frame read passes before it answers.
     public let readGate: Gate
 
-    /// The gate every `setFrame` passes, once recorded, before it acts.
+    /// The gate every write passes, once recorded, before it acts.
     public let setGate: Gate
 
     private let window: Mutex<Rect?>
-    private let isResizable: Bool
+    private let script: Mutex<Script>
+    private let sizing: WindowSizing
+    private let isFullScreen: Bool
     private let minimum: Size
     private let maximum: Size
     private let setList = WaitableList<Rect>()
+    private let moveList = WaitableList<Point>()
     private let targetList = WaitableList<FocusTarget>()
 
-    /// A window at `frame`, or none when nil, that is resizable or not,
-    /// and keeps its size from `minimum` to `maximum`. Reads wait at a
-    /// gate in `reads` mode, and sets at one in `sets` mode.
+    /// A window at `frame`, or none when nil, sized as `sizing` says once
+    /// its first reads gave `sizings`, in full screen or not, that keeps
+    /// its size from `minimum` to `maximum`. Its first writes answer as
+    /// `answers` says, then act. Reads wait at a gate in `reads` mode, and
+    /// writes at one in `sets` mode.
     public init(
         window frame: Rect? = nil,
-        isResizable: Bool = true,
+        sizing: WindowSizing = .resizable,
+        sizings: [WindowSizing] = [],
+        isFullScreen: Bool = false,
         minimum: Size = Size(width: 0, height: 0),
         maximum: Size = Size(width: .infinity, height: .infinity),
+        answers: [Answer] = [],
         reads: Gate.Mode = .open,
         sets: Gate.Mode = .open
     ) {
         window = Mutex(frame)
-        self.isResizable = isResizable
+        script = Mutex(Script(sizings: sizings, answers: answers))
+        self.sizing = sizing
+        self.isFullScreen = isFullScreen
         self.minimum = minimum
         self.maximum = maximum
         readGate = Gate(reads)
@@ -49,7 +80,12 @@ public final class FakeResizer: WindowResizing {
         setList.elements
     }
 
-    /// The windows read or set, in order.
+    /// The origins asked for alone, in order.
+    public var moves: [Point] {
+        moveList.elements
+    }
+
+    /// The windows read or written, in order.
     public var targets: [FocusTarget] {
         targetList.elements
     }
@@ -70,30 +106,55 @@ public final class FakeResizer: WindowResizing {
         window.withLock { $0 = nil }
     }
 
-    /// The window's frame and whether it is resizable, once past
+    /// The window's frame, sizing and full-screen state, once past
     /// `readGate`; nil when there is none.
     public func frame(of target: FocusTarget) async -> AXWindowFrame? {
         targetList.append(target)
         await readGate.pass()
-        return frame.map { AXWindowFrame(frame: $0, isResizable: isResizable) }
+        let sizing = script.withLock { $0.sizings.isEmpty ? sizing : $0.sizings.removeFirst() }
+        return frame.map { AXWindowFrame(frame: $0, sizing: sizing, isFullScreen: isFullScreen) }
     }
 
     /// Records `frame`, waits at `setGate`, then moves the window to its
     /// origin and, if it is resizable, gives it `frame`'s size within its
-    /// minimum and maximum. The window's frame then; nil when there is
-    /// none.
-    public func setFrame(_ frame: Rect, of target: FocusTarget) async -> Rect? {
+    /// minimum and maximum.
+    public func setFrame(_ frame: Rect, of target: FocusTarget) async -> WindowWrite {
         targetList.append(target)
         setList.append(frame)
         await setGate.pass()
+        return write { current in
+            let size = sizing == .resizable ? kept(frame.size) : current.size
+            return Rect(origin: frame.origin, size: size)
+        }
+    }
+
+    /// Records `origin`, waits at `setGate`, then moves the window there.
+    public func setOrigin(_ origin: Point, of target: FocusTarget) async -> WindowWrite {
+        targetList.append(target)
+        moveList.append(origin)
+        await setGate.pass()
+        return write { Rect(origin: origin, size: $0.size) }
+    }
+
+    // Gives the window the frame `change` makes of it, as the next answer
+    // says: `.gone` when there is no window.
+    private func write(_ change: (Rect) -> Rect) -> WindowWrite {
+        let answer = script.withLock { $0.answers.isEmpty ? .acts : $0.answers.removeFirst() }
         return window.withLock { window in
             guard let current = window else {
-                return nil
+                return .gone
             }
 
-            let size = isResizable ? kept(frame.size) : current.size
-            window = Rect(origin: frame.origin, size: size)
-            return window
+            switch answer {
+            case .acts:
+                let changed = change(current)
+                window = changed
+                return .frame(changed)
+            case .unanswered:
+                return .unanswered
+            case .ignored:
+                return .frame(current)
+            }
         }
     }
 
