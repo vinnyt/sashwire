@@ -9,8 +9,10 @@ import SashwireCore
 ///       no match -> "no installed app matches 'xyz'."
 ///       several  -> the candidates, on standard error
 ///
-/// It never touches the terminal. The link is closed on every path once it
-/// is open. Every failure ends the run through `CLIRunner`.
+/// Each of the app's answers, its hello, the installed apps and the
+/// launch, has `AnswerLimit`'s time to come. It never touches the
+/// terminal. The link is closed on every path once it is open. Every
+/// failure ends the run through `CLIRunner`.
 struct LaunchFlow {
     // Most candidates listed when the query matches several apps.
     private static let maxCandidates = 10
@@ -59,9 +61,10 @@ struct LaunchFlow {
     // The run's outcome. The link is closed whatever happens.
     private func launched(_ query: String) async throws(CLIFailure) -> CLIOutcome {
         let link = AppLink(try await Connector(environment: environment).connect())
+        let limit = AnswerLimit(timer: environment.answerTimer)
         let outcome: Result<CLIOutcome, CLIFailure>
         do throws(CLIFailure) {
-            outcome = .success(try await Self.launch(query, over: link))
+            outcome = .success(try await Self.launch(query, over: link, within: limit))
         } catch {
             outcome = .failure(error)
         }
@@ -71,15 +74,22 @@ struct LaunchFlow {
     }
 
     // Shakes hands, lists the installed apps and starts the one `query`
-    // names. Several matches list candidates and start nothing.
+    // names, each answer coming within `limit`. Several matches list
+    // candidates and start nothing.
     private static func launch(
         _ query: String,
-        over link: AppLink
+        over link: AppLink,
+        within limit: AnswerLimit
     ) async throws(CLIFailure) -> CLIOutcome {
         try await link.handshake()
-        switch LaunchMatch.match(query, in: try await link.installedApps()) {
+        let apps = try await limit.answer(from: link) { () throws(CLIFailure) in
+            try await link.installedApps()
+        }
+        switch LaunchMatch.match(query, in: apps) {
         case .found(let app):
-            let entry = try await link.launch(app.target)
+            let entry = try await limit.answer(from: link) { () throws(CLIFailure) in
+                try await link.launch(app.target)
+            }
             return CLIOutcome(
                 exitCode: .success,
                 standardOutput: started(entry.name, windows: entry.windows.count) + lineEnd,

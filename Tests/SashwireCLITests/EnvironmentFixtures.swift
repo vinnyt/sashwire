@@ -18,19 +18,24 @@ enum EnvironmentFixtures {
         FakeTransport([.connects(ConnectedServer(link: link, peer: FakeServerPeer(readings)))])
     }
 
-    // The environment of a run that reaches the app through `transport`.
+    // The environment of a run that reaches the app through `transport`,
+    // with no terminal unless a test gives one. By default the limit on
+    // each of the app's answers never runs out.
     static func environment(
         _ transport: FakeTransport,
         runner: FakeRunner = FakeRunner([]),
-        sleeper: FakeSleeper = FakeSleeper(.immediate)
+        sleeper: FakeSleeper = FakeSleeper(.immediate),
+        answerTimer: FakeSleeper = FakeSleeper(.never),
+        terminal: FakeTerminal = FakeTerminal(.notATerminal)
     ) -> CLIEnvironment {
         CLIEnvironment(
             transport: transport,
             runner: runner,
             sleeper: sleeper,
+            answerTimer: answerTimer,
             stopwatch: FakeStopwatch(),
             timingLog: RecordingTimingLog(),
-            terminal: FakeTerminal(.notATerminal),
+            terminal: terminal,
             sshConnection: nil,
             resolvedExecutable: nil,
             userID: userID

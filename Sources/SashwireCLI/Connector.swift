@@ -9,6 +9,8 @@ import Synchronization
 ///
 ///     check: read the server's end -> read the app's hello -> read it again
 ///
+/// The hello has `AnswerLimit`'s time to come.
+///
 /// macOS names the process at the server's end by the one that last used
 /// it, even by a write that failed. Read as the connection is made, that
 /// is the listener, or whatever last wrote to it: a program can start the
@@ -48,7 +50,8 @@ public struct Connector: Sendable {
     /// A connection to Sashwire.app, which has passed the checks. Throws
     /// `.launchFailed` when the app couldn't be started, `.appNotRunning`
     /// when it didn't listen within `launchWait`, `.untrustedServer` when
-    /// the listener failed the checks, and `.connectionLost` when
+    /// the listener failed the checks, `.noAnswer` when its hello didn't
+    /// come within `AnswerLimit.duration`, and `.connectionLost` when
     /// connecting failed for another reason.
     public func connect() async throws(CLIFailure) -> any ServerLink {
         if case .connected(let server) = try await attempt() {
@@ -112,9 +115,8 @@ public struct Connector: Sendable {
             throw .untrustedServer
         }
 
-        let hello = try await firstMessage(of: server.link)
-        // At once: the reading now names whoever wrote that message.
-        guard let answered = server.peer.reading() else {
+        let (hello, answered) = try await firstMessage(of: server)
+        guard let answered else {
             await server.link.close()
             throw .closedBeforeCheck
         }
@@ -127,19 +129,40 @@ public struct Connector: Sendable {
         return VerifiedLink(server.link, first: hello)
     }
 
-    // The app's first message. A read that fails closes `link` and is
-    // reported as `AppLink` reports it; nothing has been sent.
-    private func firstMessage(of link: any ServerLink) async throws(CLIFailure) -> Message {
+    // The app's first message, and the server's end read again as it
+    // comes in. A read that fails, or doesn't end within
+    // `AnswerLimit.duration`, closes the link and is reported as `AppLink`
+    // reports it; nothing has been sent. The link is closed through an
+    // `AppLink`, which closes it only once, though the limit may close it
+    // first.
+    private func firstMessage(of server: ConnectedServer) async throws(CLIFailure)
+        -> (Message, ServerReading?)
+    {
+        let closer = AppLink(server.link)
+        do throws(CLIFailure) {
+            return try await AnswerLimit(timer: environment.answerTimer).answer(from: closer) {
+                () throws(CLIFailure) in
+                let hello = try await Self.read(server.link)
+                // At once, before even the limit's timer is stopped: the
+                // reading now names whoever wrote that message.
+                return (hello, server.peer.reading())
+            }
+        } catch {
+            await closer.close()
+            throw error
+        }
+    }
+
+    // The next message on `link`, its failures as `AppLink` reports them.
+    private static func read(_ link: any ServerLink) async throws(CLIFailure) -> Message {
         let received: Message?
         do {
             received = try await link.receive()
         } catch {
-            await link.close()
             throw AppLink.failure(reading: error)
         }
 
         guard let received else {
-            await link.close()
             throw .serverClosed
         }
 

@@ -12,6 +12,7 @@ let environment = CLIEnvironment(
     transport: SocketTransport(),
     runner: ProcessRunner(),
     sleeper: ClockSleeper(),
+    answerTimer: ClockSleeper(),
     stopwatch: ContinuousStopwatch(),
     timingLog: OSLogTimingLog(),
     terminal: StandardTerminal(),
