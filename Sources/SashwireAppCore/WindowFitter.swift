@@ -1,10 +1,13 @@
 import SashwireCore
 
-// What every share's `WindowFitter` uses: Accessibility, and the record
-// of shared windows, which every share of a server must share.
+// What every share's `WindowFitter` uses: Accessibility, the record of
+// shared windows, which every share of a server must share, how to wait
+// between tries to put a window back, and the log.
 struct FitDependencies: Sendable {
     let resizer: any WindowResizing
     let windows: FittedWindows
+    let sleeper: any PollSleeper
+    let log: any SessionLog
 }
 
 /// Fits a shared window to the pane it is shown in, through Accessibility
@@ -37,6 +40,17 @@ struct FitDependencies: Sendable {
 /// alone; one that has gone needs nothing.
 actor WindowFitter {
     // Where this share stands among the window's shares (`FittedWindows`).
+    // How many times a restore tries to put the window back, and how long
+    // it waits between tries: 0.4 s of waits and three tries, each giving
+    // up on an app after Accessibility's 0.2 s timeout, fit well inside
+    // the app's 2 s limit for stopping at quit (`AppServer.stopLimit`).
+    static let restoreTries = 3
+    static let restoreWait: Duration = .milliseconds(200)
+
+    // How far, in points, a frame read back may be from the one asked for
+    // and still count as put back: AppKit may round half points.
+    static let restoreTolerance = 1.0
+
     private enum Role {
         // Not counted yet: no fit was asked for.
         case unjoined
@@ -56,6 +70,8 @@ actor WindowFitter {
     private let wakeup: TrackerWakeup
     private let resizer: any WindowResizing
     private let windows: FittedWindows
+    private let sleeper: any PollSleeper
+    private let log: any SessionLog
 
     private var role = Role.unjoined
 
@@ -82,6 +98,8 @@ actor WindowFitter {
         self.wakeup = wakeup
         resizer = dependencies.resizer
         windows = dependencies.windows
+        sleeper = dependencies.sleeper
+        log = dependencies.log
     }
 
     /// Fits the window to `pane` once the fit running, if any, returns, if
@@ -116,7 +134,8 @@ actor WindowFitter {
 
     /// Ends fitting, waits for the fit running, then counts the share out
     /// and, if it was the window's last, puts the window back as it was
-    /// before the first fit changed it.
+    /// before the first fit changed it. When every try fails, it logs so,
+    /// and the window's next share puts it back.
     func restore() async {
         end()
         await running?.value
@@ -129,7 +148,41 @@ actor WindowFitter {
             return
         }
 
-        _ = await resizer.setFrame(original, of: target)
+        guard await putBack(original) else {
+            windows.unrestored(target.windowID, original: original)
+            log.record(.windowNotPutBack(windowID: target.windowID))
+            return
+        }
+    }
+
+    // Gives the window `original` until it has it, or is gone: up to
+    // `restoreTries` times, `restoreWait` apart, while the app doesn't
+    // answer or keeps another frame. False when every try failed.
+    private func putBack(_ original: Rect) async -> Bool {
+        for attempt in 1...Self.restoreTries {
+            if attempt > 1 {
+                try? await sleeper.sleep(for: Self.restoreWait)
+            }
+
+            switch await resizer.setFrame(original, of: target) {
+            case .gone:
+                return true
+            case .frame(let taken) where Self.isClose(taken, to: original):
+                return true
+            case .frame, .unanswered:
+                continue
+            }
+        }
+        return false
+    }
+
+    // Whether `frame` is `wanted`, each edge within `restoreTolerance`.
+    private static func isClose(_ frame: Rect, to wanted: Rect) -> Bool {
+        let differences = [
+            frame.origin.x - wanted.origin.x, frame.origin.y - wanted.origin.y,
+            frame.size.width - wanted.size.width, frame.size.height - wanted.size.height,
+        ]
+        return differences.allSatisfy { abs($0) <= restoreTolerance }
     }
 
     // Fits the window to each pane that waits, the newest each time.

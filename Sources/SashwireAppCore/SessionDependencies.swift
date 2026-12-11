@@ -36,7 +36,8 @@ public struct SessionDependencies: Sendable {
     /// Sashwire.app's own bundle ID, whose windows are never listed.
     public let ownBundleID: String
 
-    /// How capture tracking waits between polls.
+    /// How capture tracking waits between polls, and putting a window
+    /// back between tries.
     public let sleeper: any PollSleeper
 
     /// What each share's input injector uses to reach the Mac.
@@ -92,6 +93,6 @@ public struct SessionDependencies: Sendable {
 extension SessionDependencies {
     // What each share's `WindowFitter` uses.
     var fitting: FitDependencies {
-        FitDependencies(resizer: resizer, windows: fittedWindows)
+        FitDependencies(resizer: resizer, windows: fittedWindows, sleeper: sleeper, log: log)
     }
 }

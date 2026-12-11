@@ -66,4 +66,15 @@ final class FittedWindows: Sendable {
             return record.original
         }
     }
+
+    // Window `windowID` couldn't be put back to `original` when its last
+    // share left: keeps `original` as its frame from before it was fitted,
+    // so the window's next share puts it back, not to a fitted frame.
+    func unrestored(_ windowID: UInt32, original: Rect) {
+        records.withLock { records in
+            var record = records[windowID] ?? Record()
+            record.original = original
+            records[windowID] = record
+        }
+    }
 }

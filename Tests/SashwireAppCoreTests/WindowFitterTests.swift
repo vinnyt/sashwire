@@ -18,14 +18,17 @@ struct WindowFitterTests {
     static let fitted = Fixtures.rect(100, 100, 400, 230)
 
     // A fitter of window 42 through `resizer`; fitters of one window share
-    // `windows`, as a server's sessions do.
+    // `windows`, as a server's sessions do. It waits between tries to put
+    // the window back with `sleeper`, and logs to `log`.
     static func fitter(
         _ resizer: FakeResizer, wakeup: TrackerWakeup = TrackerWakeup(),
-        windows: FittedWindows = FittedWindows()
+        windows: FittedWindows = FittedWindows(),
+        sleeper: FakePollSleeper = FakePollSleeper(.immediate), log: RecordingLog = RecordingLog()
     ) -> WindowFitter {
-        WindowFitter(
-            target: target, display: PaneFitTests.display, wakeup: wakeup,
-            using: FitDependencies(resizer: resizer, windows: windows))
+        let dependencies = FitDependencies(
+            resizer: resizer, windows: windows, sleeper: sleeper, log: log)
+        return WindowFitter(
+            target: target, display: PaneFitTests.display, wakeup: wakeup, using: dependencies)
     }
 
     // MARK: - Fitting

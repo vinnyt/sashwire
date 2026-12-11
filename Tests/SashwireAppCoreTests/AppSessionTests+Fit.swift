@@ -81,23 +81,24 @@ extension AppSessionTests {
             await served
         }
 
-        // Smaller than the pane, so the CLI letterboxes it.
+        // The window is already as large as its app lets it be, 300 × 200
+        // points, smaller than the pane, so the CLI letterboxes it.
         @Test("a window held to its maximum size is captured pixel for pixel at that size")
         func heldToMaximum() async throws {
-            let resizer = FakeResizer(
-                window: Self.original, maximum: Size(width: 300, height: 200))
+            let largest = Fixtures.rect(100, 100, 300, 200)
+            let resizer = FakeResizer(window: largest, maximum: largest.size)
             let rig = Rig(
-                [.show(Rig.pane)], then: .staysOpen, reader: Self.following(resizer),
+                [.show(Rig.pane)], then: .staysOpen,
+                reader: [.window(WindowSnapshot(frame: largest, displays: [Fixtures.main]))],
                 resizer: resizer)
             async let served: Void = rig.session.run()
-            await rig.log.wait(for: .sharing(windowID: 42))
-            let stream = try rig.firstStart().stream
+            await resizer.waitForSets(1)
 
-            await stream.waitForApplies(1)
-
-            #expect(stream.applied.first?.outputSize == PixelSize(width: 600, height: 400))
+            #expect(resizer.frame == largest)
+            #expect(try rig.firstStart().config.outputSize == PixelSize(width: 600, height: 400))
             rig.connection.hangUp()
             await served
+            #expect(resizer.frame == largest)
         }
 
         // 600 × 400 points are 1200 × 800 pixels, fitted to 690 × 460.
