@@ -22,11 +22,11 @@ struct ActiveShare: Sendable {
     // Posts the CLI's input into the window.
     let input: InputInjector
 
-    // Fits the window to the pane, and puts it back.
-    let fitter: WindowFitter
-
     // Makes the picture sent from the captured frames.
     let picture: SharePicture
+
+    // Fits the window to the pane, and puts it back.
+    let fitter: WindowFitter
 
     // The pane the CLI shows the window in.
     var pane: PixelSize
@@ -34,11 +34,13 @@ struct ActiveShare: Sendable {
     // Send the frames and follow the window; set when installed.
     var workers: [Task<Void, Never>] = []
 
-    // Releases every key and button the share's input holds, then stops
-    // the tasks and the capture, puts the window back as it was before
-    // it was fitted to the pane, removes the registry entry and logs it.
-    // Only whoever took the share from `SessionState` calls this.
+    // Ends fitting the window to the pane first, so nothing fits it while
+    // the share stops. Then releases every key and button the share's
+    // input holds, stops the tasks and the capture, puts the window back
+    // as it was before it was fitted, removes the registry entry and logs
+    // it. Only whoever took the share from `SessionState` calls this.
     func stop(registry: ShareRegistry, log: any SessionLog) async {
+        await fitter.end()
         await input.stop()
         for worker in workers {
             worker.cancel()

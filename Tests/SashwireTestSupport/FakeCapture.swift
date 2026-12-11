@@ -81,16 +81,23 @@ public final class FakeStream: CaptureStream {
     /// The gate every apply passes, once recorded, before it answers.
     public let applyGate: Gate
 
+    /// The gate every stop passes, once recorded, before it returns.
+    public let stopGate: Gate
+
     private let applyFailure: CaptureError?
     private let applies = WaitableList<CaptureConfig>()
     private let stops = WaitableList<Void>()
     private let stopAction = Mutex<(@Sendable () -> Void)?>(nil)
 
     /// A stream whose applies wait at a gate in `applies` mode, then fail
-    /// with `applyFailure`, if given.
-    public init(applyFailure: CaptureError? = nil, applies: Gate.Mode = .open) {
+    /// with `applyFailure`, if given, and whose stops wait at one in
+    /// `stops` mode.
+    public init(
+        applyFailure: CaptureError? = nil, applies: Gate.Mode = .open, stops: Gate.Mode = .open
+    ) {
         self.applyFailure = applyFailure
         applyGate = Gate(applies)
+        stopGate = Gate(stops)
     }
 
     /// Every configuration asked for, including ones that failed.
@@ -125,10 +132,11 @@ public final class FakeStream: CaptureStream {
         stopAction.withLock { $0 = action }
     }
 
-    /// Calls the action given to `onStop(_:)`, if any, then records the
-    /// stop.
+    /// Calls the action given to `onStop(_:)`, if any, records the stop,
+    /// then waits at `stopGate`.
     public func stop() async {
         stopAction.withLock { $0 }?()
         stops.append(())
+        await stopGate.pass()
     }
 }

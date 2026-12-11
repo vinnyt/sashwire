@@ -233,6 +233,40 @@ struct WindowFitterTests {
         #expect(resizer.frame == Fixtures.rect(1000, 500, 600, 400))
     }
 
+    // MARK: - Ending
+
+    @Test("a fit whose read answers once fitting has ended changes nothing")
+    func endedDuringRead() async {
+        let resizer = FakeResizer(window: Self.original, reads: .held)
+        let fitter = Self.fitter(resizer)
+        await fitter.fit(to: Self.pane)
+        await resizer.readGate.waitForArrivals(1)
+
+        await fitter.end()
+        resizer.readGate.release()
+        await fitter.restore()
+
+        #expect(resizer.sets.isEmpty)
+        #expect(resizer.frame == Self.original)
+    }
+
+    @Test("a window held to its minimum isn't moved in once fitting has ended")
+    func endedBeforeMoveIn() async {
+        let resizer = FakeResizer(
+            window: Fixtures.rect(1000, 500, 600, 400), minimum: Size(width: 600, height: 400),
+            sets: .held)
+        let fitter = Self.fitter(resizer)
+        await fitter.fit(to: Self.pane)
+        await resizer.setGate.waitForArrivals(1)
+
+        await fitter.end()
+        resizer.setGate.release()
+        await fitter.restore()
+
+        #expect(resizer.moves.isEmpty)
+        #expect(resizer.frame == Fixtures.rect(1000, 500, 600, 400))
+    }
+
     @Test("once restored, the window is fitted no more and put back only once")
     func nothingAfterRestore() async {
         let resizer = FakeResizer(window: Self.original)

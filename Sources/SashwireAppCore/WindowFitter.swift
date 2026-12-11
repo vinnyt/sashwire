@@ -6,22 +6,23 @@ import SashwireCore
 /// Each fit reads the window's frame and gives it the one `PaneFit`
 /// chooses: the pane's pixels, inside the part of its display windows go
 /// in. The app keeps the window within its own minimum and maximum sizes,
-/// so the frame it took is read back, and moved in again, its size left
-/// as it is, when it no longer fits there. After a fit sets a frame, `wakeup` wakes the share's
-/// tracker, so the capture follows the window at once
-/// (`CaptureTracking`): a window held smaller or larger than the pane is
-/// scaled to fit it and letterboxed, as one never resized is. A window
-/// whose size can't be set, or one in full screen, is never moved or
-/// resized.
+/// so the frame it took is read back, and the window moved in again, its
+/// size left as it is, when it no longer fits there. After a fit sets a
+/// frame, `wakeup` wakes the share's tracker, so the capture follows the
+/// window at once (`CaptureTracking`): a window held smaller or larger
+/// than the pane is scaled to fit it and letterboxed, as one never
+/// resized is. A window whose size can't be set, or one in full screen,
+/// is never moved or resized.
 ///
 /// Fits run one at a time, in order. One asked for while another runs
 /// waits, and a newer one replaces it, so a burst of pane resizes ends in
 /// at most two fits: the one running and the newest.
 ///
-/// `restore()` ends fitting for good. It waits for a fit running, then
-/// puts the window back where and as large as it was before the first
-/// fit changed it, even if it was moved by hand since. A window never
-/// changed is left alone; one that has gone needs nothing.
+/// `end()` ends fitting for good: after it the window gets no write but
+/// one already under way. `restore()` ends fitting too, waits for a fit
+/// running, then puts the window back where and as large as it was
+/// before the first fit changed it, even if it was moved by hand since. A
+/// window never changed is left alone; one that has gone needs nothing.
 actor WindowFitter {
     private let target: FocusTarget
     private let display: DisplayInfo
@@ -71,11 +72,17 @@ actor WindowFitter {
         running = Task { await fitWaiting() }
     }
 
+    /// Ends fitting for good: no fit starts after, and a waiting one is
+    /// dropped. Returns at once.
+    func end() {
+        isStopped = true
+        waiting = nil
+    }
+
     /// Ends fitting, waits for the fit running, then puts the window back
     /// as it was before the first fit changed it.
     func restore() async {
-        isStopped = true
-        waiting = nil
+        end()
         await running?.value
         guard let original else {
             return
@@ -95,11 +102,13 @@ actor WindowFitter {
     }
 
     // Gives the window the frame that fits `pane`, then moves it in again
-    // if the frame the app let it take doesn't fit on the display. A window
+    // if the frame the app let it take doesn't fit on the display. Once
+    // fitting has ended, a read that answers changes nothing, and a window
+    // given a frame isn't moved in. A window
     // in full screen counts as one of a fixed size. One whose sizing
     // Accessibility couldn't tell is left until the next fit asks again.
     private func apply(_ pane: PixelSize) async {
-        guard !isFixed, let read = await resizer.frame(of: target) else {
+        guard !isFixed, let read = await resizer.frame(of: target), !isStopped else {
             return
         }
 
@@ -117,8 +126,8 @@ actor WindowFitter {
 
         original = original ?? read.frame
         let write = await resizer.setFrame(wanted, of: target)
-        if case .frame(let taken) = write, let placed = PaneFit.placed(taken, on: display),
-            placed != taken
+        if !isStopped, case .frame(let taken) = write,
+            let placed = PaneFit.placed(taken, on: display), placed != taken
         {
             _ = await resizer.setOrigin(placed.origin, of: target)
         }

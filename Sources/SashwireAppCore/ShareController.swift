@@ -185,9 +185,8 @@ struct ShareController: Sendable {
             target: target, display: plan.display, resizer: dependencies.resizer, wakeup: wakeup)
         let share = ActiveShare(
             id: id, windowID: windowID, stream: stream, sink: sink, wakeup: wakeup, input: input,
-            fitter: fitter,
             picture: SharePicture(backdrops: dependencies.backdrops, start: plan.config),
-            pane: plan.pane)
+            fitter: fitter, pane: plan.pane)
         let refused = await state.install(share) { [self] installed in
             startWorkers(
                 for: installed, of: plan.window.appPID, from: plan.config, events: events)
@@ -207,6 +206,7 @@ struct ShareController: Sendable {
         // registry listed the share, so turning it off didn't stop it.
         if dependencies.settings.remoteViewing() != .allowed {
             await endShare(id, telling: SessionReplies.remoteViewingOff)
+            return
         }
 
         await fitter.fit(to: plan.pane)

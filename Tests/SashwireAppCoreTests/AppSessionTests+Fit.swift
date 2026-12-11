@@ -168,6 +168,29 @@ extension AppSessionTests {
             await served
         }
 
+        // Remote viewing goes off while the show's capture starts, so the
+        // show stops its own share once installed. The list reply means the
+        // show is done.
+        @Test("a share stopped as it is installed never touches the window")
+        func stoppedAtInstall() async {
+            let registry = ShareRegistry { _ in }
+            let sharing = SharingSwitch(store: FakeSettings(), registry: registry)
+            let resizer = FakeResizer(window: Self.original)
+            let rig = Rig(
+                [.show(Rig.pane), .listRequest], then: .staysOpen, resizer: resizer,
+                capture: FakeCapture(starts: .held), registry: registry, sharing: sharing)
+            async let served: Void = rig.session.run()
+            await rig.capture.waitForStartRequests(1)
+
+            await sharing.set(.disallowed)
+            rig.capture.releaseStarts()
+            await rig.connection.waitForSent { $0.count == 3 }
+
+            #expect(resizer.targets.isEmpty)
+            rig.connection.hangUp()
+            await served
+        }
+
         // MARK: - Putting the window back
 
         @Test("hiding the window puts it back where and as large as it was")
