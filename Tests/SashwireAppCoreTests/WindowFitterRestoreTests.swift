@@ -1,5 +1,6 @@
 import SashwireCore
 import SashwireTestSupport
+import Synchronization
 import Testing
 
 @testable import SashwireAppCore
@@ -74,6 +75,26 @@ struct WindowFitterRestoreTests {
         #expect(rig.resizer.frame == Fit.original)
     }
 
+    // A share whose capture ended stops itself, from a task it cancels.
+    // The waits between tries hold there too.
+    @Test("a restore called from a cancelled task still waits between tries")
+    func cancelledCallerWaits() async {
+        let resizer = FakeResizer(window: Fit.original, answers: [.acts, .unanswered])
+        let sleeper = CancellationSeeingSleeper()
+        let fitter = Fit.fitter(resizer, sleeper: sleeper)
+        await fitter.fit(to: Fit.pane)
+        await resizer.waitForSets(1)
+
+        let restoring = Task {
+            withUnsafeCurrentTask { $0?.cancel() }
+            await fitter.restore()
+        }
+        await restoring.value
+
+        #expect(sleeper.cancelled == [false])
+        #expect(resizer.frame == Fit.original)
+    }
+
     @Test("a window gone while it is put back isn't tried again or logged")
     func goneNotTriedAgain() async {
         let rig = await Rig(restoreAnswers: [])
@@ -84,5 +105,21 @@ struct WindowFitterRestoreTests {
         #expect(rig.resizer.sets == [Fit.fitted, Fit.original])
         #expect(rig.sleeper.recorded.isEmpty)
         #expect(rig.log.events.isEmpty)
+    }
+}
+
+// A sleeper that records, for each sleep, whether its task was cancelled,
+// then ends as a clock's sleep would at once: throwing when cancelled.
+private final class CancellationSeeingSleeper: PollSleeper {
+    private let seen = Mutex<[Bool]>([])
+
+    // For each sleep, in order, whether its task was cancelled.
+    var cancelled: [Bool] {
+        seen.withLock { $0 }
+    }
+
+    func sleep(for duration: Duration) async throws {
+        seen.withLock { $0.append(Task.isCancelled) }
+        try Task.checkCancellation()
     }
 }

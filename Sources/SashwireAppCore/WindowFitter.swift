@@ -149,7 +149,12 @@ actor WindowFitter {
             return
         }
 
-        guard await putBack(original) else {
+        // In a task of its own, which a cancelled caller doesn't cancel, so
+        // the waits between tries hold even for a share that stops itself
+        // when its capture ends. At quit the app waits for it no longer
+        // than its stop limit.
+        let putting = Task { await putBack(original) }
+        guard await putting.value else {
             log.record(.windowNotPutBack(windowID: target.windowID))
             return
         }

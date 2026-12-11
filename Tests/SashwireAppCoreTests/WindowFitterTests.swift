@@ -23,7 +23,7 @@ struct WindowFitterTests {
     static func fitter(
         _ resizer: FakeResizer, wakeup: TrackerWakeup = TrackerWakeup(),
         windows: FittedWindows = FittedWindows(),
-        sleeper: FakePollSleeper = FakePollSleeper(.immediate), log: RecordingLog = RecordingLog()
+        sleeper: any PollSleeper = FakePollSleeper(.immediate), log: RecordingLog = RecordingLog()
     ) -> WindowFitter {
         let dependencies = FitDependencies(
             resizer: resizer, windows: windows, sleeper: sleeper, log: log)
