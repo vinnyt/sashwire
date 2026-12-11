@@ -13,10 +13,12 @@ struct SessionStateTests {
             connection: FakeConnection([]), registry: ShareRegistry { _ in }, log: RecordingLog())
         for id in UInt64(1)...3 {
             let (sink, _) = FrameSink.make()
+            let wakeup = TrackerWakeup()
+            let fitter = WindowFitterTests.fitter(FakeResizer(), wakeup: wakeup)
             let share = ActiveShare(
-                id: id, windowID: 42, stream: FakeStream(), sink: sink, wakeup: TrackerWakeup(),
+                id: id, windowID: 42, stream: FakeStream(), sink: sink, wakeup: wakeup,
                 input: InjectorRig().injector, picture: SharePicture(backdrops: FakeBackdrops()),
-                pane: PixelSize(width: 800, height: 460))
+                fitter: fitter, pane: PixelSize(width: 800, height: 460))
             _ = await state.install(share) { _ in [{}, {}] }
             let installed = try #require(await state.take(.share(id)))
             for worker in installed.workers {
@@ -25,6 +27,29 @@ struct SessionStateTests {
         }
 
         #expect(await state.workerCount == 0)
+    }
+
+    // A resize that found the share before its stop took it asks for a
+    // fit while the stop waits for the capture to stop.
+    @Test("a fit asked for while the share stops never touches the window")
+    func noFitWhileStopping() async {
+        let resizer = FakeResizer(window: WindowFitterTests.original)
+        let stream = FakeStream(stops: .held)
+        let (sink, _) = FrameSink.make()
+        let wakeup = TrackerWakeup()
+        let share = ActiveShare(
+            id: 1, windowID: 42, stream: stream, sink: sink, wakeup: wakeup,
+            input: InjectorRig().injector, picture: SharePicture(backdrops: FakeBackdrops()),
+            fitter: WindowFitterTests.fitter(resizer, wakeup: wakeup), pane: WindowFitterTests.pane)
+        async let stopped: Void = share.stop(
+            registry: ShareRegistry { _ in }, log: RecordingLog())
+        await stream.stopGate.waitForArrivals(1)
+
+        await share.fitter.fit(to: WindowFitterTests.pane)
+        stream.stopGate.release()
+        await stopped
+
+        #expect(resizer.targets.isEmpty)
     }
 
     // MARK: - Launches

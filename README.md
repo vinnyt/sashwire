@@ -281,6 +281,21 @@ for each answer from Sashwire.app, a little longer than a launch, its
 slowest answer, can take. If the app doesn't answer in time, `sashwire`
 says so and exits with status 1, so a script never hangs on a stuck app.
 
+The window on the Mac is resized to as many pixels as your pane has,
+so text stays sharp, and resized again when the pane changes. It grows
+no larger than the part of the display the menu bar and the Dock leave
+free, unless its app won't make it that small, and moves only as far as
+it must to stay there. A window its app won't make that size is scaled
+to fit the pane and centred. A window that can't be resized, one in full
+screen, and one another session already shows are left as they are,
+scaled to fit and centred the same way; once that other session ends,
+the window is resized at your next pane change. When the window stops
+being shown, as when you switch windows or quit `sashwire`, it goes
+back where it was, at its old size; if another session still shows it,
+it goes back once that one stops too. When the connection drops, the
+window goes back only once the Mac's SSH server notices, which can take
+minutes.
+
 If a permission is turned off while a window is shown, the window gives
 way to the picker, which says to finish setup in place of the window
 list. For Accessibility that takes up to about 3 seconds, less if you
@@ -442,8 +457,9 @@ Settings, and a small helper beside it holds Sashwire's icon. Drag the icon
 into the list, then turn Sashwire on; if Sashwire is already listed, just turn
 it on. Screen Recording takes effect once Sashwire reopens; the window has a
 button for that. An Accessibility step follows: Sashwire types and clicks
-into windows for you, so it can't be used until this is on either; **Not
-now** only closes the window. A Remote Login step
+into windows for you, and resizes the one you show to fit your terminal, so
+it can't be used until this is on either; **Not now** only closes the
+window. A Remote Login step
 makes sure the Mac accepts SSH connections. An optional last step offers the
 command-line tool; **Skip**, or closing the window, leaves it to
 **Install Command-Line Tool…** in the menu. **Set Up Sashwire…** in the menu
@@ -452,7 +468,7 @@ opens the window again.
 | Permission | Why |
 |---|---|
 | Screen Recording | to capture the windows you choose to share |
-| Accessibility | to type and click into them, and bring them to the front |
+| Accessibility | to type and click into them, bring them to the front, and resize them to fit your pane |
 
 Only Sashwire.app receives these permissions.
 **Don't grant Screen Recording to `sshd-keygen-wrapper` or to Terminal for
@@ -505,8 +521,6 @@ These are planned, and not in 1.0.0:
 - **Splits:** several windows side by side, each in its own pane
   (prefix `|` and `-`).
 - **The app's menu bar as a text menu** (prefix `m`).
-- **Resizing the window on the Mac to fit your pane.** Today the picture
-  is scaled to fit the pane, and centred.
 - **Saying so when the Mac is locked.**
 - **Lowering the frame rate to suit a slow link.**
 - **A config file** for the prefix and key bindings.

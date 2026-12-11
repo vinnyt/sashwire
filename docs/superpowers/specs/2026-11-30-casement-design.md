@@ -330,6 +330,53 @@ window (Accessibility API) so its pixel size matches the pane, which
 keeps text sharp. Windows with min/max sizes are scaled and letterboxed.
 The original frame is restored when sharing of that window stops.
 
+Decisions (2026-12-10):
+
+- **Which window:** the one Accessibility finds for the shared window's
+  number, as input focus does (`AXElements.sharedWindow`).
+- **Size and place:** the pane's pixels over the display's scale, capped
+  to the display's visible frame (no menu bar, no Dock). The window keeps
+  its top-left corner; if the frame its app lets it take leaves the
+  visible frame, only its position is set, moving it in as little as it
+  must. A window whose minimum size is larger than the visible frame
+  stays larger. The capture follows whatever size the app allowed,
+  pixel for pixel, and the CLI scales the picture to fit the pane,
+  centred.
+- **Left alone:** a window whose size isn't settable, or that is in
+  native full screen (`AXFullScreen`), keeps today's scale-and-centre
+  and gets no write, not even at restore; the fit logs "window N keeps
+  its size". One whose settability Accessibility can't read is asked
+  again at the next fit.
+- **One fit at a time:** pane changes during a fit wait; only the newest
+  is applied.
+- **Two shares of one window:** one record per window ID is shared by
+  every session of the app. The first share of a window fits it and
+  keeps its frame from before that fit. A later share while another
+  share of the window remains doesn't fit it, and keeps scale-and-centre
+  until it is the window's only share left; its next fit then fits the
+  window. Only the last share to stop puts the window back. The record
+  keeps the frame until the window is back, so a share that starts
+  while it is put back keeps that frame too, and the put-back stops at
+  its next try. A fitted frame is never kept as the original.
+- **Stopping:** a share stops fitting before anything else stops, so
+  no fit starts after; one already under way finishes its write, but
+  doesn't move the window in. Then the window goes back to its
+  frame from before the first fit, even if moved by hand since.
+- **Putting back:** the frame read back must match within a point;
+  otherwise it is tried again, three tries 0.2 s apart, meant to end
+  inside the 2 s stop limit at quit (a slow app may be cut short). A
+  window that has gone ends it. If every try fails,
+  "window N not put back" is logged, and the frame is kept so the
+  window's next share puts it back to it. The tries run in a task of
+  their own, so a share that stops itself from a cancelled task, as when
+  its capture ends, still waits between them.
+- **Limits:** a crash leaves the window fitted; a quit puts it back only
+  within the 2 s stop limit, with Accessibility on and the app
+  answering; a dropped connection only once sshd notices. A window put
+  in full screen after it was fitted can't be put back: the tries fail
+  and are logged, and leaving full screen returns it to the fitted
+  size.
+
 ### Terminal UX
 
 - `casement` with no arguments: a picker of running apps and their
@@ -513,7 +560,9 @@ child's parent unique ID (`p_puniqueid`) with its parent's unique ID
   `unsafeBitCast` to `SecStaticCode` (in C both are pointers to the
   same `__SecCode` type, and the call takes either); and CasementMac
   passes Accessibility out-parameters (`AXUIElementCopyAttributeValue`,
-  `AXValueGetValue`, `AXUIElementGetPid`) the same way and typed text to
+  `AXValueGetValue`, `AXUIElementGetPid`,
+  `AXUIElementIsAttributeSettable`) the same way, a point or size to
+  `AXValueCreate`, which copies it, and typed text to
   `CGEvent.keyboardSetUnicodeString` as a Swift array; and
   `PixelConversion` (SashwireCore) passes a frame's bytes and the output
   buffer to Accelerate's `vImageConvert_BGRA8888toRGB888` from
@@ -614,7 +663,8 @@ from the first connection, reviews before merge.
 - Tile size, compression, adaptive-rate algorithm.
 - Config format details and bindings beyond the prefix.
 - Picker UI details, pane limits, layout structure.
-- Whether two sessions may control the same window at once.
+- Whether two sessions may control the same window at once. (Both may
+  show it; one at a time resizes it: see Window sizing.)
 
 ## Calls made without the owner (check these)
 

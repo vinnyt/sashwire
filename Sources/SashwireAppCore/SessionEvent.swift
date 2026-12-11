@@ -37,6 +37,14 @@ public enum SessionEvent: CustomStringConvertible, Equatable, Sendable {
     /// A window stopped being shared.
     case stoppedSharing(windowID: UInt32)
 
+    /// A window resized to fit its pane couldn't be put back when its
+    /// last share stopped.
+    case windowNotPutBack(windowID: UInt32)
+
+    /// A shared window is left at its size, as its size can't be set or
+    /// it is in full screen; its picture is scaled to fit its pane.
+    case windowKeptSize(windowID: UInt32)
+
     /// A session ended.
     case ended(SessionEnd)
 
@@ -65,6 +73,8 @@ public enum SessionEvent: CustomStringConvertible, Equatable, Sendable {
         case .denied(let denial): "session denied: \(Self.name(of: denial))"
         case .sharing(let windowID): "sharing window \(windowID)"
         case .stoppedSharing(let windowID): "stopped sharing window \(windowID)"
+        case .windowNotPutBack(let windowID): "window \(windowID) not put back"
+        case .windowKeptSize(let windowID): "window \(windowID) keeps its size"
         case .ended(let end): "session ended: \(Self.name(of: end))"
         case .permissionMissing(let kind): "permission missing: \(kind.rawValue)"
         case .socketHeldByOtherProgram: "socket held by another program"

@@ -128,7 +128,7 @@ public enum SetupText {
         case .reopen:
             "to start using Screen Recording"
         case .accessibility:
-            "to type and click"
+            "to type, click and resize"
         case .remoteLogin:
             "to connect over SSH"
         case .commandLineTool:
@@ -146,7 +146,8 @@ public enum SetupText {
         case .reopen:
             "Sashwire needs to reopen to use Screen Recording."
         case .accessibility:
-            "Sashwire needs Accessibility to type and click into windows for you. "
+            "Sashwire needs Accessibility to type and click into windows for you, "
+                + "and to resize the one you show to fit your terminal. "
                 + "It can't be used until this is on."
         case .remoteLogin:
             "Turn on Remote Login so you can connect to this Mac over SSH."

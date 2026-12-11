@@ -1,5 +1,10 @@
 import SashwireCore
 
+// A request refused, with the reply that says why.
+struct Refusal: Error {
+    let reply: ErrorReply
+}
+
 // The error replies Sashwire.app sends a CLI, and how failures map to
 // them. Every message is fixed text and numbers, except the launch
 // refusals that name the app: that name comes from the app's bundle, so

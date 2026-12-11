@@ -175,6 +175,7 @@ struct EndToEndRig {
             reader: FakeReader([
                 .window(WindowSnapshot(frame: Self.safari.frame, displays: [Self.main]))
             ]),
+            resizer: FakeResizer(),
             capture: capture,
             backdrops: FakeBackdrops(),
             permissions: permissions,

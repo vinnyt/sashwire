@@ -259,6 +259,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         SessionDependencies(
             catalog: ScreenCaptureCatalog(),
             reader: SCWindowReader(scales: screenScales),
+            resizer: AXWindowResizer(),
             capture: ScreenCaptureService(),
             backdrops: CoreImageBackdrops(),
             permissions: Self.permissions,
