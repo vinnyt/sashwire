@@ -1,11 +1,12 @@
-# Splits (#15) — design
+# Splits (issue 15) — design
 
-- Date: 2026-12-11. Issue: #15 (milestone 1.2). Builds on #10 (resize
+- Date: 2026-12-11. Issue 15 (milestone 1.2). Builds on issue 10 (resize
   the shared window to fit its pane), described here as the baseline.
 - Status: ready for planning. The owner's decisions are binding; calls
   made for the owner, or in this design, are marked and open to change.
-- File:line pointers are to `main` at 84f565d (#10 merged, PR #39) and
-  shift as code changes. Files are under `Sources/<module>/`. "Spec" is
+- File:line pointers are to `main` at 84f565d (issue 10 merged, pull
+  request 39) and shift as code changes. Files are under
+  `Sources/<module>/`. "Spec" is
   `docs/superpowers/specs/2026-11-30-casement-design.md`.
 
 ## Intent
@@ -13,7 +14,7 @@
 Show several Mac windows at once in one `sashwire` run, each in its own
 pane. Prefix `|` or `-` splits the focused pane, the new pane opens with
 the picker, and keys and clicks go only to the focused pane. Every pane
-that shows a window keeps that window fitted to its own size (#10).
+that shows a window keeps that window fitted to its own size (issue 10).
 
 Why: it is the main thing the single-pane view can't do. It is the
 spec's goal 3 (spec :46-48), and the README lists it as not done yet.
@@ -34,12 +35,12 @@ spec's goal 3 (spec :46-48), and the README lists it as not done yet.
 - Zoom: a pane filling the terminal for a while.
 - Resizing or equalising splits. Even halves only, so three panes side
   by side are 50/25/25.
-- Starting with several panes, or named layouts: #41.
-- One capture stream per window shared by panes or runs: #9.
+- Starting with several panes, or named layouts: issue 41.
+- One capture stream per window shared by panes or runs: issue 9.
   Splits don't need it: a run shows a window in one pane at a time.
-- Adaptive frame rate or scale: #8.
-- Rebinding keys, or changing the 4-pane warning: #7.
-- The text menu (prefix `m`) and per-pane fps in title rows (#14).
+- Adaptive frame rate or scale: issue 8.
+- Rebinding keys, or changing the 4-pane warning: issue 7.
+- The text menu (prefix `m`) and per-pane fps in title rows (issue 14).
 
 ## Anti-goals (failure even if it works)
 
@@ -50,7 +51,7 @@ spec's goal 3 (spec :46-48), and the README lists it as not done yet.
   round trip, spec :108-111) holds in the focused pane while the other
   panes show mostly still windows.
 - A window left resized on the Mac after its pane closes, moves to
-  another pane, or the run ends, beyond #10's known limits
+  another pane, or the run ends, beyond issue 10's known limits
   (spec :373-378).
 - One pane's drawing erases or covers another's: images, title rows,
   picker text.
@@ -124,7 +125,7 @@ After the prefix (Ctrl-]):
 - Arrows move focus to the neighbour on that side, `o` to the next pane
   in reading order, by `PaneLayout`'s rules (`PaneLayout.swift:172-198`).
 - `x` closes the focused pane, whatever it shows; its window is hidden
-  and put back (#10). Its sibling takes the space and focus
+  and put back (issue 10). Its sibling takes the space and focus
   (`:158-170`). In the last pane `x` quits, like `q` (decided for the
   owner; open to change).
 - `q` quits the run, every pane. `w`, `?` and the prefix twice work as
@@ -171,7 +172,8 @@ window holds, as terminal focus lost does (`InputForwarder.swift:129-130`).
   more data over SSH and less smooth panes. Show it? [y/n]"; `n` stays
   in the picker. Decided for the owner (open to change): asked once per
   run, so after a `y` no pane asks again; no ceiling beyond the 10 × 3
-  minimum; the 4 becomes a setting with #7. Moving a window never asks.
+  minimum; the 4 becomes a setting with issue 7. Moving a window never
+  asks.
 - A launch picks its window as in 1.1, then the two rules above apply.
   The app runs one launch at a time (`AppSession.swift:20-24`); another
   pane's launch meanwhile is refused in that pane, with today's message.
@@ -305,7 +307,7 @@ name their window, but `ErrorReply` is `{code, message}`
 - A reply or error naming a request or window nothing waits for is
   dropped: its pane closed or left that window meanwhile.
 - JSON bodies ignore unknown keys, so a later optional field (a
-  frame-rate cap moved into the app, #8) needs no new version. This
+  frame-rate cap moved into the app, issue 8) needs no new version. This
   change does: a protocol 1 app replaces its share on every `show` and
   refuses a body on `listRequest`.
 
@@ -412,7 +414,7 @@ ship in one bundle (decided in this design).
 - **Cleanup.** Today it hides one window (`ShowFlow+Cleanup.swift:56-59`).
   Now every shown window, all within one `hideTimeout` (`:9-11`).
 
-## Window fitting with splits (#10)
+## Window fitting with splits (issue 10)
 
 Baseline: each share's `WindowFitter` fits its window, one fit at a
 time, newest wins (`WindowFitter.swift:13-41`). `FittedWindows` is
@@ -427,8 +429,8 @@ leave puts the window back (`FittedWindows.swift:4-21`).
   the frame from before the first fit stay, and the window refits once.
 - **Closing a pane, sending it to its picker, or ending the run:**
   `hide` (or the teardown); the window goes back to its frame from
-  before the first fit unless another run still shows it. #10's limits
-  stay (spec :373-378).
+  before the first fit unless another run still shows it. Issue 10's
+  limits stay (spec :373-378).
 
 ## Security
 
@@ -471,8 +473,8 @@ the builder chooses that a release build can't set.
    posts nothing; the CLI matches replies out of order and sends input
    while a launch waits. May land as 2a (ids, keyed errors) and 2b
    (several shares, `raise`), both before a release.
-3. **Splits by keyboard — meets #15's Done-when.** Prefix keys, the new
-   pane's picker, keys only to the focused pane (the mouse outside it
+3. **Splits by keyboard — meets issue 15's Done-when.** Prefix keys, the
+   new pane's picker, keys only to the focused pane (the mouse outside it
    dropped), Esc and Ctrl-C rules, per-pane errors, the same-window
    question, refits, `raise` on focus, ● and dimmed titles, the help,
    cleanup of every window, README bindings. Tests: split, refused
@@ -505,14 +507,14 @@ the builder chooses that a release build can't set.
   `launch`, if focused input is measured waiting behind another pane's
   `show`.
 - If busy unfocused panes break the echo target: holding unfocused
-  frames briefly after a key (no wire change); otherwise #8.
+  frames briefly after a key (no wire change); otherwise issue 8.
 - Timings and the timing log per pane or per run; the new message's
   name.
 
 ## Done when
 
-- #15: two windows side by side in Ghostty over SSH, both live, input
-  only to the focused one; layout, focus and keys tested (increment 3).
+- Issue 15: two windows side by side in Ghostty over SSH, both live,
+  input only to the focused one; layout, focus and keys tested (increment 3).
 - All increments merged; a one-pane run behaves as 1.1; every window is
   put back when its pane closes and when the run ends; the README's
   bindings and the main spec's Terminal UX, Input and Protocol sections
