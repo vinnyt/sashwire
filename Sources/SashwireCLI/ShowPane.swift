@@ -50,6 +50,18 @@ extension ShowState {
         layout.frames(in: terminal).first { $0.id == focusedPane.id }
     }
 
+    /// The cells the focused pane draws text on in `terminal`: its title
+    /// row and content (`paneFrame(in:)`). Without a frame, a canvas of no
+    /// cells.
+    func canvas(in terminal: TerminalSize) -> PaneCanvas {
+        guard let frame = paneFrame(in: terminal) else {
+            let none = CellRect(column: 0, row: 0, columns: 0, rows: 0)
+            return PaneCanvas(cells: none, in: terminal)
+        }
+
+        return PaneCanvas(frame, in: terminal)
+    }
+
     /// The focused pane's content size in pixels in `terminal`, which the
     /// window `windowID` is resized to match; nil when the pane can't show
     /// a window (`ShowGeometry.paneSize(windowID:in:)`).

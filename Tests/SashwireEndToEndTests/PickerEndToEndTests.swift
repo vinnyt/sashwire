@@ -207,7 +207,9 @@ struct PickerEndToEndTests {
         var picker = picker
         let size = Rig.fullSize
         let rows = size.rows
-        return PickerText.screen(
-            picker.page(terminalRows: rows), columns: size.columns, rows: rows)
+        let terminal = TerminalSize(columns: size.columns, rows: rows, cellWidth: 0, cellHeight: 0)
+        let canvas = PaneCanvas(
+            cells: CellRect(column: 0, row: 0, columns: size.columns, rows: rows), in: terminal)
+        return PickerText.screen(picker.page(terminalRows: rows), on: canvas)
     }
 }

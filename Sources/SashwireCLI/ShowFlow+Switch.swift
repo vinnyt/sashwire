@@ -51,7 +51,7 @@ extension ShowFlow {
     /// the launch list's start, whose app's window it was, ends with it.
     ///
     /// Otherwise the launch list goes, the inbox keeps only the window's
-    /// frames, the screen is cleared under its title row (once the help
+    /// frames, the pane is cleared under its title row (once the help
     /// closes, when a launch's answer comes under it), and the app is
     /// asked to share it at the pane's size through `send(_:_:)`, so
     /// nothing waits for the app. While a launch waits, the `show` is held
@@ -85,8 +85,8 @@ extension ShowFlow {
         var shown = ShownWindow(window: window, origin: origin, forwarder: forwarder, pane: pane)
         shown.follow = followNotice.map { .followed(notice: $0, ticks: 0) }
         if !state.helpOpen {
-            try await write(
-                TerminalControl.clearScreen + shown.titleRow(columns: state.terminal.columns))
+            let canvas = state.canvas(in: state.terminal)
+            try await write(canvas.clear + shown.titleRow(on: canvas))
         }
         await send(.show(pane), &state)
         state.shown = shown
@@ -340,7 +340,7 @@ extension ShowFlow {
             return
         }
 
-        try await write(shown.titleRow(columns: state.terminal.columns))
+        try await write(shown.titleRow(on: state.canvas(in: state.terminal)))
     }
 
     // Takes `shown`, which the app won't show, off the pane and opens the

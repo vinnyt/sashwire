@@ -187,7 +187,7 @@ extension ShowFlow {
 
     // Draws `shown` again in the resized terminal: deletes every image,
     // clears the screen and redraws the title row
-    // (`ShownWindow.titleRow(columns:)`); tells the app the pane's new
+    // (`ShownWindow.titleRow(on:)`); tells the app the pane's new
     // size if it changed and is usable; then draws the last frame again
     // where it now fits, as the app sends nothing while the window doesn't
     // change. Until a frame is drawn again, nothing maps the mouse.
@@ -197,7 +197,7 @@ extension ShowFlow {
         state.shown?.pointer = nil
         try await write(
             FrameDrawing.deleteImages + TerminalControl.clearScreen
-                + shown.titleRow(columns: size.columns))
+                + shown.titleRow(on: state.canvas(in: size)))
 
         let pane = state.paneSize(windowID: shown.window.window.id, in: size)
         if let pane, pane != shown.pane {

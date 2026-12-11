@@ -295,7 +295,7 @@ struct PickerTextTests {
         let page = Self.page([Self.line("Notes", "Groceries")], selected: 0)
         let rows = PickerText.rowTexts(page, columns: 40, rows: 5)
 
-        let screen = PickerText.screen(page, columns: 40, rows: 5)
+        let screen = PickerText.screen(page, on: .whole(columns: 40, rows: 5))
 
         let drawn = rows.enumerated().map { TerminalControl.drawRow($0.offset, $0.element) }
         #expect(screen == drawn.joined())

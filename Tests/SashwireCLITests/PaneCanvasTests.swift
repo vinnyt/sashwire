@@ -63,6 +63,29 @@ struct PaneCanvasTests {
         #expect(DrawnCells(row, in: PaneFixtures.terminal).lie(in: right.cells))
     }
 
+    // A terminal joins a character of no width to the cell left of the
+    // cursor: at the pane's first cell, one outside the pane.
+    @Test(
+        "a row beside another pane drops only the zero-width characters it starts with",
+        arguments: [
+            ("\u{301}\u{200B}abc", "abc"),
+            ("a\u{301}bc", "a\u{301}bc"),
+            ("\u{1B}[7m▸ a\u{1B}[0m", "\u{1B}[7m▸ a\u{1B}[0m"),
+            ("\u{301}", ""),
+        ])
+    func leadingZeroWidth(text: String, drawn: String) {
+        let cursor = TerminalControl.moveCursor(row: 0, column: 40)
+
+        #expect(right.row(0, text) == cursor + String(repeating: " ", count: 40) + cursor + drawn)
+    }
+
+    @Test("a pane filling the terminal draws a row's zero-width start as 1.1 does")
+    func wholeKeepsZeroWidth() {
+        let canvas = PaneCanvas.whole(columns: 80, rows: 24)
+
+        #expect(canvas.row(0, "\u{301}abc") == TerminalControl.drawRow(0, "\u{301}abc"))
+    }
+
     @Test("clearing a pane beside another blanks exactly its cells")
     func clearBeside() {
         let drawn = DrawnCells(right.clear, in: PaneFixtures.terminal)

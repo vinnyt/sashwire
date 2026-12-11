@@ -55,4 +55,35 @@ struct ShowPaneTests {
             state.paneSize(windowID: 42, in: PaneFixtures.terminal)
                 == PaneSize(windowID: 42, pixelWidth: 390, pixelHeight: 460))
     }
+
+    @Test("the one pane's canvas fills the terminal")
+    func canvasFills() {
+        #expect(state.canvas(in: PaneFixtures.terminal) == PaneCanvas.whole(columns: 80, rows: 24))
+    }
+
+    // As for the pane size, the test splits the layout.
+    @Test("the canvas is the focused pane's")
+    func canvasFocused() {
+        var state = state
+        let split = state.layout.split(.right, newPane: PaneID(2), in: PaneFixtures.terminal)
+        let refocused = state.layout.focus(ShowPane.firstID)
+
+        #expect(split == .split)
+        #expect(refocused)
+        #expect(
+            state.canvas(in: PaneFixtures.terminal)
+                == PaneCanvas(PaneFixtures.left, in: PaneFixtures.terminal))
+    }
+
+    @Test("a focused pane the layout lacks has a canvas with no cells")
+    func canvasMissing() {
+        var state = state
+        state.focusedPane = ShowPane(id: PaneID(9))
+
+        let canvas = state.canvas(in: PaneFixtures.terminal)
+
+        #expect(canvas.columns == 0)
+        #expect(canvas.rows == 0)
+        #expect(canvas.row(0, "x").isEmpty)
+    }
 }

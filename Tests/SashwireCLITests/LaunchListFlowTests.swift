@@ -234,7 +234,8 @@ struct LaunchListFlowTests {
     // columns.
     static func screen(_ launcher: LaunchPicker, rows: Int = 24) -> String {
         var launcher = launcher
-        return PickerText.screen(launcher.page(terminalRows: rows), columns: 80, rows: rows)
+        return PickerText.screen(
+            launcher.page(terminalRows: rows), on: .whole(columns: 80, rows: rows))
     }
 
     // Posts `keys` as one read of the terminal.

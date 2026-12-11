@@ -57,7 +57,7 @@ extension ShowFlow {
         state.shown = closed
         await state.inbox.showFrames(of: nil)
         if !state.helpOpen {
-            try await write(closed.titleRow(columns: state.terminal.columns))
+            try await write(closed.titleRow(on: state.canvas(in: state.terminal)))
         }
         await ask(.list, &state)
         startTicker(every: WindowFollow.interval, &state)
@@ -130,6 +130,6 @@ extension ShowFlow {
             return
         }
 
-        try await write(shown.titleRow(columns: state.terminal.columns))
+        try await write(shown.titleRow(on: state.canvas(in: state.terminal)))
     }
 }
