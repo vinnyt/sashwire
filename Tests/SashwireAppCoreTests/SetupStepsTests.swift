@@ -70,6 +70,7 @@ struct SetupStepsTests {
                     message: "Sashwire needs Screen Recording to show your windows in a terminal.",
                     detail: nil,
                     commands: [],
+                    iconNote: nil,
                     buttons: [
                         SetupButton(
                             title: "Open System Settings", action: .openSettings(.screenRecording),
@@ -254,6 +255,7 @@ struct SetupStepsTests {
                     message: "Sashwire is ready.",
                     detail: "Connect from another computer:",
                     commands: ["ssh v@Vs-Mac.local", "sashwire show Safari"],
+                    iconNote: SetupText.iconNote,
                     buttons: [SetupButton(title: "Done", action: .done, emphasis: .prominent)],
                     readyMark: .ready
                 )

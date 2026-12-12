@@ -22,7 +22,12 @@ brief (every known limit is in
   or a command in `~/.zshrc` or `~/.ssh/rc`, then run
   `ssh localhost …/sashwire show <app>`. Both of the app's checks pass:
   the CLI really is signed and really runs in an SSH session. The menu
-  bar entry and macOS's screen-recording indicator show the session.
+  bar entry shows the session when it's visible: the notch or a full
+  menu bar can hide it, and on macOS 26 it can be turned off (see
+  **Can't see the icon?** in the [README](README.md#usage)). So does
+  macOS's screen-recording indicator, which can't be turned off but is
+  out of view whenever the menu bar is hidden (in full screen, or with
+  the menu bar set to hide automatically).
 - **A debugger forging an ancestor.** The SSH-session check follows
   parent PIDs. When a debugger detaches (`PT_DETACH`), macOS hands the
   process back to its original parent by plain PID, which may name

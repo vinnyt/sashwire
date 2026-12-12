@@ -84,11 +84,15 @@ struct SetupRulesTests {
     }
 
     // Only the menu takes focus; everything else leaves typing alone.
+    // Opening Sashwire again counts too: the CLI's background `open -g`
+    // can reopen a running copy as Finder does.
     @Test(
-        "a revocation, a refused request or a grant to announce brings setup to the front",
+        "a revocation, a refused request, a grant or opening again brings setup to the front",
         arguments: [
             (SetupTrigger.revoked, Situation("Screen Recording revoked", noScreen)),
             (.granted, Situation("everything granted", granted)),
+            (.openedAgain, Situation("everything granted", granted)),
+            (.openedAgain, Situation("put off", noAccess, deferred: [.accessibility])),
             (.request(.screenRecording), Situation("Screen Recording missing", noScreen)),
             (.request(.accessibility), Situation("with input", noAccess, input: .available)),
         ]
@@ -138,8 +142,10 @@ struct SetupRulesTests {
     }
 
     @Test(
-        "a launch, a revocation, a grant or a Screen Recording request changes no record",
-        arguments: [SetupTrigger.launch, .revoked, .granted, .request(.screenRecording)]
+        "every trigger but the menu and an Accessibility request leaves the record alone",
+        arguments: [
+            SetupTrigger.launch, .openedAgain, .revoked, .granted, .request(.screenRecording),
+        ]
     )
     func otherTriggersKeepChoices(trigger: SetupTrigger) {
         let before = record(
