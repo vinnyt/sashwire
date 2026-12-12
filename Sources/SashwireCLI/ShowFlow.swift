@@ -299,8 +299,8 @@ struct ShowFlow {
     // Posts every message from the app as `.server(_:)`, error replies
     // and frames of any window among them, then how the link ended: closed
     // by the app, or failed. The inbox drops frames of windows not shown;
-    // the flow decides what an error reply means
-    // (`handleServerError(_:_:)`).
+    // the flow acts on each reply and error by its id or key
+    // (`handleServerMessage(_:_:)`).
     private static func readReplies(from link: AppLink, into inbox: ShowInbox) async {
         do throws(CLIFailure) {
             while true {

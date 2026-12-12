@@ -37,7 +37,8 @@ public struct RequestID: Hashable, Sendable, Codable, ExpressibleByIntegerLitera
 }
 
 // The body of a request or of its reply: the payload's fields, with the
-// request's id beside them.
+// request's id beside them. The payload must encode through a keyed
+// container and have no `requestID` key of its own.
 //
 //     {"requestID":7}                          listRequest: NoFields
 //     {"requestID":5,"windowID":42}            menuRequest: WindowRef

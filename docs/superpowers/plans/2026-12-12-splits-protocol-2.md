@@ -105,10 +105,11 @@ between CLI and app") changes with this increment.
   1 sent, is malformed.
 - **Keyed errors.** `ErrorReply` gains `key: ErrorKey?`, written as
   `requestID` or `windowID` and left out when nil, so an unkeyed error is
-  protocol 1's bytes. An error with both is malformed; `null` counts as
-  absent. The app keys at the send site: `SessionReplies` constants stay
-  unkeyed. A `menuRequest` is refused under its request id; a `menuPress`
-  under its window id.
+  protocol 1's bytes. An error with both is malformed, and so is a key
+  whose value is `null`: a key present must hold a `UInt32`. The app keys
+  at the send site: `SessionReplies` constants stay unkeyed. A
+  `menuRequest` is refused under its request id; a `menuPress` under its
+  window id.
 - **One-shot commands** (`list`, `launch`, the lookup `show` starts
   with) check that the reply names their request; any other id is
   `.unexpectedReply`. An error of any key still throws `.server`: nothing
@@ -143,10 +144,12 @@ between CLI and app") changes with this increment.
   - The window list refreshes on its ticker while a launch waits; 1.1
     froze it until the launch's answer, up to 20 s (default; owner to
     confirm).
-  - A second launch chosen while one starts goes out at once, and the
-    app's refusal, "Sashwire.app is already starting an app.", shows in
-    the launch list's header; 1.1 held it until the first was answered
-    (default; owner to confirm).
+  - A launch of another app chosen while one starts goes out at once,
+    and the app's refusal, "Sashwire.app is already starting an app.",
+    shows in the launch list's header; 1.1 held it until the first was
+    answered (default; owner to confirm). The same app chosen again
+    while it starts isn't launched again: the list goes on starting it,
+    and the first launch's answer shows its window, as in 1.1.
 
 ## Review Focus
 
@@ -154,9 +157,13 @@ between CLI and app") changes with this increment.
    or reply with no `requestID`; an id that is negative, fractional,
    over `UInt32.max`, a string or null; protocol 1's empty `listRequest`
    body. Each is malformed; id 0 decodes and is echoed (Tasks 1, 2).
-2. Late answers after the pane moved on: a list reply, a list refusal or
-   a share's end for a window already left, arriving in the picker or
-   over another window, changes nothing (Task 4).
+2. Late answers after the pane moved on: a share's end for a window
+   already left, arriving in the picker or over another window, changes
+   nothing. A late list reply or list refusal answers the one list
+   request out, whoever asked: over another window a reply counts that
+   window's app's new windows for the hint, which is harmless and as in
+   1.1, and a refusal goes to `listRefused`, as the routing table says
+   (Task 4).
 3. An app error with neither id after the handshake, from a broken or
    hostile app, ends the run with its message; it is never taken as some
    window's (Task 4).
