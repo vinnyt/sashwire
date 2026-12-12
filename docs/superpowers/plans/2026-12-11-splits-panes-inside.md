@@ -1139,3 +1139,29 @@ The executor records the results as a table in
 `docs: record delete by id checks`. If any terminal fails, increment 3's
 plan decides how the CLI knows to redraw the whole terminal there (spec,
 Constraints).
+
+## Left for increment 3
+
+The whole-branch review of increment 1 found these. None changes a
+one-pane run; each matters once splits are on.
+
+- Route frames by window id, not to `state.shown` (the focused pane) as
+  `.frame` does, and the server messages routed by `state.shown == nil` too.
+- showWindow, startSession, leaveWindow, startPicker and waitForNewWindow
+  pass `showFrames(of:)` one window; pass every pane's shown window.
+- Whole-terminal steps (openHelp, redraw, drawContent, closing help)
+  delete every image but reset or redraw only the focused pane.
+- `clearing(on:)` reads on-screen ids from `sent`, the diff base; track them
+  apart before a refit clears it, once the test reader records placed ids.
+- Panes are one `focusedPane` with focus in `layout.focused` and its `id`:
+  key panes by `PaneID`, keep one focus, take the lowest free `ImageBand`.
+- The delete-by-id hand check decides where `a=d,d=I` can be trusted.
+- Width disagreements (Hangul jamo U+1160–U+11FF, ambiguous width drawn wide)
+  spill beside a pane; no test pins what dropping leading joiners keeps.
+- Picker clicks read terminal rows as pane rows (`lineIndex(atScreenRow:)`).
+- Space-padded rows and one `a=d,d=I` per tile cost bytes; count them in
+  the 20 Mbit/s budget.
+- Split `DrawnCells.swift` (395 lines), `PickerText.swift` (389) and
+  `ShowFlow+Switch.swift` (371) before adding to them.
+- A pane beside another that leaves before drawing writes an empty
+  string; skip the write.
