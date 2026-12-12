@@ -63,24 +63,38 @@ struct PaneCanvasTests {
         #expect(DrawnCells(row, in: PaneFixtures.terminal).lie(in: right.cells))
     }
 
-    // A terminal joins a character of no width to the cell left of the
-    // cursor: at the pane's first cell, one outside the pane.
+    // A terminal joins a character that extends the one before it, or
+    // takes no cells, to the cell left of the cursor: at the pane's first
+    // cell, one outside the pane. VS16, the emoji modifier and the
+    // spacing mark take cells by `CellWidth`'s count.
     @Test(
-        "a row beside another pane drops only the zero-width characters it starts with",
+        "a row beside another pane drops only the joining characters it starts with",
         arguments: [
             ("\u{301}\u{200B}abc", "abc"),
+            ("\u{FE0F}東", "東"),
+            ("\u{1F3FB}ab", "ab"),
+            ("\u{0903}ab", "ab"),
             ("a\u{301}bc", "a\u{301}bc"),
             ("\u{1B}[7m▸ a\u{1B}[0m", "\u{1B}[7m▸ a\u{1B}[0m"),
             ("\u{301}", ""),
         ])
-    func leadingZeroWidth(text: String, drawn: String) {
+    func leadingJoiners(text: String, drawn: String) {
         let cursor = TerminalControl.moveCursor(row: 0, column: 40)
 
         #expect(right.row(0, text) == cursor + String(repeating: " ", count: 40) + cursor + drawn)
     }
 
-    @Test("a pane filling the terminal draws a row's zero-width start as 1.1 does")
-    func wholeKeepsZeroWidth() {
+    // Kitty may join a character at the first column to the row above.
+    @Test("a full-width pane below another drops the joining characters a row starts with")
+    func fullWidthBelowJoiner() {
+        let below = PaneCanvas(
+            cells: CellRect(column: 0, row: 12, columns: 80, rows: 12), in: PaneFixtures.terminal)
+
+        #expect(below.row(0, "\u{301}x") == TerminalControl.drawRow(12, "x"))
+    }
+
+    @Test("a pane filling the terminal draws a row's joining start as 1.1 does")
+    func wholeKeepsJoiners() {
         let canvas = PaneCanvas.whole(columns: 80, rows: 24)
 
         #expect(canvas.row(0, "\u{301}abc") == TerminalControl.drawRow(0, "\u{301}abc"))

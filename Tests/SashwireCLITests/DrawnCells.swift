@@ -230,19 +230,19 @@ private struct Screen {
     }
 
     // Printable text, each character over its cells from the cursor,
-    // which moves past them. A character with no width changes the cell
-    // left of the cursor instead.
+    // which moves past them. A joining character changes a cell before
+    // the cursor instead (`join()`).
     private mutating func write(_ text: Substring) {
         for character in text {
             guard !character.unicodeScalars.contains(where: Self.isControl) else {
                 Issue.record("a control character: \(String(character).debugDescription)")
                 continue
             }
-            let width = CellWidth.of(character)
-            guard width > 0 else {
-                joinLeft()
+            guard !Self.joins(character) else {
+                join()
                 continue
             }
+            let width = CellWidth.of(character)
             touch(
                 columns: cursor.column..<(cursor.column + width),
                 rows: cursor.row..<(cursor.row + 1))
@@ -250,14 +250,30 @@ private struct Screen {
         }
     }
 
-    // A character with no width, such as a lone combining mark: xterm,
-    // Ghostty and kitty join it to the cell left of the cursor. At the
-    // first column there is none, so it touches nothing.
-    private mutating func joinLeft() {
-        guard cursor.column > 0 else {
+    // A joining character, such as a lone combining mark, VS16, an emoji
+    // modifier or a spacing mark: xterm, Ghostty and kitty join it to the
+    // cell left of the cursor, and kitty may join one at the first column
+    // to the last cell of the row above. The cursor stays. At the
+    // terminal's first cell there is none, so it touches nothing.
+    private mutating func join() {
+        if cursor.column > 0 {
+            touched.insert(DrawnCells.Cell(column: cursor.column - 1, row: cursor.row))
             return
         }
-        touched.insert(DrawnCells.Cell(column: cursor.column - 1, row: cursor.row))
+        guard cursor.row > 0 else {
+            return
+        }
+        touched.insert(DrawnCells.Cell(column: terminal.columns - 1, row: cursor.row - 1))
+    }
+
+    // Whether `character` joins the character before it: it extends a
+    // grapheme cluster (a mark, VS16, an emoji modifier, ZWJ), so after
+    // "a" the two are one character; or it takes no cells, as a zero-width
+    // space does, which extends nothing. `CellWidth` counts some
+    // extenders, such as VS16, as taking cells. A joiner is a character of
+    // its own only at the start of the text between escape sequences.
+    private static func joins(_ character: Character) -> Bool {
+        ("a" + String(character)).count == 1 || CellWidth.of(character) == 0
     }
 
     private mutating func touch(columns: Range<Int>, rows: Range<Int>) {

@@ -61,9 +61,31 @@ struct DrawnCellsTests {
         #expect(!DrawnCells(row, in: PaneFixtures.terminal).lie(in: right.cells))
     }
 
-    @Test("a character with no width at the terminal's first column touches nothing")
+    // Joining characters: a combining mark; VS16, an emoji modifier, a
+    // spacing mark and Thai SARA AM, which `CellWidth` counts as taking
+    // cells; and a zero-width space, which extends nothing but takes none.
+    @Test(
+        "a joining character changes the cell before the cursor and doesn't move it",
+        arguments: ["\u{301}", "\u{FE0F}", "\u{1F3FB}", "\u{0903}", "\u{0E33}", "\u{200B}"])
+    func joiner(joiner: String) {
+        let output = TerminalControl.moveCursor(row: 2, column: 40) + joiner + "a"
+
+        let drawn = DrawnCells(output, in: PaneFixtures.terminal)
+
+        #expect(drawn.cells == [Cell(column: 39, row: 2), Cell(column: 40, row: 2)])
+    }
+
+    // Kitty may join one to the last cell of the row above.
+    @Test("a joining character at the first column of a row reaches the row above's last cell")
+    func joinerFirstColumn() {
+        let output = TerminalControl.moveCursor(row: 3, column: 0) + "\u{301}"
+
+        #expect(DrawnCells(output, in: PaneFixtures.terminal).cells == [Cell(column: 79, row: 2)])
+    }
+
+    @Test("a joining character at the terminal's first cell touches nothing")
     func zeroWidthFirstColumn() {
-        let output = TerminalControl.moveCursor(row: 2, column: 0) + "\u{301}"
+        let output = TerminalControl.moveCursor(row: 0, column: 0) + "\u{301}"
 
         #expect(DrawnCells(output, in: PaneFixtures.terminal).cells.isEmpty)
     }

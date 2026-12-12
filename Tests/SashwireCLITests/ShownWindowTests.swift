@@ -56,9 +56,9 @@ struct ShownWindowTests {
     func hostileTitleBeside() {
         let row = Self.shown(Self.hostile).titleRow(on: Self.left)
 
-        let drawn = DrawnCells(row, in: PaneFixtures.terminal)
-        #expect(!drawn.cells.isEmpty)
-        #expect(drawn.lie(in: PaneFixtures.left.title))
+        // 9 cells of "Safari — ", 14 of the wide characters, an ellipsis.
+        #expect(row.contains("Safari — " + String(repeating: "東", count: 14) + "…"))
+        #expect(DrawnCells(row, in: PaneFixtures.terminal).lie(in: PaneFixtures.left.title))
         #expect(!row.contains("\u{1B}[2J"))
     }
 
@@ -69,22 +69,27 @@ struct ShownWindowTests {
 
         let row = shown.titleRow(on: Self.left)
 
-        let drawn = DrawnCells(row, in: PaneFixtures.terminal)
-        #expect(!drawn.cells.isEmpty)
-        #expect(drawn.lie(in: PaneFixtures.left.title))
+        #expect(row.contains("Safari — 東"))
+        #expect(row.hasSuffix(WindowPicker.closedSuffix))
+        #expect(DrawnCells(row, in: PaneFixtures.terminal).lie(in: PaneFixtures.left.title))
     }
 
-    // A terminal joins a combining mark to the cell left of the cursor:
-    // from the right pane's first cell, the divider's, outside the pane.
-    @Test("a title that starts with a combining mark beside another pane stays in its title row")
-    func leadingMarkBeside() {
+    // A terminal joins a character that extends the one before it to the
+    // cell left of the cursor: from the right pane's first cell, the
+    // divider's. The app names start with a combining mark, VS16 and an
+    // emoji modifier; `CellWidth` counts the last two as two cells.
+    @Test(
+        "a title that starts with a joining character beside another pane stays in its title row",
+        arguments: [
+            ("\u{301}Safari", "Safari"), ("\u{FE0F}東", "東"), ("\u{1F3FB}Safari", "Safari"),
+        ])
+    func leadingJoinerBeside(name: String, shown: String) {
         let window = AppFixtures.window(7, "GitHub")
-        let app = AppFixtures.app("\u{301}Safari", windows: [window])
+        let app = AppFixtures.app(name, windows: [window])
 
         let row = Self.shown(ResolvedWindow(app: app, window: window)).titleRow(on: Self.right)
 
-        let drawn = DrawnCells(row, in: PaneFixtures.terminal)
-        #expect(!drawn.cells.isEmpty)
-        #expect(drawn.lie(in: PaneFixtures.right.title))
+        #expect(row.hasSuffix(shown + " — GitHub"))
+        #expect(DrawnCells(row, in: PaneFixtures.terminal).lie(in: PaneFixtures.right.title))
     }
 }

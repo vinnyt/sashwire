@@ -18,10 +18,9 @@ extension PickerTextTests {
 
         // A page of `lines`, the first selected, with `notice` in its
         // header.
-        private static func page(_ lines: [PickerLine], notice: String? = nil) -> PickerPage {
+        private static func page(_ lines: [PickerLine], notice: PickerNotice? = nil) -> PickerPage {
             PickerPage(
-                title: title, counts: "1 app · 2 windows",
-                notice: notice.map { PickerNotice(text: $0) }, query: "", banner: nil,
+                title: title, counts: "1 app · 2 windows", notice: notice, query: "", banner: nil,
                 lines: lines, selected: lines.isEmpty ? nil : 0, top: 0, footer: footer)
         }
 
@@ -61,23 +60,26 @@ extension PickerTextTests {
 
             let screen = PickerText.screen(page, on: left)
 
-            let drawn = DrawnCells(screen, in: PaneFixtures.terminal)
-            #expect(!drawn.cells.isEmpty)
-            #expect(drawn.lie(in: left.cells))
+            #expect(screen.contains("界"))
+            #expect(DrawnCells(screen, in: PaneFixtures.terminal).lie(in: left.cells))
             #expect(!screen.contains("\u{1B}[31m"))
         }
 
         // The closed notice of a window whose app's name starts with a
-        // combining mark: the header starts with it, and a terminal joins
-        // it to the cell left of the right pane's first, the divider's.
-        @Test("a notice that starts with a combining mark beside another pane stays in it")
-        func leadingMarkBeside() {
-            let page = Self.page([], notice: "\u{301}Safari — GitHub closed")
+        // combining mark or a spacing mark: the header starts with it, and a
+        // terminal joins it to the cell left of the right pane's first, the
+        // divider's.
+        @Test(
+            "a notice that starts with a joining character beside another pane stays in it",
+            arguments: ["\u{301}", "\u{0903}"])
+        func leadingJoinerBeside(joiner: String) {
+            let notice = WindowPicker.closedNotice(joiner + "Safari — GitHub")
+            let page = Self.page([], notice: notice)
 
-            let drawn = DrawnCells(PickerText.screen(page, on: right), in: PaneFixtures.terminal)
+            let screen = PickerText.screen(page, on: right)
 
-            #expect(!drawn.cells.isEmpty)
-            #expect(drawn.lie(in: right.cells))
+            #expect(screen.contains("Safari — GitHub closed"))
+            #expect(DrawnCells(screen, in: PaneFixtures.terminal).lie(in: right.cells))
         }
     }
 }

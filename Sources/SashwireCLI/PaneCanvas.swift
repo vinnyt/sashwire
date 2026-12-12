@@ -67,10 +67,10 @@ struct PaneCanvas: Equatable, Sendable {
     /// `TerminalText.fitted(_:toCells:)`.
     ///
     /// A pane that fills the terminal draws every row as 1.1 does, whatever
-    /// the terminal's size, even one of no columns or no rows. A pane beside
-    /// others draws nothing for a row outside it, or when it has no columns,
-    /// and drops the zero-width characters `text` starts with
-    /// (`unjoined(_:)`).
+    /// the terminal's size, even one of no columns or no rows. A pane that
+    /// doesn't fill the terminal draws nothing for a row outside it, or
+    /// when it has no columns, and drops the joining characters `text`
+    /// starts with (`unjoined(_:)`).
     func row(_ row: Int, _ text: String) -> String {
         if fillsTerminal {
             return TerminalControl.drawRow(cells.row + row, text)
@@ -80,28 +80,39 @@ struct PaneCanvas: Equatable, Sendable {
         }
 
         let terminalRow = cells.row + row
+        let shown = Self.unjoined(text)
         if spansWidth {
-            return TerminalControl.drawRow(terminalRow, text)
+            return TerminalControl.drawRow(terminalRow, shown)
         }
 
         let start = TerminalControl.moveCursor(row: terminalRow, column: cells.column)
-        return start + String(repeating: " ", count: columns) + start + Self.unjoined(text)
+        return start + String(repeating: " ", count: columns) + start + shown
     }
 
-    /// `text` without the characters of no width it starts with, such as a
-    /// lone combining mark. A terminal joins one to the cell left of the
-    /// cursor, which for a pane's first cell is a divider's or another
-    /// pane's. `TerminalText.fitted` keeps them: from the terminal's first
-    /// column they have no cell to reach.
+    /// `text` without the joining characters it starts with (`joins(_:)`).
+    /// A terminal joins one to the cell left of the cursor, which for a
+    /// pane's first cell is a divider's or another pane's, and kitty may
+    /// join one at the first column to the last cell of the row above.
+    /// `TerminalText.fitted` keeps them; a pane that fills the terminal
+    /// draws them as 1.1 does, as every cell they reach is its own.
     ///
-    /// Only the start of `text` is looked at. `CellWidth` counts an escape
-    /// sequence's ESC as a cell, so text that starts with one keeps what
-    /// follows it: the picker's rows that start with SGR put their marker
-    /// next.
+    /// Only the start of `text` is looked at. An escape sequence's ESC
+    /// joins nothing, so text that starts with one keeps what follows it:
+    /// the picker's rows that start with SGR put their marker next.
     ///
     /// For example, `unjoined("\u{301}ab")` is `"ab"`.
     private static func unjoined(_ text: String) -> String {
-        String(text.drop { CellWidth.of($0) == 0 })
+        String(text.drop(while: joins))
+    }
+
+    /// Whether `character` joins the character before it: it extends a
+    /// grapheme cluster (a mark, VS16, an emoji modifier, ZWJ), so that
+    /// after "a" the two are one character; or it takes no cells, as a
+    /// zero-width space does, which extends nothing. `CellWidth` counts
+    /// some extenders, such as VS16, as taking cells, so neither test
+    /// alone finds them all.
+    private static func joins(_ character: Character) -> Bool {
+        ("a" + String(character)).count == 1 || CellWidth.of(character) == 0
     }
 
     /// Blanks the pane: clears the screen when the pane fills the terminal,
