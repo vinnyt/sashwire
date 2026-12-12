@@ -221,6 +221,27 @@ struct LaunchListFlowTests {
             ])
     }
 
+    @Test("the window list's ticker asks for the list while only an apps request waits")
+    func listTickBesideApps() async throws {
+        let fake = FakeLink([], then: .staysOpen)
+        let (flow, start) = Self.steps(over: fake, in: FakeTerminal(.size(ShowRig.fullSize)))
+        var state = start
+        try await flow.openLaunchList(&state)
+
+        // Esc before the apps come, the window list's answer, then a tick:
+        // only the apps request waits.
+        await Self.type(Self.escape, state)
+        await state.inbox.post(.server(.listReply(2, PickerFlowTests.apps)))
+        await state.inbox.post(.inputClosed)
+        await PickerFlowTests.loop(flow, &state)
+        await flow.handleTick(state.tickToken, &state)
+
+        #expect(state.requests.waits(.apps))
+        #expect(
+            await Self.sent(fake, state) == [.appsRequest(1), .listRequest(2), .listRequest(3)])
+        flow.stopTicker(&state)
+    }
+
     // A session driven a step at a time over `fake`, drawing in
     // `terminal`, with the input modes of a Kitty terminal.
     static func steps(over fake: FakeLink, in terminal: FakeTerminal) -> (ShowFlow, ShowState) {

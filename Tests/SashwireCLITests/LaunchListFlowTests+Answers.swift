@@ -112,7 +112,7 @@ extension LaunchListFlowTests {
         }
 
         @Test(
-            "a launch's late answer while a window is shown is dropped, and what it held goes out",
+            "a launch's late answer while a window is shown is dropped",
             arguments: lateAnswers)
         func lateAnswerUnderWindow(answer: Message) async throws {
             let fake = FakeLink([], then: .staysOpen)

@@ -112,9 +112,12 @@ extension LaunchListFlowTests {
             async let outcome = rig.run()
             await Self.chooseWhileStarting(in: rig)
 
-            // Once the show is sent no send is under way, so the cleanup
-            // sends the hide. The end of input ends the run if Ctrl-C
-            // doesn't.
+            // The cleanup sends the hide only when no send is under way.
+            // Waiting for the show to be recorded doesn't prove that:
+            // FakeLink records it before its send returns, and the sender
+            // goes idle a few actor hops later. No test seam shows the
+            // sender idle; Ctrl-C's way to the cleanup is longer. The end
+            // of input ends the run if Ctrl-C doesn't.
             await rig.link.waitForSent { $0.contains(where: ShowRig.isShow) }
             rig.terminal.type(Self.interrupt)
             rig.terminal.endInput()

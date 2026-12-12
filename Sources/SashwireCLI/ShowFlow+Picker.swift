@@ -6,7 +6,8 @@ import SashwireCore
 //
 //     enter: draw the page -> ask for the list -> start the ticker
 //     tick (no list request waiting) -> ask for the list; in the launch
-//         list refused for setup, for the apps (ShowFlow+Launch)
+//         list refused for setup (no apps request waiting), for the apps
+//         (ShowFlow+Launch)
 //         (while a window is shown, the hint's ticker asks once its first
 //         frame came and no list request is out: ShowFlow+Switch)
 //     listReply -> list the windows, draw      error -> refusal, draw
