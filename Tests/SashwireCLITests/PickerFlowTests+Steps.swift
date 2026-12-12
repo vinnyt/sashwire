@@ -82,7 +82,8 @@ extension PickerFlowTests {
             var state = start
             let notes = LaunchTarget(
                 bundleID: "com.apple.Notes", folder: .system, fileName: "Notes.app")
-            _ = state.requests.send(.launch(notes))
+            // Put out past the link, which numbers only the list request.
+            _ = state.requests.send(.launch(1, notes))
 
             try await flow.enterWindowList(&state)
             await state.sender.queue(Self.marker)
@@ -90,7 +91,7 @@ extension PickerFlowTests {
             await fake.waitForAttempted { !$0.isEmpty }
             #expect(fake.attempted == [Self.marker])
             let answer = state.requests.answered()
-            #expect(answer.release == [.listRequest])
+            #expect(answer.release == [.listRequest(1)])
             flow.stopTicker(&state)
             await fake.close()
         }
@@ -120,7 +121,7 @@ extension PickerFlowTests {
             let (flow, start) = Rig.steps(over: fake, sleeper: sleeper)
             var state = start
             try await flow.enterWindowList(&state)
-            try await flow.handlePickerMessage(.listReply(Flow.apps), &state)
+            try await flow.handlePickerMessage(.listReply(1, Flow.apps), &state)
             let pickerToken = state.tickToken
 
             try await flow.read(Data("\r".utf8), &state)
@@ -138,7 +139,8 @@ extension PickerFlowTests {
             #expect(hintToken != pickerToken)
             // Sent in order: only the hint's tick asked for the list.
             await fake.waitForSent { $0.last == Self.marker }
-            #expect(fake.sent == [.listRequest, .show(ShowRig.pane), .listRequest, Self.marker])
+            #expect(
+                fake.sent == [.listRequest(1), .show(ShowRig.pane), .listRequest(2), Self.marker])
             // The picker's ticker's sleep, then the hint's, cancelled.
             flow.stopTicker(&state)
             await sleeper.waitForCancellations(2)

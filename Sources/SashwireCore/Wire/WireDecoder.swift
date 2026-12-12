@@ -145,24 +145,11 @@ public struct WireDecoder {
             let hello = try decodeHello(body)
             state = .ready
             return .hello(hello)
-        case .listRequest:
-            return try bodyless(.listRequest, body)
-        case .appsRequest:
-            return try bodyless(.appsRequest, body)
         case .frame:
             return .frame(try Frame.decoded(from: body))
         default:
             return try Message.decodingJSON(type, from: body)
         }
-    }
-
-    // A body-less `message`: any byte after the type is malformed.
-    private func bodyless(_ message: Message, _ body: Data) throws(WireError) -> Message {
-        guard body.isEmpty else {
-            throw .malformed(message.type)
-        }
-
-        return message
     }
 
     // Frozen layout: version UInt16, releaseLength UInt16, release UTF-8.

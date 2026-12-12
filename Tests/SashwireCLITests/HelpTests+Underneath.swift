@@ -22,7 +22,7 @@ extension HelpTests {
             var state = start
 
             try await flow.read(Data(Help.helpKeys.utf8), &state)
-            try await flow.handlePickerMessage(.listReply(PickerFlowTests.apps), &state)
+            try await flow.handlePickerMessage(.listReply(1, PickerFlowTests.apps), &state)
             try await flow.read(Data("x".utf8), &state)
 
             let page = PickerRig.screen(PickerRig.listing(PickerFlowTests.apps))
@@ -37,7 +37,7 @@ extension HelpTests {
             try await flow.openLaunchList(&state)
 
             try await flow.read(Data(Help.helpKeys.utf8), &state)
-            try await flow.handlePickerMessage(.appsReply(Launch.installed), &state)
+            try await flow.handlePickerMessage(.appsReply(1, Launch.installed), &state)
             try await flow.read(Data("x".utf8), &state)
 
             let pages = [Launch.screen(LaunchPicker()), Help.screen, Launch.screen(Launch.listed)]
@@ -54,7 +54,7 @@ extension HelpTests {
             try await flow.read(Data("\r".utf8), &state)
 
             try await flow.read(Data(Help.helpKeys.utf8), &state)
-            try await flow.handlePickerMessage(.launchReply(Launch.started), &state)
+            try await flow.handlePickerMessage(.launchReply(2, Launch.started), &state)
             let shown = state.shown != nil
             try await flow.read(Data("x".utf8), &state)
 
@@ -110,7 +110,7 @@ extension HelpTests {
                 ShowFlowSetupTests.page,
             ]
             #expect(terminal.written == writes.map { Data($0.utf8) })
-            #expect(await Launch.sent(fake, state) == [.hide(windowID: 42), .listRequest])
+            #expect(await Launch.sent(fake, state) == [.hide(windowID: 42), .listRequest(1)])
             flow.stopTicker(&state)
         }
 

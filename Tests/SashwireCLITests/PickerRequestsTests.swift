@@ -38,7 +38,7 @@ struct PickerRequestsTests {
         var requests = PickerRequests()
         #expect(requests.isEmpty)
 
-        let sent = Self.send([.listRequest, .appsRequest], &requests)
+        let sent = Self.send([.listRequest(1), .appsRequest(2)], &requests)
         #expect(sent == [true, true])
         #expect(!requests.isEmpty)
 
@@ -76,8 +76,9 @@ struct PickerRequestsTests {
         // more than requests; a list request isn't held while one waits.
         let sent = Self.send(
             [
-                .listRequest, .launch(Self.notes), .listRequest, Self.show, .appsRequest, Self.hide,
-                .listRequest,
+                .listRequest(1), .launch(2, Self.notes), .listRequest(3), Self.show,
+                .appsRequest(4), Self.hide,
+                .listRequest(5),
             ],
             &requests)
         let holding = requests.holds
@@ -89,11 +90,11 @@ struct PickerRequestsTests {
         #expect(list.kind == .list)
         #expect(list.release.isEmpty)
         #expect(launch.kind == .launch(Self.notes))
-        #expect(launch.release == [Self.show, .appsRequest, Self.hide])
+        #expect(launch.release == [Self.show, .appsRequest(4), Self.hide])
 
         // The requests released now wait, and sending goes on as usual.
         #expect(!requests.holds)
-        let after = Self.send([.listRequest], &requests)
+        let after = Self.send([.listRequest(6)], &requests)
         let answered = Self.answerAll(&requests)
         #expect(after == [true])
         #expect(answered == [.apps, .list])
@@ -104,21 +105,24 @@ struct PickerRequestsTests {
         var requests = PickerRequests()
 
         let sent = Self.send(
-            [.launch(Self.notes), .appsRequest, .launch(Self.xcode), Self.show, .listRequest],
+            [
+                .launch(1, Self.notes), .appsRequest(2), .launch(3, Self.xcode), Self.show,
+                .listRequest(4),
+            ],
             &requests)
         let first = requests.answered()
-        let appsAgain = Self.send([.appsRequest], &requests)
+        let appsAgain = Self.send([.appsRequest(5)], &requests)
         let apps = requests.answered()
         let second = requests.answered()
         let answered = Self.answerAll(&requests)
 
         #expect(sent == [true, false, false, false, false])
-        #expect(first.release == [.appsRequest, .launch(Self.xcode)])
+        #expect(first.release == [.appsRequest(2), .launch(3, Self.xcode)])
         #expect(appsAgain == [false])
         #expect(apps.kind == .apps)
         #expect(apps.release.isEmpty)
         #expect(second.kind == .launch(Self.xcode))
-        #expect(second.release == [Self.show, .listRequest])
+        #expect(second.release == [Self.show, .listRequest(4)])
         #expect(answered == [.list])
     }
 
@@ -126,29 +130,33 @@ struct PickerRequestsTests {
     func repeatsDropped() {
         var requests = PickerRequests()
 
-        let sent = Self.send([.listRequest, .appsRequest, .listRequest, .appsRequest], &requests)
+        let sent = Self.send(
+            [.listRequest(1), .appsRequest(2), .listRequest(3), .appsRequest(4)], &requests)
         let answered = Self.answerAll(&requests)
         let held = Self.send(
-            [.launch(Self.notes), .listRequest, .appsRequest, .listRequest, .appsRequest],
+            [
+                .launch(5, Self.notes), .listRequest(6), .appsRequest(7), .listRequest(8),
+                .appsRequest(9),
+            ],
             &requests)
         let launch = requests.answered()
 
         #expect(sent == [true, true, false, false])
         #expect(answered == [.list, .apps])
         #expect(held == [true, false, false, false, false])
-        #expect(launch.release == [.listRequest, .appsRequest])
+        #expect(launch.release == [.listRequest(6), .appsRequest(7)])
         #expect(Self.answerAll(&requests) == [.list, .apps])
     }
 
     @Test("each request asks with its message, and is the request its message makes")
     func messages() {
         let requests: [(Kind, Message)] = [
-            (.list, .listRequest), (.apps, .appsRequest),
-            (.launch(Self.notes), .launch(Self.notes)),
+            (.list, .listRequest(7)), (.apps, .appsRequest(7)),
+            (.launch(Self.notes), .launch(7, Self.notes)),
         ]
 
         for (kind, message) in requests {
-            #expect(kind.message == message)
+            #expect(kind.message(7) == message)
             #expect(Kind(message) == kind)
         }
         #expect(Kind(Self.show) == nil)

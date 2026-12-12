@@ -1,7 +1,8 @@
 import Foundation
 
-// Protocol 2's keys: the number the CLI gives each request, and what an
-// error names. The app only echoes ids, never makes them.
+// Protocol 2's keys: the number the CLI gives each request, which its
+// reply carries too, and what an error names. The app only echoes ids,
+// never makes them.
 
 /// The number the CLI gives a request, echoed in its reply or refusal.
 ///
@@ -33,6 +34,51 @@ public struct RequestID: Hashable, Sendable, Codable, ExpressibleByIntegerLitera
         var container = encoder.singleValueContainer()
         try container.encode(value)
     }
+}
+
+// The body of a request or of its reply: the payload's fields, with the
+// request's id beside them.
+//
+//     {"requestID":7}                          listRequest: NoFields
+//     {"requestID":5,"windowID":42}            menuRequest: WindowRef
+//     {"apps":[],"requestID":7}                listReply: AppList
+struct Requested<Payload: JSONPayload>: JSONPayload {
+    private enum CodingKeys: String, CodingKey {
+        case requestID
+    }
+
+    let requestID: RequestID
+    let payload: Payload
+
+    init(_ requestID: RequestID, _ payload: Payload) {
+        self.requestID = requestID
+        self.payload = payload
+    }
+
+    // The payload reads its own keys from the same object.
+    init(from decoder: any Decoder) throws {
+        payload = try Payload(from: decoder)
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        requestID = try container.decode(RequestID.self, forKey: .requestID)
+    }
+
+    // The payload writes its keys, then the id joins them in one object.
+    func encode(to encoder: any Encoder) throws {
+        try payload.encode(to: encoder)
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(requestID, forKey: .requestID)
+    }
+
+    // The id is a UInt32 once decoded: only the payload has limits.
+    func validate() throws(WireError) {
+        try payload.validate()
+    }
+}
+
+// The payload of a request that names nothing but its id.
+struct NoFields: JSONPayload {
+    // No fields: nothing to check.
+    func validate() throws(WireError) {}
 }
 
 /// What an error is about: the request it refuses or the window it names.

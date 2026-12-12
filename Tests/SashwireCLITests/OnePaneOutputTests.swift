@@ -102,9 +102,9 @@ struct OnePaneOutputTests {
         // Prefix w: the images deleted, then the picker's first page.
         rig.terminal.type("\u{1D}w")
         await rig.terminal.waitForWrites(6)
-        await rig.link.waitForSent { $0.filter { $0 == .listRequest }.count == 2 }
+        await rig.link.waitForSent { $0.contains(.listRequest(2)) }
         // The list: the picker's page again.
-        rig.link.push(.listReply([AppFixtures.safari]))
+        rig.link.push(.listReply(2, [AppFixtures.safari]))
         await rig.terminal.waitForWrites(7)
         // Enter on window 42: the screen cleared and its title row drawn.
         rig.terminal.type("\r")
@@ -120,7 +120,7 @@ struct OnePaneOutputTests {
         #expect(text == Self.pickerGolden, "\(text)")
         #expect(
             Array(rig.link.sent.dropFirst(ShowRig.openingSends).prefix(3)) == [
-                .hide(windowID: 42), .listRequest, .show(Self.pane),
+                .hide(windowID: 42), .listRequest(2), .show(Self.pane),
             ])
     }
 

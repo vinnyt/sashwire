@@ -26,7 +26,7 @@ struct PasteGuardReadersTests {
         state.modes = modes
         state.keys = PickerKeys(modes: modes)
         try await flow.enterWindowList(&state)
-        try await flow.handlePickerMessage(.listReply(PickerFlowTests.apps), &state)
+        try await flow.handlePickerMessage(.listReply(1, PickerFlowTests.apps), &state)
 
         try await AfterPaste.read(Self.pastedSaf + key, at: 0, flow, &state)
         let stayed = state.shown == nil
@@ -82,7 +82,7 @@ struct PasteGuardReadersTests {
         do throws(ShowEnd) {
             _ = try await flow.detect(ShowRig.fullSize, &state)
             try await flow.enterWindowList(&state)
-            try await flow.handlePickerMessage(.listReply(PickerFlowTests.apps), &state)
+            try await flow.handlePickerMessage(.listReply(1, PickerFlowTests.apps), &state)
             try await flow.loop(&state)
         } catch {
             end = error

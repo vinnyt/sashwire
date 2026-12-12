@@ -21,7 +21,7 @@ extension AppSessionTests {
             launcher: FakeLauncher
         ) -> Rig {
             Rig(
-                [.launch(Launch.notes)], then: .staysOpen, sleeper: sleeper, scanner: scanner,
+                [.launch(1, Launch.notes)], then: .staysOpen, sleeper: sleeper, scanner: scanner,
                 launcher: launcher)
         }
 
@@ -41,7 +41,7 @@ extension AppSessionTests {
 
             sleeper.advance()
             await rig.connection.waitForSent { $0.count == 2 }
-            rig.connection.push(.launch(Launch.notes))
+            rig.connection.push(.launch(2, Launch.notes))
             await sleeper.waitForParks(2)
             await rig.launcher.waitForOpens(2)
             rig.connection.hangUp()

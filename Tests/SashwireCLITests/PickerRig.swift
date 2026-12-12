@@ -23,7 +23,7 @@ struct PickerRig {
     // What the CLI sends to open the picker: hello, client info, the
     // list request.
     static let openingSends: [Message] = [
-        .hello(.current), .clientInfo(ClientInfo(sshClient: "10.0.0.12")), .listRequest,
+        .hello(.current), .clientInfo(ClientInfo(sshClient: "10.0.0.12")), .listRequest(1),
     ]
 
     let link: FakeLink
@@ -71,7 +71,7 @@ struct PickerRig {
         await terminal.waitForWrites(1)
         terminal.type(answer)
         await terminal.waitForWrites(3)
-        await link.waitForAttempted { $0.contains(.listRequest) }
+        await link.waitForAttempted { $0.contains(.listRequest(1)) }
     }
 
     // The writes, as text.
@@ -114,9 +114,9 @@ struct PickerRig {
         return picker
     }
 
-    // How many list requests are among `messages`.
+    // How many list requests, whatever their ids, are among `messages`.
     static func listRequests(_ messages: [Message]) -> Int {
-        messages.filter { $0 == .listRequest }.count
+        messages.filter { PickerRequests.Kind($0) == .list }.count
     }
 
     // A task that types `ShowRig.drainAnswer` once the cleanup's write has

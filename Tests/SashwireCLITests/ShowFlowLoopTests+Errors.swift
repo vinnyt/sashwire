@@ -68,7 +68,7 @@ extension ShowFlowLoopTests {
             #expect(terminal.written == writes.map { Data($0.utf8) })
             #expect(
                 await LaunchListFlowTests.sent(fake, state) == [
-                    .hide(windowID: 42), .listRequest, .show(ShowRig.pane),
+                    .hide(windowID: 42), .listRequest(1), .show(ShowRig.pane),
                 ])
             flow.stopTicker(&state)
         }
@@ -93,7 +93,7 @@ extension ShowFlowLoopTests {
                 ])
             #expect(
                 Array(rig.link.sent.dropFirst(ShowRig.openingSends).prefix(3)) == [
-                    .hide(windowID: 42), .listRequest, .show(ShowRig.pane),
+                    .hide(windowID: 42), .listRequest(2), .show(ShowRig.pane),
                 ])
         }
 

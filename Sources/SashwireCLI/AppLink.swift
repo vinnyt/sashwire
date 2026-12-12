@@ -13,6 +13,9 @@ import SashwireCore
 /// Once closed, the link sends nothing and closing it again does nothing,
 /// so a show can close it at once on a terminate signal and still run its
 /// usual cleanup.
+///
+/// It numbers the run's requests, 1 first (`nextRequestID()`); a one-shot
+/// request takes only the reply naming its id.
 actor AppLink {
     // Whether a send has failed.
     private enum Sending {
@@ -29,6 +32,9 @@ actor AppLink {
     private let link: any ServerLink
     private var sending = Sending.healthy
     private var connection = Connection.open
+
+    // The id the last request took; 0 before the first.
+    private var lastRequestID: UInt32 = 0
 
     /// Failures over `link`.
     init(_ link: any ServerLink) {
@@ -49,11 +55,20 @@ actor AppLink {
         }
     }
 
+    /// The id for the run's next request: 1, then 2, 3 and so on. Past
+    /// `RequestID.largest` it wraps to 0; the app only echoes ids.
+    func nextRequestID() -> RequestID {
+        lastRequestID &+= 1
+        return RequestID(lastRequestID)
+    }
+
     /// Asks for the app's windows and reads the reply, which must be the
-    /// list. Throws `.unexpectedReply` for any other reply.
+    /// list answering that request. Throws `.unexpectedReply` for any
+    /// other reply.
     func windows() async throws(CLIFailure) -> [AppEntry] {
-        await send(.listRequest)
-        guard case .listReply(let apps) = try await reply() else {
+        let id = nextRequestID()
+        await send(.listRequest(id))
+        guard case .listReply(id, let apps) = try await reply() else {
             throw .unexpectedReply
         }
 
@@ -61,11 +76,12 @@ actor AppLink {
     }
 
     /// Asks for the apps installed in the app folders and reads the reply,
-    /// which must be their list. Throws `.unexpectedReply` for any other
-    /// reply.
+    /// which must be their list answering that request. Throws
+    /// `.unexpectedReply` for any other reply.
     func installedApps() async throws(CLIFailure) -> [InstalledApp] {
-        await send(.appsRequest)
-        guard case .appsReply(let apps) = try await reply() else {
+        let id = nextRequestID()
+        await send(.appsRequest(id))
+        guard case .appsReply(id, let apps) = try await reply() else {
             throw .unexpectedReply
         }
 
@@ -73,11 +89,12 @@ actor AppLink {
     }
 
     /// Asks the app to start the bundle `target` names and reads the reply,
-    /// which must be the started app with its windows. Throws
-    /// `.unexpectedReply` for any other reply.
+    /// which must be the started app with its windows, answering that
+    /// request. Throws `.unexpectedReply` for any other reply.
     func launch(_ target: LaunchTarget) async throws(CLIFailure) -> AppEntry {
-        await send(.launch(target))
-        guard case .launchReply(let app) = try await reply() else {
+        let id = nextRequestID()
+        await send(.launch(id, target))
+        guard case .launchReply(id, let app) = try await reply() else {
             throw .unexpectedReply
         }
 

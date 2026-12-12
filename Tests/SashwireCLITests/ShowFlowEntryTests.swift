@@ -34,7 +34,7 @@ struct ShowFlowEntryTests {
         #expect(rig.writtenText == Self.sessionWrites + [Rig.leave])
         #expect(
             Array(rig.link.sent.prefix(4)) == [
-                .hello(.current), .listRequest, .clientInfo(ClientInfo(sshClient: "10.0.0.12")),
+                .hello(.current), .listRequest(1), .clientInfo(ClientInfo(sshClient: "10.0.0.12")),
                 .show(Rig.pane),
             ])
     }

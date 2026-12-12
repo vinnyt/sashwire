@@ -28,11 +28,11 @@ extension ShowFlowEntryTests {
             async let outcome = CLIRunner.run(["show", "Safari"], environment: environment)
 
             await answerTimer.waitForParks(2)
-            await link.waitForSent { $0 == [.hello(.current), .listRequest] }
+            await link.waitForSent { $0 == [.hello(.current), .listRequest(1)] }
             answerTimer.advance()
 
             #expect(await outcome == ShowRig.failure(CLIFailure.noAnswer.message))
-            #expect(link.sent == [.hello(.current), .listRequest])
+            #expect(link.sent == [.hello(.current), .listRequest(1)])
             #expect(link.closeCount == 1)
             #expect(terminal.calls.isEmpty)
             #expect(terminal.written.isEmpty)

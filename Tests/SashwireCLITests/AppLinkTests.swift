@@ -20,7 +20,7 @@ struct AppLinkTests {
 
     @Test("the handshake fails when the app's first reply isn't hello")
     func handshakeNeedsHello() async {
-        let link = FakeLink([.message(.listReply([]))])
+        let link = FakeLink([.message(.listReply(1, []))])
 
         await #expect(throws: CLIFailure.unexpectedReply) {
             try await AppLink(link).handshake()
@@ -29,10 +29,46 @@ struct AppLinkTests {
 
     @Test("a hello of another protocol version is a version mismatch")
     func helloOfAnotherVersion() async {
-        let link = FakeLink([.message(.hello(Hello(version: 2, release: "9.0.0")))])
+        let link = FakeLink([.message(.hello(Hello(version: 1, release: "1.1.0")))])
 
-        await #expect(throws: CLIFailure.versionMismatch(ours: 1, peer: 2)) {
+        await #expect(throws: CLIFailure.versionMismatch(ours: 2, peer: 1)) {
             try await AppLink(link).handshake()
+        }
+    }
+
+    @Test("requests are numbered from 1 in each run")
+    func requestsNumbered() async throws {
+        let link = FakeLink([
+            .message(.hello(.current)), .message(.listReply(1, [])), .message(.appsReply(2, [])),
+        ])
+        let appLink = AppLink(link)
+
+        try await appLink.handshake()
+        _ = try await appLink.windows()
+        _ = try await appLink.installedApps()
+
+        #expect(link.sent == [.hello(.current), .listRequest(1), .appsRequest(2)])
+    }
+
+    @Test("a reply naming another request is an unexpected reply")
+    func replyOfAnotherRequest() async {
+        let link = FakeLink([.message(.listReply(2, []))])
+
+        await #expect(throws: CLIFailure.unexpectedReply) {
+            try await AppLink(link).windows()
+        }
+    }
+
+    @Test(
+        "an error refusing a one-shot request is the app's message, whatever its key",
+        arguments: [nil, ErrorKey.request(1), .window(42)]
+    )
+    func oneShotRefusal(key: ErrorKey?) async {
+        let reply = ErrorReply(code: .internal, message: "no", key: key)
+        let link = FakeLink([.message(.error(reply))])
+
+        await #expect(throws: CLIFailure.server(reply)) {
+            try await AppLink(link).windows()
         }
     }
 
@@ -47,18 +83,18 @@ struct AppLinkTests {
 
     @Test("next returns an error reply as a message")
     func nextReturnsError() async throws {
-        let link = FakeLink([.message(.error(Self.refusal)), .message(.listReply([]))])
+        let link = FakeLink([.message(.error(Self.refusal)), .message(.listReply(1, []))])
         let appLink = AppLink(link)
 
         #expect(try await appLink.next() == .error(Self.refusal))
-        #expect(try await appLink.next() == .listReply([]))
+        #expect(try await appLink.next() == .listReply(1, []))
     }
 
     @Test("a peer of another protocol version is a version mismatch")
     func versionMismatchMapped() async {
-        let link = FakeLink([.failure(WireError.versionMismatch(peer: 2))])
+        let link = FakeLink([.failure(WireError.versionMismatch(peer: 1))])
 
-        await #expect(throws: CLIFailure.versionMismatch(ours: 1, peer: 2)) {
+        await #expect(throws: CLIFailure.versionMismatch(ours: 2, peer: 1)) {
             try await AppLink(link).reply()
         }
     }
@@ -98,7 +134,7 @@ struct AppLinkTests {
         let link = FakeLink([], sending: .failsAfter(0))
         let appLink = AppLink(link)
 
-        await appLink.send(.listRequest)
+        await appLink.send(.listRequest(1))
 
         await #expect(throws: CLIFailure.connectionLost) {
             try await appLink.reply()
@@ -110,19 +146,19 @@ struct AppLinkTests {
         let link = FakeLink([.message(.error(Self.refusal))], sending: .failsAfter(0))
         let appLink = AppLink(link)
 
-        await appLink.send(.listRequest)
+        await appLink.send(.listRequest(1))
 
         await #expect(throws: CLIFailure.server(Self.refusal)) {
             try await appLink.reply()
         }
-        #expect(link.attempted == [.listRequest])
+        #expect(link.attempted == [.listRequest(1)])
     }
 
     @Test("a reply other than an error is returned")
     func replyReturnsMessage() async throws {
-        let link = FakeLink([.message(.listReply([]))])
+        let link = FakeLink([.message(.listReply(1, []))])
 
-        #expect(try await AppLink(link).reply() == .listReply([]))
+        #expect(try await AppLink(link).reply() == .listReply(1, []))
     }
 
     @Test("closing the link closes the connection")

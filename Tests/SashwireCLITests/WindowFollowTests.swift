@@ -60,7 +60,8 @@ struct WindowFollowTests {
 
         rig.link.push(.error(Loop.Errors.windowClosed))
         await rig.link.waitForSent { PickerRig.listRequests($0) == 2 }
-        rig.link.push(Self.listing([Self.untitled]))
+        // The run's lookup was request 1; the follow's list is 2.
+        rig.link.push(Self.listing([Self.untitled], answering: 2))
         await rig.link.waitForSent { $0.filter(ShowRig.isShow).count == 2 }
         rig.link.push(.frame(Loop.frame(2, windowID: 43)))
         await rig.terminal.waitForWrites(8)
@@ -75,7 +76,7 @@ struct WindowFollowTests {
                 ])
         #expect(
             Array(rig.link.sent.dropFirst(ShowRig.openingSends)) == [
-                .listRequest, .hide(windowID: 42), .show(Self.untitledPane), .hide(windowID: 43),
+                .listRequest(2), .hide(windowID: 42), .show(Self.untitledPane), .hide(windowID: 43),
             ])
     }
 
@@ -87,14 +88,14 @@ struct WindowFollowTests {
         try await Self.close(flow, &state)
 
         // For a moment Safari has no listable window, so it isn't listed.
-        try await Self.answerThenTick(Self.listing([]), flow, &state)
-        try await flow.handleWindowMessage(Self.listing([Self.untitled]), &state)
+        try await Self.answerThenTick(Self.listing([], answering: 1), flow, &state)
+        try await flow.handleWindowMessage(Self.listing([Self.untitled], answering: 2), &state)
 
         #expect(state.shown?.window == Self.listed(Self.untitled, among: [Self.untitled]))
         #expect(state.shown?.origin == .picker)
         #expect(
             await Launch.sent(fake, state) == [
-                .listRequest, .listRequest, .hide(windowID: 42), .show(Self.untitledPane),
+                .listRequest(1), .listRequest(2), .hide(windowID: 42), .show(Self.untitledPane),
             ])
         flow.stopTicker(&state)
     }
@@ -108,13 +109,15 @@ struct WindowFollowTests {
         try await Self.close(flow, &state)
 
         // Safari missing, then with only GitHub, which it had at the
-        // start, by turns.
+        // start, by turns. Each tick asks the next request.
         for tick in 1..<Self.waitTicks {
             let windows = tick.isMultiple(of: 2) ? [] : [Self.github]
-            try await Self.answerThenTick(Self.listing(windows), flow, &state)
+            try await Self.answerThenTick(
+                Self.listing(windows, answering: Self.request(tick)), flow, &state)
         }
         let waited = state.shown != nil
-        try await Self.answerThenTick(Self.listing([]), flow, &state)
+        try await Self.answerThenTick(
+            Self.listing([], answering: Self.request(Self.waitTicks)), flow, &state)
 
         #expect(waited)
         #expect(state.shown == nil)
@@ -134,12 +137,14 @@ struct WindowFollowTests {
         var state = await Help.showing(start)
         try await Self.close(flow, &state)
 
-        for _ in 1..<Self.waitTicks {
-            try await Self.answerThenTick(Self.listing([]), flow, &state)
+        for tick in 1..<Self.waitTicks {
+            try await Self.answerThenTick(
+                Self.listing([], answering: Self.request(tick)), flow, &state)
         }
         let waiting = state.shown?.window == ShowRig.window
         let writtenWhileWaiting = terminal.written
-        try await Self.answerThenTick(Self.listing([]), flow, &state)
+        try await Self.answerThenTick(
+            Self.listing([], answering: Self.request(Self.waitTicks)), flow, &state)
 
         #expect(waiting)
         #expect(writtenWhileWaiting == [Data(Self.closedRow.utf8)])
@@ -159,10 +164,11 @@ struct WindowFollowTests {
         state.shown?.lastFrame = Loop.frame(1)
         try await Self.close(flow, &state)
 
-        try await Self.answerThenTick(Self.listing([downloads]), flow, &state)
+        try await Self.answerThenTick(Self.listing([downloads], answering: 1), flow, &state)
         let waiting = state.shown?.window == shown
-        for _ in 2...Self.waitTicks {
-            try await Self.answerThenTick(Self.listing([downloads]), flow, &state)
+        for tick in 2...Self.waitTicks {
+            try await Self.answerThenTick(
+                Self.listing([downloads], answering: Self.request(tick)), flow, &state)
         }
 
         #expect(waiting)
@@ -177,11 +183,12 @@ struct WindowFollowTests {
         let (flow, start) = PickerRig.steps()
         var state = await Help.showing(start)
         let bookmarks = AppFixtures.window(45, "Bookmarks")
-        try await Hint.answerTick(Self.listing([Self.github, bookmarks]), flow, &state)
+        try await Hint.answerTick(
+            Self.listing([Self.github, bookmarks], answering: 1), flow, &state)
         let hinted = state.shown?.extraWindows
 
         try await Self.close(flow, &state)
-        try await flow.handleWindowMessage(Self.listing([bookmarks]), &state)
+        try await flow.handleWindowMessage(Self.listing([bookmarks], answering: 2), &state)
 
         #expect(hinted == 1)
         #expect(state.shown?.window == Self.listed(bookmarks, among: [bookmarks]))
@@ -220,7 +227,7 @@ struct WindowFollowTests {
         state.shown?.lastFrame = Loop.frame(1)
 
         try await Self.close(flow, &state)
-        try await flow.handleWindowMessage(Self.listing([alsoBlank]), &state)
+        try await flow.handleWindowMessage(Self.listing([alsoBlank], answering: 1), &state)
 
         let writes = [
             TerminalControl.clearScreen + TerminalControl.titleRow("Safari", columns: 80),
@@ -248,7 +255,7 @@ struct WindowFollowTests {
         state.shown?.lastFrame = Loop.frame(1)
 
         try await Self.close(flow, &state)
-        try await flow.handleWindowMessage(Self.listing([opened]), &state)
+        try await flow.handleWindowMessage(Self.listing([opened], answering: 1), &state)
 
         let texts = terminal.written.map { String(bytes: $0, encoding: .utf8) ?? "" }
         let rowStart = TerminalControl.drawRow(0, "")
@@ -271,10 +278,16 @@ struct WindowFollowTests {
             pid: safari.pid, bundleID: safari.bundleID, name: safari.name, windows: windows)
     }
 
-    // The app's list: Safari with `windows`, then Notes. With none, Safari
-    // isn't listed, as Sashwire.app lists only apps with a listable window.
-    static func listing(_ windows: [WindowEntry]) -> Message {
-        .listReply(apps(windows))
+    // The app's list answering request `id`: Safari with `windows`, then
+    // Notes. With none, Safari isn't listed, as Sashwire.app lists only
+    // apps with a listable window.
+    static func listing(_ windows: [WindowEntry], answering id: RequestID) -> Message {
+        .listReply(id, apps(windows))
+    }
+
+    // The id of the run's request `number`, counting from 1.
+    static func request(_ number: Int) -> RequestID {
+        RequestID(UInt32(number))
     }
 
     // The apps in `listing(windows)`.

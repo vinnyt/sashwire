@@ -14,9 +14,10 @@ public enum InstalledAppList {
     /// The apps listed from `scan`, leaving out the app `ownBundleID`,
     /// sorted by name ignoring case, then folder order (as `AppFolder`
     /// declares it), then file name. At most `WireLimits.maxInstalledApps`
-    /// are listed, and fewer when `.appsReply` of them wouldn't fit
-    /// `WireLimits.maxControlBytes`, as the real encoder measures it: apps
-    /// are dropped from the end of the sorted list.
+    /// are listed, and fewer when `.appsReply` of them, naming the largest
+    /// request id, wouldn't fit `WireLimits.maxControlBytes`, as the real
+    /// encoder measures it: apps are dropped from the end of the sorted
+    /// list.
     public static func apps(
         from scan: [ScannedBundle],
         excludingBundleID ownBundleID: String
@@ -108,9 +109,10 @@ public enum InstalledAppList {
         return Array(apps.prefix(fits))
     }
 
-    // Whether the real encoder accepts `.appsReply(apps)`.
+    // Whether the real encoder accepts `.appsReply` of `apps` answering
+    // the largest id, the longest one, so the list fits any reply.
     private static func encodes(_ apps: ArraySlice<InstalledApp>) -> Bool {
-        (try? WireEncoder.encode(.appsReply(Array(apps)))) != nil
+        (try? WireEncoder.encode(.appsReply(.largest, Array(apps)))) != nil
     }
 }
 

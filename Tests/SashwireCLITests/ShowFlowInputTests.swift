@@ -216,7 +216,7 @@ struct ShowFlowInputTests {
         #expect(rig.terminal.restoreCount == 1)
         #expect(
             Array(rig.link.sent.dropFirst(Rig.openingSends + 1)) == [
-                .hide(windowID: 42), .listRequest,
+                .hide(windowID: 42), .listRequest(2),
             ])
     }
 

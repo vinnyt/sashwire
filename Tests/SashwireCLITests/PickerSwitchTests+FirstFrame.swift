@@ -60,7 +60,7 @@ extension PickerSwitchTests {
             let writes = [FrameDrawing.deleteImages, PickerRig.screen(WindowPicker())]
             #expect(terminal.written == writes.map { Data($0.utf8) })
             await fake.waitForSent { $0.count == 2 }
-            #expect(fake.sent == [.hide(windowID: 42), .listRequest])
+            #expect(fake.sent == [.hide(windowID: 42), .listRequest(1)])
             flow.stopTicker(&state)
         }
 
@@ -121,7 +121,7 @@ extension PickerSwitchTests {
                 ])
             #expect(
                 rig.link.sent == PickerRig.openingSends + [
-                    .show(ShowRig.pane), .hide(windowID: 42), .listRequest,
+                    .show(ShowRig.pane), .hide(windowID: 42), .listRequest(2),
                 ])
         }
 
@@ -213,7 +213,7 @@ extension PickerSwitchTests {
         // made, the title row last.
         static func choose(in rig: PickerRig, answer: String, enter: String) async {
             await rig.open(answer)
-            rig.link.push(.listReply(PickerSwitchTests.apps))
+            rig.link.push(.listReply(1, PickerSwitchTests.apps))
             await rig.terminal.waitForWrites(4)
             rig.terminal.type(enter)
             await rig.link.waitForSent { $0.contains(where: ShowRig.isShow) }

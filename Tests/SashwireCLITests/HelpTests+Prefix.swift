@@ -59,7 +59,7 @@ extension HelpTests {
                 Launch.screen(Launch.listed), Help.screen,
             ]
             #expect(terminal.written == writes.map { Data($0.utf8) })
-            #expect(await Launch.sent(fake, state) == [.appsRequest])
+            #expect(await Launch.sent(fake, state) == [.appsRequest(1)])
         }
 
         @Test("over a window, Ctrl-] closes the help and arms the prefix: w picks, nothing typed")
@@ -77,7 +77,7 @@ extension HelpTests {
             #expect(closed)
             #expect(state.shown == nil)
             #expect(state.picker.returnWindow == ShowRig.window)
-            #expect(await Launch.sent(fake, state) == [.hide(windowID: 42), .listRequest])
+            #expect(await Launch.sent(fake, state) == [.hide(windowID: 42), .listRequest(1)])
             flow.stopTicker(&state)
         }
 

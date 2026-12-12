@@ -129,13 +129,13 @@ struct ConnectorCheckTests {
 
     @Test("the link handed over gives the app's hello first, then reads on")
     func linkReplaysHello() async throws {
-        let link = FakeLink([.message(.hello(.current)), .message(.listReply([]))])
+        let link = FakeLink([.message(.hello(.current)), .message(.listReply(1, []))])
         let transport = FakeTransport([Self.server(link)])
 
         let connected = try await Self.connector(transport).connect()
 
         #expect(try await connected.receive() == .hello(.current))
-        #expect(try await connected.receive() == .listReply([]))
+        #expect(try await connected.receive() == .listReply(1, []))
         #expect(try await connected.receive() == nil)
     }
 
@@ -145,10 +145,10 @@ struct ConnectorCheckTests {
         let transport = FakeTransport([Self.server(link)])
 
         let connected = try await Self.connector(transport).connect()
-        try await connected.send(.listRequest)
+        try await connected.send(.listRequest(1))
         await connected.close()
 
-        #expect(link.sent == [.listRequest])
+        #expect(link.sent == [.listRequest(1)])
         #expect(link.closeCount == 1)
     }
 
@@ -156,8 +156,8 @@ struct ConnectorCheckTests {
         "a first read that fails is reported, and nothing is sent",
         arguments: [
             (
-                FakeLink.Incoming.failure(WireError.versionMismatch(peer: 2)),
-                CLIFailure.versionMismatch(ours: 1, peer: 2)
+                FakeLink.Incoming.failure(WireError.versionMismatch(peer: 1)),
+                CLIFailure.versionMismatch(ours: 2, peer: 1)
             ),
             (.socketFailure(ECONNRESET), .connectionLost),
             (.failure(WireError.truncated(bytes: 3)), .connectionLost),

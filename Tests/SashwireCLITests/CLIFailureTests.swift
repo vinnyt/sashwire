@@ -60,8 +60,8 @@ private let messageSamples: [(CLIFailure, String)] = [
             + "Quit it, then open Sashwire.app."
     ),
     (
-        .versionMismatch(ours: 1, peer: 0),
-        "Sashwire.app is older than this sashwire (protocol 0 vs 1). "
+        .versionMismatch(ours: 2, peer: 1),
+        "Sashwire.app is older than this sashwire (protocol 1 vs 2). "
             + "Quit Sashwire.app and open it again."
     ),
     (

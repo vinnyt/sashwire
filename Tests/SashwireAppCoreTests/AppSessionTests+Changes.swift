@@ -81,7 +81,7 @@ extension AppSessionTests {
             ]
         )
         func resizeIgnored(pane: PaneSize) async throws {
-            let rig = Rig([.show(Rig.pane), .resize(pane), .listRequest], then: .staysOpen)
+            let rig = Rig([.show(Rig.pane), .resize(pane), .listRequest(1)], then: .staysOpen)
             async let served: Void = rig.session.run()
 
             await rig.connection.waitForSent { $0.count == 2 }
@@ -89,7 +89,7 @@ extension AppSessionTests {
             #expect(try rig.firstStart().stream.applied.isEmpty)
             let apps = CatalogFilter.apps(
                 from: [Fixtures.w42], excludingBundleID: Fixtures.ownBundleID)
-            #expect(rig.connection.sent == [.hello(.current), .listReply(apps)])
+            #expect(rig.connection.sent == [.hello(.current), .listReply(1, apps)])
             rig.connection.hangUp()
             await served
         }
@@ -97,13 +97,13 @@ extension AppSessionTests {
         @Test("a resize without a share is ignored")
         func resizeWithoutShare() async {
             let resized = PaneSize(windowID: 42, pixelWidth: 1000, pixelHeight: 580)
-            let rig = Rig([.resize(resized), .listRequest])
+            let rig = Rig([.resize(resized), .listRequest(1)])
 
             await rig.session.run()
 
             let apps = CatalogFilter.apps(
                 from: [Fixtures.w42], excludingBundleID: Fixtures.ownBundleID)
-            #expect(rig.connection.sent == [.hello(.current), .listReply(apps)])
+            #expect(rig.connection.sent == [.hello(.current), .listReply(1, apps)])
             #expect(rig.capture.started.isEmpty)
         }
 
@@ -187,7 +187,8 @@ extension AppSessionTests {
 
         @Test("hide of a window that isn't shared is ignored")
         func hideOtherWindowIgnored() async throws {
-            let rig = Rig([.show(Rig.pane), .hide(windowID: 99), .listRequest], then: .staysOpen)
+            let rig = Rig(
+                [.show(Rig.pane), .hide(windowID: 99), .listRequest(1)], then: .staysOpen)
             async let served: Void = rig.session.run()
 
             await rig.connection.waitForSent { $0.count == 2 }

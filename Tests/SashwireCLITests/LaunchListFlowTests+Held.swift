@@ -31,11 +31,11 @@ extension LaunchListFlowTests {
 
             #expect(state.shown?.window == ShowRig.window)
             #expect(terminal.written.last == Data(PickerSwitchTests.titleWrite.utf8))
-            #expect(await Flow.sent(fake, state) == [.appsRequest, Flow.launchNotes])
+            #expect(await Flow.sent(fake, state) == [.appsRequest(1), Flow.launchNotes(2)])
 
             // The launch's late answer lets the window list's request and
             // the show go, in that order; the window stays.
-            await state.inbox.post(.server(.launchReply(Flow.started)))
+            await state.inbox.post(.server(.launchReply(2, Flow.started)))
             await state.inbox.post(.inputClosed)
             await PickerFlowTests.loop(flow, &state)
 
@@ -43,7 +43,7 @@ extension LaunchListFlowTests {
             #expect(terminal.written.last == Data(PickerSwitchTests.titleWrite.utf8))
             #expect(
                 await Flow.sent(fake, state) == [
-                    .appsRequest, Flow.launchNotes, .listRequest, .show(ShowRig.pane),
+                    .appsRequest(1), Flow.launchNotes(2), .listRequest(3), .show(ShowRig.pane),
                 ])
         }
 
@@ -60,7 +60,7 @@ extension LaunchListFlowTests {
             await PickerFlowTests.loop(flow, &state)
 
             #expect(state.shown == nil)
-            #expect(await Flow.sent(fake, state) == [.appsRequest, Flow.launchNotes])
+            #expect(await Flow.sent(fake, state) == [.appsRequest(1), Flow.launchNotes(2)])
 
             await state.inbox.post(.server(.error(Flow.failure)))
             await state.inbox.post(.inputClosed)
@@ -68,7 +68,7 @@ extension LaunchListFlowTests {
 
             #expect(
                 await Flow.sent(fake, state) == [
-                    .appsRequest, Flow.launchNotes, .listRequest, .show(ShowRig.pane),
+                    .appsRequest(1), Flow.launchNotes(2), .listRequest(3), .show(ShowRig.pane),
                     .hide(windowID: 42),
                 ])
             flow.stopTicker(&state)
@@ -92,10 +92,10 @@ extension LaunchListFlowTests {
             #expect(terminal.written.last == Data(PickerSwitchTests.titleWrite.utf8))
             #expect(
                 await Flow.sent(fake, state) == [
-                    .appsRequest, Flow.launchNotes, .listRequest, .show(ShowRig.pane),
+                    .appsRequest(1), Flow.launchNotes(2), .listRequest(3), .show(ShowRig.pane),
                 ])
 
-            await state.inbox.post(.server(.listReply(PickerSwitchTests.apps)))
+            await state.inbox.post(.server(.listReply(3, PickerSwitchTests.apps)))
             await state.inbox.post(.server(.error(PickerSwitchTests.showRefusal)))
             await state.inbox.post(.inputClosed)
             await PickerFlowTests.loop(flow, &state)
@@ -112,7 +112,7 @@ extension LaunchListFlowTests {
             async let outcome = rig.run()
             await Self.chooseWhileStarting(in: rig)
 
-            rig.link.push(.launchReply(Flow.started))
+            rig.link.push(.launchReply(3, Flow.started))
             await rig.link.waitForSent { $0.contains(where: ShowRig.isShow) }
             rig.link.push(.frame(Loop.frame(1)))
             await rig.terminal.waitForWrites(10)
@@ -124,7 +124,7 @@ extension LaunchListFlowTests {
             #expect(rig.terminal.written.dropFirst(9).first == (try Loop.drawing(Loop.frame(1))))
             #expect(
                 Array(rig.link.sent.dropFirst(PickerRig.openingSends.count)) == [
-                    .appsRequest, Flow.launchNotes, .listRequest, .show(ShowRig.pane),
+                    .appsRequest(2), Flow.launchNotes(3), .listRequest(4), .show(ShowRig.pane),
                     .hide(windowID: 42),
                 ])
         }
@@ -147,7 +147,7 @@ extension LaunchListFlowTests {
             // show, nor a hide of a window the app was never asked to show.
             #expect(
                 Array(rig.link.sent.dropFirst(PickerRig.openingSends.count)) == [
-                    .appsRequest, Flow.launchNotes,
+                    .appsRequest(2), Flow.launchNotes(3),
                 ])
         }
 
@@ -155,17 +155,17 @@ extension LaunchListFlowTests {
         // goes down to Launch…, starts Notes, goes back with Esc, where
         // Launch… is still selected, and goes up to window 42 and chooses
         // it while the launch waits: its title row is the ninth write, and
-        // its show is held.
+        // its show is held. Requests 2 and 3 follow the opening list's 1.
         static func chooseWhileStarting(in rig: PickerRig) async {
             await rig.open(ShowRig.kittyOK)
-            rig.link.push(.listReply(PickerSwitchTests.apps))
+            rig.link.push(.listReply(1, PickerSwitchTests.apps))
             await rig.terminal.waitForWrites(4)
             rig.terminal.type(Flow.down + Flow.down + Flow.enter)
-            await rig.link.waitForSent { $0.contains(.appsRequest) }
-            rig.link.push(.appsReply(Flow.installed))
+            await rig.link.waitForSent { $0.contains(.appsRequest(2)) }
+            rig.link.push(.appsReply(2, Flow.installed))
             await rig.terminal.waitForWrites(6)
             rig.terminal.type(Flow.enter)
-            await rig.link.waitForSent { $0.contains(Flow.launchNotes) }
+            await rig.link.waitForSent { $0.contains(Flow.launchNotes(3)) }
             rig.terminal.type(Flow.escape)
             await rig.terminal.waitForWrites(8)
             rig.terminal.type(Self.up + Self.up + Flow.enter)

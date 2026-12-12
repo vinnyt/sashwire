@@ -18,30 +18,18 @@ struct InstalledAppMessageTests {
     @Test(
         "new type bytes",
         arguments: [
-            (Message.appsRequest, 0x10),
-            (.appsReply([]), 0x11),
-            (.launchReply(launched), 0x12),
+            (Message.appsRequest(1), 0x10),
+            (.appsReply(1, []), 0x11),
+            (.launchReply(1, launched), 0x12),
         ] as [(Message, UInt8)]
     )
     func typeBytes(message: Message, code: UInt8) {
         #expect(message.type.rawValue == code)
     }
 
-    @Test("appsRequest is sent with an empty body")
-    func appsRequestLayout() throws {
-        let expected = Data([0x00, 0x00, 0x00, 0x01, MessageType.appsRequest.rawValue])
-        #expect(try WireEncoder.encode(.appsRequest) == [expected])
-    }
-
-    @Test("appsRequest with a body is malformed")
-    func appsRequestBody() throws {
-        // Valid JSON, but appsRequest has no body at all.
-        try expectMalformed(framed(type: .appsRequest, body: Data("0".utf8)), .appsRequest)
-    }
-
     @Test("more than maxInstalledApps apps is malformed both ways")
     func tooManyApps() throws {
-        let message = Message.appsReply(apps(WireLimits.maxInstalledApps + 1))
+        let message = Message.appsReply(1, apps(WireLimits.maxInstalledApps + 1))
         #expect(throws: WireError.malformed(.appsReply)) { try WireEncoder.encode(message) }
         try expectMalformed(try unvalidatedBytes(message), .appsReply)
     }
@@ -52,8 +40,8 @@ struct InstalledAppMessageTests {
         var decoder = try decoderAfterHello()
         decoder.append(framed(type: .launch, body: launchBody(folder: "system")))
         decoder.append(framed(type: .appsReply, body: appsBody(folder: "system")))
-        #expect(try decoder.next() == .launch(notes.target))
-        #expect(try decoder.next() == .appsReply([notes]))
+        #expect(try decoder.next() == .launch(1, notes.target))
+        #expect(try decoder.next() == .appsReply(1, [notes]))
     }
 
     @Test("an unknown folder label is malformed")
@@ -72,14 +60,14 @@ struct InstalledAppMessageTests {
 
     @Test("launchReply with no windows is malformed")
     func launchReplyNeedsWindow() throws {
-        let message = Message.launchReply(entry(windows: []))
+        let message = Message.launchReply(1, entry(windows: []))
         #expect(throws: WireError.malformed(.launchReply)) { try WireEncoder.encode(message) }
         try expectMalformed(try unvalidatedBytes(message), .launchReply)
     }
 
     @Test("launchReply with more than maxListWindows windows is malformed")
     func launchReplyWindowLimit() throws {
-        let message = Message.launchReply(entry(windows: windows(WireLimits.maxListWindows + 1)))
+        let message = Message.launchReply(1, entry(windows: windows(WireLimits.maxListWindows + 1)))
         #expect(throws: WireError.malformed(.launchReply)) { try WireEncoder.encode(message) }
         try expectMalformed(try unvalidatedBytes(message), .launchReply)
     }
@@ -119,45 +107,49 @@ private let atLimit = String(repeating: "\u{E9}", count: WireLimits.maxStringByt
 private let overLimit = String(repeating: "a", count: WireLimits.maxStringBytes + 1)
 
 private let roundTripSamples: [Message] = [
-    .appsRequest,
-    .appsReply([]),
+    .appsRequest(1),
+    .appsReply(1, []),
     // Strings travel unchanged; they are sanitised only for display.
-    .appsReply([
-        notes,
-        InstalledApp(bundleID: "com.x", name: "a\u{1B}[2Jb", folder: .home, fileName: "X.app"),
-    ]),
-    .launch(LaunchTarget(bundleID: "com.apple.Notes", folder: .system, fileName: "Notes.app")),
-    .launchReply(launched),
+    .appsReply(
+        1,
+        [
+            notes,
+            InstalledApp(bundleID: "com.x", name: "a\u{1B}[2Jb", folder: .home, fileName: "X.app"),
+        ]),
+    .launch(1, LaunchTarget(bundleID: "com.apple.Notes", folder: .system, fileName: "Notes.app")),
+    .launchReply(1, launched),
 ]
 
 private let atLimitSamples = [
-    LabelledMessage("maxInstalledApps apps", .appsReply(apps(WireLimits.maxInstalledApps))),
+    LabelledMessage("maxInstalledApps apps", .appsReply(1, apps(WireLimits.maxInstalledApps))),
     LabelledMessage(
         "app strings of maxStringBytes",
-        .appsReply([
-            InstalledApp(bundleID: atLimit, name: atLimit, folder: .home, fileName: atLimit)
-        ])
+        .appsReply(
+            1,
+            [
+                InstalledApp(bundleID: atLimit, name: atLimit, folder: .home, fileName: atLimit)
+            ])
     ),
     LabelledMessage(
         "launch strings of maxStringBytes",
-        .launch(LaunchTarget(bundleID: atLimit, folder: .utilities, fileName: atLimit))
+        .launch(1, LaunchTarget(bundleID: atLimit, folder: .utilities, fileName: atLimit))
     ),
     LabelledMessage(
         "launchReply of maxListWindows windows",
-        .launchReply(entry(windows: windows(WireLimits.maxListWindows)))
+        .launchReply(1, entry(windows: windows(WireLimits.maxListWindows)))
     ),
 ]
 
 private let overLimitSamples = [
-    LabelledMessage("app file name", .appsReply([app(fileName: overLimit)])),
-    LabelledMessage("app bundle ID", .appsReply([app(bundleID: overLimit)])),
-    LabelledMessage("app name", .appsReply([app(name: overLimit)])),
-    LabelledMessage("launch file name", .launch(target(fileName: overLimit))),
-    LabelledMessage("launch bundle ID", .launch(target(bundleID: overLimit))),
-    LabelledMessage("launched app name", .launchReply(entry(name: overLimit))),
+    LabelledMessage("app file name", .appsReply(1, [app(fileName: overLimit)])),
+    LabelledMessage("app bundle ID", .appsReply(1, [app(bundleID: overLimit)])),
+    LabelledMessage("app name", .appsReply(1, [app(name: overLimit)])),
+    LabelledMessage("launch file name", .launch(1, target(fileName: overLimit))),
+    LabelledMessage("launch bundle ID", .launch(1, target(bundleID: overLimit))),
+    LabelledMessage("launched app name", .launchReply(1, entry(name: overLimit))),
     LabelledMessage(
         "launched window title",
-        .launchReply(entry(windows: [WindowEntry(id: 1, title: overLimit, width: 1, height: 1)]))
+        .launchReply(1, entry(windows: [WindowEntry(id: 1, title: overLimit, width: 1, height: 1)]))
     ),
 ]
 
@@ -193,15 +185,19 @@ private func windows(_ count: Int) -> [WindowEntry] {
     (0..<count).map { WindowEntry(id: UInt32($0), title: "", width: 800, height: 600) }
 }
 
-// A `launch` body as a peer writes it, naming `folder`.
+// A `launch` body as a peer writes it, naming `folder`, as request 1.
 private func launchBody(folder: String) -> Data {
-    Data(#"{"bundleID":"com.apple.Notes","folder":"\#(folder)","fileName":"Notes.app"}"#.utf8)
+    let json =
+        #"{"requestID":1,"bundleID":"com.apple.Notes","folder":"\#(folder)","#
+        + #""fileName":"Notes.app"}"#
+    return Data(json.utf8)
 }
 
-// An `appsReply` body as a peer writes it: one app, in `folder`.
+// An `appsReply` body as a peer writes it: one app, in `folder`,
+// answering request 1.
 private func appsBody(folder: String) -> Data {
     let appJSON =
         #"{"bundleID":"com.apple.Notes","name":"Notes","folder":"\#(folder)","#
         + #""fileName":"Notes.app"}"#
-    return Data(#"{"apps":[\#(appJSON)]}"#.utf8)
+    return Data(#"{"requestID":1,"apps":[\#(appJSON)]}"#.utf8)
 }

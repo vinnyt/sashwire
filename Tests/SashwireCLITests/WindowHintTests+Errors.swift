@@ -11,8 +11,8 @@ private typealias Launch = LaunchListFlowTests
 private typealias LoopErrors = ShowFlowLoopTests.Errors
 
 extension WindowHintTests {
-    // The app's errors while the hint's list request waits. Replies and
-    // errors carry no request id, and the app sends a share's end and
+    // The app's errors while the hint's list request waits. The session
+    // doesn't read an error's key, and the app sends a share's end and
     // input refusals apart from its answers, so an error is classed by
     // its code: a list request is refused only with permissionMissing or
     // internal.
@@ -35,10 +35,10 @@ extension WindowHintTests {
             // The hint's list request still waits: the follow asks for no
             // other, and its answer is the follow's.
             let asked = await Launch.sent(fake, state)
-            try await flow.handleWindowMessage(Hint.listing(more: 1), &state)
+            try await flow.handleWindowMessage(Hint.listing(more: 1, answering: 1), &state)
 
             #expect(waiting)
-            #expect(asked == [.listRequest])
+            #expect(asked == [.listRequest(1)])
             #expect(state.requests.isEmpty)
             #expect(state.shown?.window.window == AppFixtures.window(50, "New"))
             #expect(terminal.written.first == Data(WindowFollowTests.closedRow.utf8))
@@ -92,7 +92,7 @@ extension WindowHintTests {
             #expect(Array(terminal.written.prefix(2)) == opened.map { Data($0.utf8) })
             #expect(
                 await Launch.sent(fake, state) == [
-                    .listRequest, .hide(windowID: 42), .listRequest,
+                    .listRequest(1), .hide(windowID: 42), .listRequest(2),
                 ])
             flow.stopTicker(&state)
         }
@@ -110,7 +110,7 @@ extension WindowHintTests {
             let left = state.shown == nil
             // The picker's own list request is the only one waiting: its
             // answer leaves none stuck, so the picker's ticker asks again.
-            try await flow.handlePickerMessage(Hint.listing(more: 0), &state)
+            try await flow.handlePickerMessage(Hint.listing(more: 0, answering: 2), &state)
             let answered = state.requests.isEmpty
             await flow.handleTick(state.tickToken, &state)
             try await flow.read(Data(PickerSwitchTests.kittyEscape.utf8), &state)
@@ -125,7 +125,7 @@ extension WindowHintTests {
             #expect(Array(terminal.written.prefix(2)) == opened.map { Data($0.utf8) })
             #expect(
                 await Launch.sent(fake, state) == [
-                    .listRequest, .hide(windowID: 42), .listRequest, .listRequest,
+                    .listRequest(1), .hide(windowID: 42), .listRequest(2), .listRequest(3),
                     .show(ShowRig.pane),
                 ])
             flow.stopTicker(&state)
@@ -142,8 +142,8 @@ extension WindowHintTests {
             await flow.handleTick(state.tickToken, &state)
             try await flow.handleWindowMessage(.error(LoopErrors.failed), &state)
 
-            try await flow.handlePickerMessage(Hint.listing(more: 0), &state)
-            try await flow.handlePickerMessage(Hint.listing(more: 1), &state)
+            try await flow.handlePickerMessage(Hint.listing(more: 0, answering: 1), &state)
+            try await flow.handlePickerMessage(Hint.listing(more: 1, answering: 2), &state)
 
             #expect(state.requests.isEmpty)
             var picker = WindowPicker()

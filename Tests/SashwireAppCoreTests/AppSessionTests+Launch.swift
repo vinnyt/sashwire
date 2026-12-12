@@ -65,13 +65,13 @@ extension AppSessionTests {
                 Self.bundle("Calculator.app", id: "com.apple.calculator", name: "Calculator"),
                 Self.bundle("Sashwire.app", id: Fixtures.ownBundleID, name: "Sashwire"),
             ]
-            let rig = Rig([.appsRequest], scanner: FakeAppScanner(bundles))
+            let rig = Rig([.appsRequest(1)], scanner: FakeAppScanner(bundles))
 
             await rig.session.run()
 
             let apps = InstalledAppList.apps(from: bundles, excludingBundleID: Fixtures.ownBundleID)
             #expect(apps.count == 2)
-            #expect(rig.connection.sent == [.hello(.current), .appsReply(apps)])
+            #expect(rig.connection.sent == [.hello(.current), .appsReply(1, apps)])
         }
 
         // MARK: - Launching
@@ -79,14 +79,14 @@ extension AppSessionTests {
         @Test("launch opens the scanned URL and replies with the app's entry")
         func launchReplies() async {
             let rig = Rig(
-                [.launch(Self.notes)], then: .staysOpen,
+                [.launch(9, Self.notes)], then: .staysOpen,
                 catalog: FakeCatalog([Fixtures.w42, Self.notesWindow]),
                 scanner: FakeAppScanner([Fixtures.notesBundle]),
                 launcher: FakeLauncher(.started(pid: 77)))
 
             await Self.serve(rig, untilSent: 2)
 
-            #expect(rig.connection.sent == [.hello(.current), .launchReply(Self.notesEntry)])
+            #expect(rig.connection.sent == [.hello(.current), .launchReply(9, Self.notesEntry)])
             #expect(rig.launcher.opened == [Fixtures.notesBundle.url])
             #expect(rig.scanner.callCount == 1)
         }
@@ -96,7 +96,7 @@ extension AppSessionTests {
             let safari = LaunchTarget(
                 bundleID: "com.apple.Safari", folder: .applications, fileName: "Safari.app")
             let rig = Rig(
-                [.launch(safari)], then: .staysOpen,
+                [.launch(1, safari)], then: .staysOpen,
                 scanner: FakeAppScanner([Fixtures.notesBundle]),
                 launcher: FakeLauncher(.started(pid: 77)))
 
@@ -130,7 +130,7 @@ extension AppSessionTests {
                 Self.bundle("Sashwire.app", id: Fixtures.ownBundleID, name: "Sashwire"),
             ]
             let rig = Rig(
-                [.launch(target)], then: .staysOpen, scanner: FakeAppScanner(scan),
+                [.launch(1, target)], then: .staysOpen, scanner: FakeAppScanner(scan),
                 launcher: FakeLauncher(.started(pid: 77)))
 
             await Self.serve(rig, untilSent: 2)
@@ -144,7 +144,7 @@ extension AppSessionTests {
         @Test("remote viewing off still says so before setup")
         func viewingOffFirst() async {
             let rig = Rig(
-                [.launch(Self.notes)], screenRecording: .denied, accessibility: .denied,
+                [.launch(1, Self.notes)], screenRecording: .denied, accessibility: .denied,
                 remoteViewing: .disallowed, scanner: FakeAppScanner([Fixtures.notesBundle]),
                 launcher: FakeLauncher(.started(pid: 77)))
 
@@ -160,7 +160,7 @@ extension AppSessionTests {
         @Test("a failed open says the app couldn't start")
         func openFails() async {
             let rig = Rig(
-                [.launch(Self.notes)], then: .staysOpen,
+                [.launch(1, Self.notes)], then: .staysOpen,
                 scanner: FakeAppScanner([Fixtures.notesBundle]), launcher: FakeLauncher(.fails))
 
             await Self.serve(rig, untilSent: 2)
@@ -175,7 +175,7 @@ extension AppSessionTests {
         func waitsForWindow() async {
             let sleeper = Self.sleeper(.immediate)
             let rig = Rig(
-                [.launch(Self.notes)], then: .staysOpen,
+                [.launch(1, Self.notes)], then: .staysOpen,
                 catalog: FakeCatalog(sequence: [[], [Fixtures.w42], [Self.notesWindow]]),
                 sleeper: sleeper, scanner: FakeAppScanner([Fixtures.notesBundle]),
                 launcher: FakeLauncher(.started(pid: 77)))
@@ -186,7 +186,7 @@ extension AppSessionTests {
                 sleeper.recorded == [
                     LaunchRunner.openLimit, .milliseconds(250), .milliseconds(250),
                 ])
-            #expect(rig.connection.sent.last == .launchReply(Self.notesEntry))
+            #expect(rig.connection.sent.last == .launchReply(1, Self.notesEntry))
         }
 
         // The first check comes at once; 40 more follow the 40 waits. A
@@ -202,7 +202,7 @@ extension AppSessionTests {
         func givesUp(catalog: FakeCatalog) async {
             let sleeper = Self.sleeper(.immediate)
             let rig = Rig(
-                [.launch(Self.notes)], then: .staysOpen, catalog: catalog, sleeper: sleeper,
+                [.launch(1, Self.notes)], then: .staysOpen, catalog: catalog, sleeper: sleeper,
                 scanner: FakeAppScanner([Fixtures.notesBundle]),
                 launcher: FakeLauncher(.started(pid: 77)))
 
@@ -220,13 +220,13 @@ extension AppSessionTests {
         func secondLaunchBusy() async {
             let sleeper = Self.sleeper(.stepped)
             let rig = Rig(
-                [.launch(Self.notes)], then: .staysOpen, catalog: FakeCatalog([Fixtures.w42]),
+                [.launch(1, Self.notes)], then: .staysOpen, catalog: FakeCatalog([Fixtures.w42]),
                 sleeper: sleeper, scanner: FakeAppScanner([Fixtures.notesBundle]),
                 launcher: FakeLauncher(.started(pid: 77)))
             async let served: Void = rig.session.run()
             await sleeper.waitForParks(1)
 
-            rig.connection.push(.launch(Self.notes))
+            rig.connection.push(.launch(2, Self.notes))
             await rig.connection.waitForSent { $0.count == 2 }
             rig.connection.hangUp()
             await served
@@ -240,20 +240,20 @@ extension AppSessionTests {
         func waitDoesNotBlock() async {
             let sleeper = Self.sleeper(.stepped)
             let rig = Rig(
-                [.launch(Self.notes)], then: .staysOpen, catalog: FakeCatalog([Fixtures.w42]),
+                [.launch(1, Self.notes)], then: .staysOpen, catalog: FakeCatalog([Fixtures.w42]),
                 sleeper: sleeper, scanner: FakeAppScanner([Fixtures.notesBundle]),
                 launcher: FakeLauncher(.started(pid: 77)))
             async let served: Void = rig.session.run()
             await sleeper.waitForParks(1)
 
-            rig.connection.push(.listRequest)
+            rig.connection.push(.listRequest(2))
             await rig.connection.waitForSent { $0.count == 2 }
             rig.connection.hangUp()
             await served
 
             let apps = CatalogFilter.apps(
                 from: [Fixtures.w42], excludingBundleID: Fixtures.ownBundleID)
-            #expect(rig.connection.sent == [.hello(.current), .listReply(apps)])
+            #expect(rig.connection.sent == [.hello(.current), .listReply(2, apps)])
         }
 
         // Notes' window would be there at the next check: only the
@@ -263,7 +263,7 @@ extension AppSessionTests {
             let sleeper = Self.sleeper(.stepped)
             let catalog = FakeCatalog(sequence: [[], [Self.notesWindow]])
             let rig = Rig(
-                [.launch(Self.notes)], then: .staysOpen, catalog: catalog, sleeper: sleeper,
+                [.launch(1, Self.notes)], then: .staysOpen, catalog: catalog, sleeper: sleeper,
                 scanner: FakeAppScanner([Fixtures.notesBundle]),
                 launcher: FakeLauncher(.started(pid: 77)))
             async let served: Void = rig.session.run()
@@ -280,7 +280,7 @@ extension AppSessionTests {
         @Test("a launch's answer that can't be sent ends the session as an I/O error")
         func answerSendFailure() async {
             let connection = FakeConnection(
-                Rig.opening([.launch(Self.notes)]), then: .staysOpen, sending: .failsAfter(1))
+                Rig.opening([.launch(1, Self.notes)]), then: .staysOpen, sending: .failsAfter(1))
             let rig = Rig(
                 connection: connection, scanner: FakeAppScanner([Fixtures.notesBundle]),
                 launcher: FakeLauncher(.fails))
@@ -303,7 +303,7 @@ extension AppSessionTests {
             let target = LaunchTarget(
                 bundleID: "com.example.hostile", folder: .applications, fileName: "Hostile.app")
             let rig = Rig(
-                [.launch(target)], then: .staysOpen, scanner: FakeAppScanner([hostile]),
+                [.launch(1, target)], then: .staysOpen, scanner: FakeAppScanner([hostile]),
                 launcher: FakeLauncher(.fails))
 
             await Self.serve(rig, untilSent: 2)

@@ -25,10 +25,10 @@ extension PickerRequestsTests {
             // and both answers; Enter on Notes and its window; prefix w.
             try await flow.enterWindowList(&state)
             await Flow.type(Flow.enter, state)
-            await state.inbox.post(.server(.listReply(PickerFlowTests.apps)))
-            await state.inbox.post(.server(.appsReply(Flow.installed)))
+            await state.inbox.post(.server(.listReply(1, PickerFlowTests.apps)))
+            await state.inbox.post(.server(.appsReply(2, Flow.installed)))
             await Flow.type(Flow.enter, state)
-            await state.inbox.post(.server(.launchReply(Flow.started)))
+            await state.inbox.post(.server(.launchReply(3, Flow.started)))
             await Flow.type(PickerSwitchTests.kittyWindowsKeys, state)
             await state.inbox.post(.inputClosed)
             await PickerFlowTests.loop(flow, &state)
@@ -40,8 +40,8 @@ extension PickerRequestsTests {
             let sent = await Flow.sent(fake, state).filter { !Self.isInput($0) }
             #expect(
                 sent == [
-                    .listRequest, .appsRequest, Flow.launchNotes, .show(Flow.notesPane),
-                    .hide(windowID: 7), .listRequest,
+                    .listRequest(1), .appsRequest(2), Flow.launchNotes(3), .show(Flow.notesPane),
+                    .hide(windowID: 7), .listRequest(4),
                 ])
             flow.stopTicker(&state)
         }
@@ -64,12 +64,13 @@ extension PickerRequestsTests {
             await state.inbox.post(.inputClosed)
             await PickerFlowTests.loop(flow, &state)
             let asked = await Flow.sent(fake, state)
-            await state.inbox.post(.server(.listReply(PickerFlowTests.apps)))
-            await state.inbox.post(.server(.appsReply(Flow.installed)))
+            await state.inbox.post(.server(.listReply(1, PickerFlowTests.apps)))
+            await state.inbox.post(.server(.appsReply(2, Flow.installed)))
             await state.inbox.post(.inputClosed)
             await PickerFlowTests.loop(flow, &state)
 
-            #expect(asked == [.listRequest, .appsRequest])
+            // A request not sent again takes no id.
+            #expect(asked == [.listRequest(1), .appsRequest(2)])
             // The one answer lists the apps in the launch list up now.
             #expect(terminal.written.last == Data(Flow.screen(Flow.listed).utf8))
             #expect(state.requests.isEmpty)
@@ -98,7 +99,7 @@ extension PickerRequestsTests {
             let toggle: [Message] = [.hide(windowID: 42), .show(ShowRig.pane)]
             let toggles = Array(repeating: toggle, count: 5).flatMap { $0 }
             #expect(
-                await Flow.sent(fake, state) == [.listRequest, .show(ShowRig.pane)] + toggles)
+                await Flow.sent(fake, state) == [.listRequest(1), .show(ShowRig.pane)] + toggles)
             #expect(state.requests.oldest == .list)
             flow.stopTicker(&state)
         }

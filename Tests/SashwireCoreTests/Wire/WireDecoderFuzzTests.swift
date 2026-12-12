@@ -96,7 +96,9 @@ private let keyOrderCount = 20
 
 // Types whose bodies have no object of two or more keys, so they have only
 // one key order.
-private let oneKeyTypes: Set<MessageType> = [.hide, .menuRequest, .clientInfo, .raise]
+private let oneKeyTypes: Set<MessageType> = [
+    .listRequest, .hide, .clientInfo, .appsRequest, .raise,
+]
 
 // Every WireError case, with `malformed` once for each message type.
 private let allErrorKinds = Set(

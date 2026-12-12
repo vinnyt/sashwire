@@ -127,7 +127,7 @@ extension ShowFlow {
     /// dropped. Other messages change nothing.
     func handlePickerMessage(_ message: Message, _ state: inout ShowState) async throws(ShowEnd) {
         switch message {
-        case .listReply(let apps):
+        case .listReply(_, let apps):
             _ = await takeAnswer(&state)
             state.picker.listed(apps)
         case .error(let reply):
@@ -138,10 +138,10 @@ extension ShowFlow {
             }
 
             state.picker.refused(reply.message)
-        case .appsReply(let apps):
+        case .appsReply(_, let apps):
             try await appsListed(apps, &state)
             return
-        case .launchReply(let app):
+        case .launchReply(_, let app):
             try await launched(app, &state)
             return
         default:

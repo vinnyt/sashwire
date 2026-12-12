@@ -49,8 +49,8 @@ extension LaunchListFlowTests {
             try await flow.openLaunchList(&state)
 
             await Flow.type(Flow.escape, state)
-            await state.inbox.post(.server(.appsReply(Flow.installed)))
-            await state.inbox.post(.server(.listReply(PickerFlowTests.apps)))
+            await state.inbox.post(.server(.appsReply(1, Flow.installed)))
+            await state.inbox.post(.server(.listReply(2, PickerFlowTests.apps)))
             await state.inbox.post(.inputClosed)
             await PickerFlowTests.loop(flow, &state)
 
@@ -60,7 +60,7 @@ extension LaunchListFlowTests {
                 PickerRig.screen(PickerRig.listing(PickerFlowTests.apps)),
             ]
             #expect(terminal.written == pages.map { Data($0.utf8) })
-            #expect(await Flow.sent(fake, state) == [.appsRequest, .listRequest])
+            #expect(await Flow.sent(fake, state) == [.appsRequest(1), .listRequest(2)])
             flow.stopTicker(&state)
         }
     }

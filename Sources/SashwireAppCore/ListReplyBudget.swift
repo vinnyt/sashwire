@@ -31,8 +31,9 @@ extension CatalogFilter {
     // A cap that cuts nothing.
     private static let noCap = Int.max
 
-    // `apps` with strings cut, if needed, so `.listReply(apps)` fits one
-    // control message, header included, as the real encoder says.
+    // `apps` with strings cut, if needed, so their `.listReply` fits one
+    // control message, header and the largest request id included, as
+    // the real encoder says.
     // `estimate` only chooses the cuts; tests pass one that undercounts.
     static func fittedToControlMessage(_ apps: [AppEntry], estimate: ScalarCost = jsonBytes)
         -> [AppEntry]
@@ -106,8 +107,8 @@ extension CatalogFilter {
         return apps.map { cut($0, names: nameCap, titles: titleCap, estimate: estimate) }
     }
 
-    // Whether `.listReply(apps)` takes at most `maxControlBytes` bytes on
-    // the wire.
+    // Whether `.listReply` of `apps` takes at most `maxControlBytes` bytes
+    // on the wire, whatever request it answers.
     private static func fitsControlMessage(_ apps: [AppEntry]) -> Bool {
         guard let bytes = encodedBytes(apps) else {
             return false
@@ -116,10 +117,11 @@ extension CatalogFilter {
         return bytes <= WireLimits.maxControlBytes
     }
 
-    // The bytes `.listReply(apps)` takes on the wire, header included, or
-    // nil when the encoder refuses it as too large.
+    // The bytes `.listReply` of `apps` takes on the wire, header included,
+    // or nil when the encoder refuses it as too large. It names the
+    // largest id, the longest one, so the list fits any reply.
     private static func encodedBytes(_ apps: [AppEntry]) -> Int? {
-        guard let segments = try? WireEncoder.encode(.listReply(apps)) else {
+        guard let segments = try? WireEncoder.encode(.listReply(.largest, apps)) else {
             return nil
         }
 

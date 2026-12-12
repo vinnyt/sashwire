@@ -198,16 +198,16 @@ public final class AppSession: Sendable {
     // Answers one request; returns why the session ends, or nil to go on.
     private func handle(_ message: Message) async -> SessionEnd? {
         switch message {
-        case .listRequest:
-            return await reply(await gated(listing))
+        case .listRequest(let id):
+            return await reply(await gated { await listing(id) })
         case .show(let pane):
             return await answer { () async throws(Refusal) in try await shares.show(pane) }
         case .resize(let pane):
             return await answer { () async throws(Refusal) in try await shares.resize(pane) }
-        case .appsRequest:
-            return await reply(await gated(installedApps))
-        case .launch(let target):
-            return await answer { () async throws(Refusal) in try await launch(target) }
+        case .appsRequest(let id):
+            return await reply(await gated { await installedApps(id) })
+        case .launch(let id, let target):
+            return await answer { () async throws(Refusal) in try await launch(target, id) }
         case .menuRequest, .menuPress:
             return await reply(.error(SessionReplies.unsupported))
         case .clientInfo, .hide, .input, .raise:
@@ -249,28 +249,29 @@ public final class AppSession: Sendable {
         return await request()
     }
 
-    private func listing() async -> Message {
+    // The window list, answering request `id`.
+    private func listing(_ id: RequestID) async -> Message {
         do throws(CatalogError) {
             let windows = try await dependencies.catalog.windows()
             return .listReply(
-                CatalogFilter.apps(from: windows, excludingBundleID: dependencies.ownBundleID))
+                id, CatalogFilter.apps(from: windows, excludingBundleID: dependencies.ownBundleID))
         } catch {
             return .error(SessionReplies.listing(error))
         }
     }
 
-    // The installed apps, from a scan made for this request.
-    private func installedApps() async -> Message {
+    // The installed apps, from a scan made for request `id`.
+    private func installedApps(_ id: RequestID) async -> Message {
         let scan = await dependencies.launching.scanner.bundles()
         return .appsReply(
-            InstalledAppList.apps(from: scan, excludingBundleID: dependencies.ownBundleID))
+            id, InstalledAppList.apps(from: scan, excludingBundleID: dependencies.ownBundleID))
     }
 
-    // Starts launching `target` as a session task, which answers it, or
-    // throws why not: remote viewing off, as for `show`; then setup not
-    // finished; then another launch still waiting. A session that is
-    // ending starts none.
-    private func launch(_ target: LaunchTarget) async throws(Refusal) {
+    // Starts launching `target` as a session task, which answers request
+    // `id`, or throws why not: remote viewing off, as for `show`; then
+    // setup not finished; then another launch still waiting. A session
+    // that is ending starts none.
+    private func launch(_ target: LaunchTarget, _ id: RequestID) async throws(Refusal) {
         guard dependencies.settings.remoteViewing() == .allowed else {
             throw Refusal(reply: SessionReplies.remoteViewingOff)
         }
@@ -278,7 +279,7 @@ public final class AppSession: Sendable {
         try gate.require()
         let runner = LaunchRunner(dependencies: dependencies)
         let start = await state.startLaunch(
-            { await runner.run(target) },
+            { await runner.run(target, answering: id) },
             answer: { [self] message in await answerLaunch(message) })
         guard start != .busy else {
             throw Refusal(reply: SessionReplies.launchBusy)

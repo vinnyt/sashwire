@@ -37,7 +37,7 @@ extension AppSessionTests {
             #expect(try rig.firstStart().stream.stopCount == 1)
             #expect(await rig.registry.current().isEmpty)
             #expect(rig.log.events.last == .stoppedSharing(windowID: 42))
-            rig.connection.push(.listRequest)
+            rig.connection.push(.listRequest(1))
             await rig.connection.waitForSent { $0.count == 3 }
             rig.connection.hangUp()
             await served
@@ -167,7 +167,7 @@ extension AppSessionTests {
             #expect(try failing.firstStart().stream.stopCount == 1)
             #expect(await registry.current().count == 1)
             #expect(try healthy.firstStart().stream.stopCount == 0)
-            healthy.connection.push(.listRequest)
+            healthy.connection.push(.listRequest(1))
             await healthy.connection.waitForSent { $0.count == 2 }
             healthy.connection.hangUp()
             await second

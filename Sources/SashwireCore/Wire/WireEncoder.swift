@@ -31,8 +31,9 @@ public enum WireEncoder {
         return [writer.data, frame.pixels]
     }
 
-    // hello has its frozen binary layout and body-less types send nothing;
-    // every other type sends its validated payload as JSON.
+    // hello has its frozen binary layout; every other type but frame, sent
+    // above, sends its validated payload as JSON. None is left without
+    // one, so the empty body is only a fallback.
     private static func body(of message: Message) throws(WireError) -> Data {
         if case .hello(let hello) = message {
             return try helloBody(hello)

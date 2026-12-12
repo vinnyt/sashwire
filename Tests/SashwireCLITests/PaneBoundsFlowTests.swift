@@ -40,7 +40,7 @@ struct PaneBoundsFlowTests {
         await Self.handle(.frame(Loop.frame(1)), flow, &state)
         await Self.handle(.frame(Loop.frame(2)), flow, &state)
         try await flow.pickAnother(&state)
-        await state.inbox.post(.server(.listReply(PickerFlowTests.apps)))
+        await state.inbox.post(.server(.listReply(1, PickerFlowTests.apps)))
         await Self.handle(.input(Data("\r".utf8)), flow, &state)
 
         let output = terminal.written.reduce(Data(), +)

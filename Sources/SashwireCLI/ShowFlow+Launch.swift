@@ -13,10 +13,11 @@ import SashwireCore
 //     Esc -> the window list, even while an app starts: that launch's
 //            answer is dropped when it comes
 //
-// Replies and errors carry no request id: each answers the oldest request
-// waiting (`PickerRequests`). While a launch waits nothing else is sent:
-// every message the session sends goes through `send(_:_:)`, which holds
-// it until the launch's answer, then lets it go in the order it came.
+// The session reads neither the ids replies carry nor an error's key:
+// each answers the oldest request waiting (`PickerRequests`). While a
+// launch waits nothing else is sent: every message the session sends goes
+// through `send(_:_:)`, which holds it until the launch's answer, then
+// lets it go in the order it came.
 extension ShowFlow {
     /// Launch…: stops the window list's ticker, puts a fresh launch list
     /// up, draws it and asks the app for the installed apps. While a
@@ -122,9 +123,15 @@ extension ShowFlow {
 
     /// Asks the app for what `kind` names, through `send(_:_:)`: held
     /// while a launch waits; a list or apps request not at all while one
-    /// of its kind is out, whose answer serves.
+    /// of its kind is out, whose answer serves. Only a request that is
+    /// sent or held takes the link's next id, so ids count those sent.
     func ask(_ kind: PickerRequests.Kind, _ state: inout ShowState) async {
-        await send(kind.message, &state)
+        guard state.requests.admits(kind) else {
+            return
+        }
+
+        let id = await link.nextRequestID()
+        await send(kind.message(id), &state)
     }
 
     /// Sends `message` to the app, unless a launch waits: it is then held

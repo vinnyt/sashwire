@@ -29,7 +29,7 @@ extension LaunchListFlowTests {
             await flow.handleTick(state.tickToken, &state)
             try await flow.handlePickerMessage(.error(ShowRig.refusal), &state)
             await flow.handleTick(state.tickToken, &state)
-            try await flow.handlePickerMessage(.appsReply(Flow.installed), &state)
+            try await flow.handlePickerMessage(.appsReply(3, Flow.installed), &state)
             // Listed, it asks no more.
             await flow.handleTick(state.tickToken, &state)
 
@@ -37,7 +37,7 @@ extension LaunchListFlowTests {
             #expect(state.launcher?.status == .listed)
             #expect(terminal.written.last == Data(Flow.screen(Flow.listed).utf8))
             #expect(
-                await Flow.sent(fake, state) == [.appsRequest, .appsRequest, .appsRequest])
+                await Flow.sent(fake, state) == [.appsRequest(1), .appsRequest(2), .appsRequest(3)])
             flow.stopTicker(&state)
         }
 

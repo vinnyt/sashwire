@@ -2,7 +2,7 @@
 public enum SashwireVersion {
     /// Wire-protocol version checked in the handshake. Bump only for a
     /// breaking protocol change; the CLI and app refuse a mismatch.
-    public static let protocolVersion: UInt16 = 1
+    public static let protocolVersion: UInt16 = 2
 
     /// Release version shown to people (semantic versioning).
     public static let release = "1.1.1-dev"

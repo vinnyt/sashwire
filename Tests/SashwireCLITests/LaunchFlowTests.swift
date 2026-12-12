@@ -31,7 +31,7 @@ struct LaunchFlowTests {
 
     // The app's side up to its list of installed `apps`.
     private static func listing(_ apps: [InstalledApp]) -> [FakeLink.Incoming] {
-        [.message(.hello(.current)), .message(.appsReply(apps))]
+        [.message(.hello(.current)), .message(.appsReply(1, apps))]
     }
 
     // `count` installed apps, "App 01" to "App nn", in /Applications.
@@ -49,14 +49,14 @@ struct LaunchFlowTests {
     @Test("launch prints Started with the window count")
     func startedOutput() async {
         let script =
-            Self.listing([Self.xcode, Self.notes]) + [.message(.launchReply(Self.notesRunning))]
+            Self.listing([Self.xcode, Self.notes]) + [.message(.launchReply(2, Self.notesRunning))]
 
         let (outcome, link) = await Self.launch("notes", script)
 
         #expect(outcome.exitCode == .success)
         #expect(outcome.standardOutput == LaunchFlow.started("Notes", windows: 2) + "\n")
         #expect(outcome.standardError.isEmpty)
-        #expect(link.sent == [.hello(.current), .appsRequest, .launch(Self.notes.target)])
+        #expect(link.sent == [.hello(.current), .appsRequest(1), .launch(2, Self.notes.target)])
         #expect(link.closeCount == 1)
     }
 
@@ -65,7 +65,7 @@ struct LaunchFlowTests {
         let (outcome, link) = await Self.launch("xyz", Self.listing([Self.xcode, Self.notes]))
 
         #expect(outcome == CLIRunner.outcome(for: .noInstalledApp("xyz")))
-        #expect(link.sent == [.hello(.current), .appsRequest])
+        #expect(link.sent == [.hello(.current), .appsRequest(1)])
         #expect(link.closeCount == 1)
     }
 
@@ -82,7 +82,7 @@ struct LaunchFlowTests {
                 + "  Xcode  Xcode.app  \(AppFolder.applications.displayPath)\n"
                 + "  Xcode  Xcode.app  \(AppFolder.home.displayPath)\n"
         )
-        #expect(link.sent == [.hello(.current), .appsRequest])
+        #expect(link.sent == [.hello(.current), .appsRequest(1)])
         #expect(link.closeCount == 1)
     }
 
@@ -162,9 +162,9 @@ struct LaunchFlowTests {
     @Test(
         "a reply other than the one asked for is unexpected",
         arguments: [
-            [Message.hello(.current), .listReply([])],
-            [Message.hello(.current), .appsReply([AppFixtures.installed("Notes", "Notes.app")])]
-                + [.listReply([])],
+            [Message.hello(.current), .listReply(1, [])],
+            [Message.hello(.current), .appsReply(1, [AppFixtures.installed("Notes", "Notes.app")])]
+                + [.listReply(2, [])],
         ]
     )
     func unexpectedReply(replies: [Message]) async {
@@ -182,10 +182,11 @@ struct LaunchFlowTests {
     }
 
     static let unanswered = [
-        Unanswered(script: [.message(.hello(.current))], sent: [.hello(.current), .appsRequest]),
+        Unanswered(
+            script: [.message(.hello(.current))], sent: [.hello(.current), .appsRequest(1)]),
         Unanswered(
             script: listing([notes]),
-            sent: [.hello(.current), .appsRequest, .launch(notes.target)]),
+            sent: [.hello(.current), .appsRequest(1), .launch(2, notes.target)]),
     ]
 
     // The limit times each answer: the hello, which is in at once, then
@@ -227,7 +228,7 @@ struct LaunchFlowTests {
         let terminal = FakeTerminal(
             .size(TerminalWindowSize(rows: 24, columns: 80, pixelWidth: 800, pixelHeight: 480)))
         let link = FakeLink(
-            Self.listing([Self.notes]) + [.message(.launchReply(Self.notesRunning))])
+            Self.listing([Self.notes]) + [.message(.launchReply(2, Self.notesRunning))])
         let environment = CLIEnvironment(
             transport: EnvironmentFixtures.connecting(to: link),
             runner: FakeRunner([]),

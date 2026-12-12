@@ -202,7 +202,7 @@ struct ShowFlowLoopTests {
             remoteViewing: .allowed, screenRecording: .granted, accessibility: .granted)
 
         rig.link.push(.status(status))
-        rig.link.push(.listReply([]))
+        rig.link.push(.listReply(1, []))
         rig.link.push(.frame(Self.frame(1)))
         await rig.terminal.waitForWrites(4)
         rig.terminal.type(Rig.quitKeys(.legacy))

@@ -156,9 +156,14 @@ extension WireRandom {
     private mutating func errorKey() -> ErrorKey? {
         switch int(in: 0...2) {
         case 0: nil
-        case 1: .request(RequestID(integer()))
+        case 1: .request(requestID())
         default: .window(integer())
         }
+    }
+
+    // Any id, leaning to 0 and the largest, as `integer()` does.
+    mutating func requestID() -> RequestID {
+        RequestID(integer())
     }
 
     // Small, or one time in 25 at the dimension limit one way. Rows have
@@ -256,9 +261,11 @@ private typealias MessageMaker = @Sendable (inout WireRandom) -> Message
 // without one, so a new type can't go unfuzzed.
 private let messageMakers: [MessageType: MessageMaker] = [
     .hello: { .hello(Hello(version: SashwireVersion.protocolVersion, release: $0.string())) },
-    .listRequest: { _ in .listRequest },
-    .listReply: { random in .listReply(random.array(0...3) { $0.appEntry(windows: 0...3) }) },
-    .launch: { .launch($0.launchTarget()) },
+    .listRequest: { .listRequest($0.requestID()) },
+    .listReply: { random in
+        .listReply(random.requestID(), random.array(0...3) { $0.appEntry(windows: 0...3) })
+    },
+    .launch: { .launch($0.requestID(), $0.launchTarget()) },
     .show: { .show($0.paneSize()) },
     .hide: { .hide(windowID: $0.integer()) },
     .frame: { .frame($0.frame()) },
@@ -266,16 +273,18 @@ private let messageMakers: [MessageType: MessageMaker] = [
         random.chance(50) ? .input(.key(random.keyEvent())) : .input(.mouse(random.mouseEvent()))
     },
     .resize: { .resize($0.paneSize()) },
-    .menuRequest: { .menuRequest(windowID: $0.integer()) },
-    .menuReply: { .menuReply($0.menuReply()) },
+    .menuRequest: { .menuRequest($0.requestID(), windowID: $0.integer()) },
+    .menuReply: { .menuReply($0.requestID(), $0.menuReply()) },
     .menuPress: { .menuPress(MenuPress(windowID: $0.integer(), index: $0.integer())) },
     .status: { .status($0.status()) },
     .error: { .error($0.errorReply()) },
     .clientInfo: { random in
         .clientInfo(ClientInfo(sshClient: random.chance(50) ? random.string() : nil))
     },
-    .appsRequest: { _ in .appsRequest },
-    .appsReply: { random in .appsReply(random.array(0...4) { $0.installedApp() }) },
-    .launchReply: { .launchReply($0.appEntry(windows: 1...3)) },
+    .appsRequest: { .appsRequest($0.requestID()) },
+    .appsReply: { random in
+        .appsReply(random.requestID(), random.array(0...4) { $0.installedApp() })
+    },
+    .launchReply: { .launchReply($0.requestID(), $0.appEntry(windows: 1...3)) },
     .raise: { .raise(windowID: $0.integer()) },
 ]

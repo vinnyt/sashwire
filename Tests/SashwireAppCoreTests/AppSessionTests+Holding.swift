@@ -21,7 +21,7 @@ extension AppSessionTests {
             _ sleeper: FakePollSleeper, holds: HeldRefusals = HeldRefusals()
         ) -> Rig {
             Rig(
-                [.listRequest], then: .staysOpen, verifier: .facts(AppSessionTests.localFacts),
+                [.listRequest(1)], then: .staysOpen, verifier: .facts(AppSessionTests.localFacts),
                 sleeper: sleeper, heldRefusals: holds)
         }
 

@@ -40,7 +40,7 @@ extension WindowFollowTests {
             let writes = [Follow.closedRow, FrameDrawing.deleteImages, Follow.closedPage]
             #expect(terminal.written == writes.map { Data($0.utf8) })
             // The wait's list request serves the picker: it asks no other.
-            #expect(await Launch.sent(fake, state) == [.listRequest, .hide(windowID: 42)])
+            #expect(await Launch.sent(fake, state) == [.listRequest(1), .hide(windowID: 42)])
             flow.stopTicker(&state)
         }
 
@@ -79,7 +79,7 @@ extension WindowFollowTests {
             #expect(state.shown?.window == ShowRig.window)
             #expect(!state.helpOpen)
             #expect(terminal.written == [Data(Follow.closedRow.utf8)])
-            #expect(await Launch.sent(fake, state) == [.listRequest])
+            #expect(await Launch.sent(fake, state) == [.listRequest(1)])
             flow.stopTicker(&state)
         }
 
@@ -143,7 +143,7 @@ extension WindowFollowTests {
             // The failure answered the wait's request; the picker asks again.
             #expect(
                 await Launch.sent(fake, state) == [
-                    .listRequest, .hide(windowID: 42), .listRequest,
+                    .listRequest(1), .hide(windowID: 42), .listRequest(2),
                 ])
             flow.stopTicker(&state)
         }
@@ -166,7 +166,7 @@ extension WindowFollowTests {
             #expect(terminal.written == writes.map { Data($0.utf8) })
             #expect(
                 await Launch.sent(fake, state) == [
-                    .listRequest, .hide(windowID: 42), .listRequest,
+                    .listRequest(1), .hide(windowID: 42), .listRequest(2),
                 ])
             flow.stopTicker(&state)
         }
@@ -183,7 +183,7 @@ extension WindowFollowTests {
             let (flow, start) = PickerRig.steps(over: fake, in: terminal)
             var state = await Help.showing(start)
             try await Follow.close(flow, &state)
-            try await flow.handleWindowMessage(Follow.listing([]), &state)
+            try await flow.handleWindowMessage(Follow.listing([], answering: 1), &state)
 
             try await flow.handleWindowMessage(.error(refusal), &state)
             let waiting = state.shown?.window == ShowRig.window
@@ -191,7 +191,7 @@ extension WindowFollowTests {
 
             #expect(waiting)
             #expect(terminal.written == [Data(Follow.closedRow.utf8)])
-            #expect(await Launch.sent(fake, state) == [.listRequest, .listRequest])
+            #expect(await Launch.sent(fake, state) == [.listRequest(1), .listRequest(2)])
             flow.stopTicker(&state)
         }
 
@@ -228,7 +228,7 @@ extension WindowFollowTests {
             #expect(state.shown?.window == ShowRig.window)
             #expect(state.tickToken == ticker)
             #expect(terminal.written == [Data(Follow.closedRow.utf8)])
-            #expect(await Launch.sent(fake, state) == [.listRequest])
+            #expect(await Launch.sent(fake, state) == [.listRequest(1)])
             flow.stopTicker(&state)
         }
 
@@ -263,7 +263,7 @@ extension WindowFollowTests {
             // The wait's list request is answered after Esc, with a new
             // window in it: the picker lists it, and nothing is shown.
             let apps = Follow.apps([Follow.untitled])
-            await state.inbox.post(.server(.listReply(apps)))
+            await state.inbox.post(.server(.listReply(1, apps)))
             await state.inbox.post(.inputClosed)
             await PickerFlowTests.loop(flow, &state)
 
@@ -286,7 +286,8 @@ extension WindowFollowTests {
             await rig.showFrame(answer: ShowRig.ok)
             rig.link.push(.error(Loop.Errors.windowClosed))
             await rig.link.waitForSent { PickerRig.listRequests($0) == 2 }
-            rig.link.push(Follow.listing([Follow.untitled]))
+            // The run's lookup was request 1; the follow's list is 2.
+            rig.link.push(Follow.listing([Follow.untitled], answering: 2))
             await rig.link.waitForSent { $0.filter(ShowRig.isShow).count == 2 }
 
             rig.link.push(.error(PickerSwitchTests.showRefusal))
@@ -311,14 +312,15 @@ extension WindowFollowTests {
             try await Follow.close(flow, &state)
             state.terminal = TerminalSize(columns: 9, rows: 24, cellWidth: 10, cellHeight: 20)
 
-            try await flow.handleWindowMessage(Follow.listing([Follow.untitled]), &state)
+            try await flow.handleWindowMessage(
+                Follow.listing([Follow.untitled], answering: 1), &state)
 
             #expect(state.shown == nil)
             #expect(state.picker.notice == PickerNotice(text: WindowPicker.tooSmall))
             #expect(state.picker.returnWindow == nil)
             #expect(
                 await Launch.sent(fake, state) == [
-                    .listRequest, .hide(windowID: 42), .listRequest,
+                    .listRequest(1), .hide(windowID: 42), .listRequest(2),
                 ])
             flow.stopTicker(&state)
         }

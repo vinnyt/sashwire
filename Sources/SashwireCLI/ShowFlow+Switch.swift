@@ -154,9 +154,9 @@ extension ShowFlow {
         try await openPicker(notice: nil, returnTo: nil, &state)
     }
 
-    /// Acts on `message` from the app while a window is shown. In
-    /// protocol 1 replies and errors carry no request id, and the app
-    /// answers requests in order, so a reply answers the oldest request
+    /// Acts on `message` from the app while a window is shown. The
+    /// session reads neither the ids replies carry nor an error's key; the
+    /// app answers requests in order, so a reply answers the oldest request
     /// still waiting: one the picker sent before the window was shown, or
     /// the hint's or the follow's list request. A list reply answering a
     /// list request counts the shown app's new windows for the hint, or,
@@ -206,7 +206,7 @@ extension ShowFlow {
         async throws(ShowEnd)
     {
         switch message {
-        case .listReply(let apps):
+        case .listReply(_, let apps):
             guard await takeAnswer(&state) == .list else {
                 return
             }
