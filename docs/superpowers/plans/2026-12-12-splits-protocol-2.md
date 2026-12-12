@@ -119,7 +119,9 @@ between CLI and app") changes with this increment.
   whose type doesn't match the request its id names answers that request
   and is dropped. A list refused after the shown window's first frame
   with a code other than `.permissionMissing` is handled as `.internal`
-  is (1.1 sends no other code for a list).
+  is (1.1 sends no other code for a list), except while the session
+  waits for the app's new window: then the list was the wait's, and the
+  picker opens with the closed notice (`pickAfterClose`).
 - **Shares by window id.** `SessionState` keeps `[UInt32: ActiveShare]`.
   `install` of a window the session already shares is refused and the
   share comes back for the caller to stop, as once the session is ending
@@ -806,8 +808,9 @@ git commit -m "feat: match the app's replies by id and key"
 - Produces: `PickerRequests` with
   `var isEmpty: Bool` (no request waits),
   `func waits(_ kind: Kind) -> Bool`,
-  `func admits(_ kind: Kind) -> Bool` (a launch always; a list or apps
-  request when none of its kind waits),
+  `func admits(_ kind: Kind) -> Bool` (a request when none of its kind
+  waits: a list or apps request when no other does, a launch when no
+  launch of the same target does, so a launch of another app goes out),
   `mutating func sent(_ id: RequestID, as kind: Kind)`,
   `mutating func answered(_ id: RequestID) -> Kind?`.
   Deleted: `send(_:)`, `holds`, `asksForList`, `Kind.request(in:)`,
@@ -856,13 +859,17 @@ Enter on Notes, Esc, Enter on window 42). In the rig run the sends after
 // Launch…, Enter on Notes, Esc; answer list 4; handleTick(state.tickToken)
 // #expect(sent.last == .listRequest(5))
 
-// Owner default: a second launch goes out.
-@Test("a second launch while one starts goes out, and the app's refusal shows in the header")
-// Launch…, Enter on Notes (launch 3), Esc, Launch… (fresh list, apps answered), Enter on Notes again
+// Owner default: a launch of another app goes out.
+@Test("a launch of another app while one starts goes out; its refusal shows in the header")
+// Launch…, Enter on Notes (launch 3), Esc, Launch… (fresh list, apps answered), Down, Enter on Xcode
 // (launch n: the id the run gave it, counted as Task 2 says)
-// #expect(sent.last == Flow.launchNotes(n))
+// #expect(sent.last == .launch(n, xcode))
 // push .error(ErrorReply(code: .internal, message: "Sashwire.app is already starting an app.", key: .request(n)))
 // the launch list's header shows that message (launcher.failed), as "a launch error shows in the header" checks
+
+@Test("the same app chosen again while it starts isn't launched again; its window shows")
+// as above, but Enter on Notes again: no second launch goes out; the app's busy refusal of
+// request n, then launch 3's answer, shows Notes's window; one launch on the wire
 ```
 
 Changed 1.1 tests (the hold is gone, so their assertions change):
@@ -874,8 +881,8 @@ Changed 1.1 tests (the hold is gone, so their assertions change):
   `fake.attempted` holds the list request, then the marker.
 - `PickerRequestsTests`: the three hold tests are replaced by "nothing is
   held while a launch waits" (`sent(3, as: .launch(notes))`;
-  `admits(.list) == true`, `admits(.apps) == true`) and "a list or apps
-  request isn't admitted while one of its kind waits; a launch always is".
+  `admits(.list) == true`, `admits(.apps) == true`) and "a request isn't
+  admitted while one of its kind waits; a launch of another app is".
 - `PickerRequestsTests+Session.fullSender`: `requests.oldest == .list`
   becomes `requests.waits(.list)`; its expected order is the order
   queued, now with nothing held.
