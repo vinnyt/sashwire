@@ -129,7 +129,7 @@ struct PickerFlowTests {
         var state = start
         try await flow.enterWindowList(&state)
 
-        await state.inbox.post(.server(.error(Self.refusal)))
+        await state.inbox.post(.server(.error(Self.refusal.keyed(.request(1)))))
         await state.inbox.post(.tick(state.tickToken))
         await state.inbox.post(.server(.listReply(2, Self.apps)))
         await state.inbox.post(.inputClosed)

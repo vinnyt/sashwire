@@ -23,13 +23,13 @@ extension LaunchListFlowTests {
             var state = start
             try await flow.openLaunchList(&state)
 
-            try await flow.handlePickerMessage(.error(ShowRig.refusal), &state)
+            try await flow.handleServerMessage(.error(ShowRig.refusal.keyed(.request(1))), &state)
             // The ticker's first sleep.
             await sleeper.waitForParks(1)
             await flow.handleTick(state.tickToken, &state)
-            try await flow.handlePickerMessage(.error(ShowRig.refusal), &state)
+            try await flow.handleServerMessage(.error(ShowRig.refusal.keyed(.request(2))), &state)
             await flow.handleTick(state.tickToken, &state)
-            try await flow.handlePickerMessage(.appsReply(3, Flow.installed), &state)
+            try await flow.handleServerMessage(.appsReply(3, Flow.installed), &state)
             // Listed, it asks no more.
             await flow.handleTick(state.tickToken, &state)
 
@@ -44,12 +44,13 @@ extension LaunchListFlowTests {
         // An older app can't list its apps at all: asking again won't help.
         @Test("a refusal of the apps for any other reason asks no more")
         func otherRefusalStops() async throws {
-            let unsupported = ErrorReply(code: .unsupported, message: "Not in this version.")
+            let unsupported = ErrorReply(
+                code: .unsupported, message: "Not in this version.", key: .request(1))
             let (flow, start) = PickerRig.steps()
             var state = start
             try await flow.openLaunchList(&state)
 
-            try await flow.handlePickerMessage(.error(unsupported), &state)
+            try await flow.handleServerMessage(.error(unsupported), &state)
 
             #expect(state.ticker == nil)
             #expect(state.launcher?.status == .refused(unsupported.message))

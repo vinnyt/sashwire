@@ -45,7 +45,7 @@ extension PickerFlowTests {
             let (flow, start) = Rig.steps(in: terminal)
             var state = start
 
-            await state.inbox.post(.server(.error(Flow.refusal)))
+            await state.inbox.post(.server(.error(Flow.refusal.keyed(.request(1)))))
             await state.inbox.post(.server(.status(ShowFlowEndTests.status)))
             await state.inbox.post(.inputClosed)
             await Flow.loop(flow, &state)
@@ -82,16 +82,17 @@ extension PickerFlowTests {
             var state = start
             let notes = LaunchTarget(
                 bundleID: "com.apple.Notes", folder: .system, fileName: "Notes.app")
-            // Put out past the link, which numbers only the list request.
-            _ = state.requests.send(.launch(1, notes))
+            // Put out past the sender, numbered by the link as the run's
+            // request 1, so the list request is its 2.
+            _ = state.requests.send(.launch(await flow.link.nextRequestID(), notes))
 
             try await flow.enterWindowList(&state)
             await state.sender.queue(Self.marker)
 
             await fake.waitForAttempted { !$0.isEmpty }
             #expect(fake.attempted == [Self.marker])
-            let answer = state.requests.answered()
-            #expect(answer.release == [.listRequest(1)])
+            let answer = state.requests.answered(1)
+            #expect(answer.release == [.listRequest(2)])
             flow.stopTicker(&state)
             await fake.close()
         }
@@ -121,7 +122,7 @@ extension PickerFlowTests {
             let (flow, start) = Rig.steps(over: fake, sleeper: sleeper)
             var state = start
             try await flow.enterWindowList(&state)
-            try await flow.handlePickerMessage(.listReply(1, Flow.apps), &state)
+            try await flow.handleServerMessage(.listReply(1, Flow.apps), &state)
             let pickerToken = state.tickToken
 
             try await flow.read(Data("\r".utf8), &state)

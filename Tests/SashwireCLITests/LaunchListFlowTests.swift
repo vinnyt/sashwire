@@ -140,7 +140,7 @@ struct LaunchListFlowTests {
         try await Self.openListed(flow, &state)
 
         await Self.type(Self.enter, state)
-        await state.inbox.post(.server(.error(Self.failure)))
+        await state.inbox.post(.server(.error(Self.failure.keyed(.request(2)))))
         await state.inbox.post(.inputClosed)
         await PickerFlowTests.loop(flow, &state)
 
@@ -207,7 +207,7 @@ struct LaunchListFlowTests {
         // The launch's answer, an error the new list isn't waiting for:
         // what was held goes out, oldest first. Each took its id when held;
         // the tick asked nothing, as the list was already held.
-        await state.inbox.post(.server(.error(Self.failure)))
+        await state.inbox.post(.server(.error(Self.failure.keyed(.request(2)))))
         await state.inbox.post(.inputClosed)
         await PickerFlowTests.loop(flow, &state)
 
@@ -232,7 +232,7 @@ struct LaunchListFlowTests {
     // apps request sent and answered.
     static func openListed(_ flow: ShowFlow, _ state: inout ShowState) async throws {
         try await flow.openLaunchList(&state)
-        try await flow.handlePickerMessage(.appsReply(1, installed), &state)
+        try await flow.handleServerMessage(.appsReply(1, installed), &state)
     }
 
     // The page `launcher` draws on a terminal of `rows` rows by 80

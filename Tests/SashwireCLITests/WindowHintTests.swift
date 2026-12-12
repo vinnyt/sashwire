@@ -129,10 +129,10 @@ struct WindowHintTests {
 
         // None waiting, then the launch list's apps request waiting.
         // Neither list answers a list request: the second comes while the
-        // apps request, put out past the link as 1, waits.
-        try await flow.handleWindowMessage(Self.listing(more: 1, answering: 1), &state)
-        _ = state.requests.send(.appsRequest(1))
-        try await flow.handleWindowMessage(Self.listing(more: 1, answering: 1), &state)
+        // apps request, the link's request 1, waits.
+        try await flow.handleServerMessage(Self.listing(more: 1, answering: 1), &state)
+        await flow.ask(.apps, &state)
+        try await flow.handleServerMessage(Self.listing(more: 1, answering: 1), &state)
 
         #expect(state.requests.isEmpty)
         #expect(state.shown?.extraWindows == 0)
@@ -150,10 +150,10 @@ struct WindowHintTests {
         _ = requests.send(.launch(2, notes))
         _ = requests.send(.listRequest(3))
         let held = requests.asksForList
-        _ = requests.answered()
-        _ = requests.answered()
+        _ = requests.answered(1)
+        _ = requests.answered(2)
         let waiting = requests.asksForList
-        _ = requests.answered()
+        _ = requests.answered(3)
 
         #expect(!appsOnly)
         #expect(held)
@@ -272,6 +272,6 @@ struct WindowHintTests {
         async throws(ShowEnd)
     {
         await flow.handleTick(state.tickToken, &state)
-        try await flow.handleWindowMessage(reply, &state)
+        try await flow.handleServerMessage(reply, &state)
     }
 }

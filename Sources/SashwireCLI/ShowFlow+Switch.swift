@@ -14,22 +14,19 @@ import SashwireCore
 //         picker, Esc quits
 //     window, after its first frame --tick, no list request out-->
 //         ask for the list
-//     window --the app's reply--> answers the oldest request waiting; a
-//         list reply answering a list request counts the app's new
-//         windows, and the title row is drawn again when the count changed;
-//         while the session waits for the app's new window, it looks for
-//         one there instead (ShowFlow+Follow)
-//     window --the app's error, after the first frame, a list request
-//         the oldest waiting--> by its code:
-//             permissionMissing -> answers it; picker, the message, Esc
-//                 quits: setup at the Mac isn't finished, waiting for
-//                 the app's new window or not
-//             internal -> answers it; picker, the message, Esc back;
-//                 while waiting for the app's new window, picker,
-//                 "<title> closed" (ShowFlow+Follow)
-//             any other -> the window's (below); the list waits
-//     window --any other error--> answers the oldest request waiting;
-//         with none waiting, the window's:
+//     window --a list reply answering a list request--> count the shown
+//         app's new windows, the title row drawn again when the count
+//         changed; while the session waits for the app's new window, look
+//         for one there instead (ShowFlow+Follow, ShowFlow+Replies)
+//     window --its list request refused-->
+//         before its first frame: the picker's from before Enter, dropped
+//         after it: permissionMissing -> picker, the message, Esc quits:
+//                       setup at the Mac isn't finished, waiting for the
+//                       app's new window or not
+//                   while waiting for the app's new window -> picker,
+//                       "<title> closed" (ShowFlow+Follow)
+//                   any other -> picker, the message, Esc back
+//     window --an error about it-->
 //         before its first frame: from the picker -> picker, the message
 //                                 from sashwire show -> the run ends
 //         after it: noSuchWindow -> wait for the app's new window, then
@@ -56,10 +53,10 @@ extension ShowFlow {
     /// asked to share it at the pane's size through `send(_:_:)`, so
     /// nothing waits for the app. While a launch waits, the `show` is held
     /// until the launch's answer, and the window just waits longer for its
-    /// first frame. Picker requests already sent keep waiting: the app
-    /// answers them before it reads `show`, and `handleWindowMessage(_:_:)`
-    /// takes those answers off. Input to the window waits for its first
-    /// frame, as at the start of `sashwire show`. The picker's ticker
+    /// first frame. Picker requests already sent keep waiting: their
+    /// answers are taken off by id when they come
+    /// (`handleServerMessage(_:_:)`). Input to the window waits for its
+    /// first frame, as at the start of `sashwire show`. The picker's ticker
     /// gives way to the hint's, every `ShownWindow.hintInterval`; the
     /// hint's count starts at 0. A window followed to after the shown one
     /// closed has `followNotice` (`WindowFollow`) as its title row from
@@ -154,89 +151,18 @@ extension ShowFlow {
         try await openPicker(notice: nil, returnTo: nil, &state)
     }
 
-    /// Acts on `message` from the app while a window is shown. The
-    /// session reads neither the ids replies carry nor an error's key; the
-    /// app answers requests in order, so a reply answers the oldest request
-    /// still waiting: one the picker sent before the window was shown, or
-    /// the hint's or the follow's list request. A list reply answering a
-    /// list request counts the shown app's new windows for the hint, or,
-    /// while the session waits for the app's new window, looks for it
-    /// there (`followNewWindow(in:_:)`); any other reply is
-    /// dropped, a launch's answer after Esc among them. What a launch's
-    /// answer releases is sent all the same (`takeAnswer(_:)`). Other
-    /// messages change nothing.
+    /// Acts on the app's error reply `reply` while the terminal is probed,
+    /// or about the shown window (`ErrorKey.window`, routed by
+    /// `handleServerMessage(_:_:)`). While none is shown, it ends the run
+    /// with the app's message.
     ///
-    /// An error can't be matched by order alone: the app sends a share's
-    /// end and input refusals apart from its answers, so one can come
-    /// while the hint's list request waits. So after the window's first
-    /// frame, while the oldest request waiting is a list request, an error
-    /// is classed by its code, as the app refuses a list only with
-    /// `.permissionMissing` or `.internal`:
-    ///
-    ///     .permissionMissing -> answers the list request: setup at the
-    ///                           Mac isn't finished, true in either
-    ///                           reading. The window leaves the pane and
-    ///                           the picker opens with its message; Esc
-    ///                           there quits
-    ///     .internal -> answers the list request, and is taken as the
-    ///                  window's too (`handleServerError(_:_:)`): the
-    ///                  picker opens with its message, and Esc goes back
-    ///                  to the window
-    ///     any other (.noSuchWindow, .notAllowed, …) -> the window's
-    ///                  (`handleServerError(_:_:)`); the list waits
-    ///
-    /// While the session waits for the app's new window, the list request
-    /// is the wait's, and either code answers it and ends the wait.
-    /// `.internal` opens the picker with the closed notice
-    /// (`pickAfterClose(_:_:)`); `.permissionMissing` opens it with its
-    /// message, as above, since finishing setup is what the person can
-    /// act on.
-    ///
-    /// An `.internal` that was the list's refusal and left it waiting
-    /// would hold the picker's refresh and the hint for good, as no answer
-    /// would come; one that was the window's only leaves the list's real
-    /// reply to come unmatched, and the picker lists that like any other.
-    ///
-    /// Otherwise an error answers the oldest request waiting and is
-    /// dropped, and with none waiting it is the window's. Before the first
-    /// frame no hint request is out (`handleTick(_:_:)`): only picker
-    /// requests sent before the `show` can wait, and the app answers those
-    /// before it reads it.
-    func handleWindowMessage(_ message: Message, _ state: inout ShowState)
-        async throws(ShowEnd)
-    {
-        switch message {
-        case .listReply(_, let apps):
-            guard await takeAnswer(&state) == .list else {
-                return
-            }
-
-            if state.shown?.waitsForFollow == true {
-                try await followNewWindow(in: apps, &state)
-            } else {
-                try await countNewWindows(in: apps, &state)
-            }
-        case .appsReply, .launchReply:
-            _ = await takeAnswer(&state)
-        case .error(let reply):
-            try await windowError(reply, &state)
-        default:
-            return
-        }
-    }
-
-    /// Acts on the app's error reply `reply` while the terminal is probed
-    /// or a window is shown. While none is shown, it ends the run with the
-    /// app's message.
-    ///
-    /// Before the shown window's first frame the app refused to show it
-    /// (answers to earlier picker requests were taken off already):
+    /// Before the shown window's first frame the app refused to show it:
     /// one chosen in the picker goes back to the picker with the app's
     /// message in its header; one `sashwire show` started with ends the
     /// run, as no picker was up. After it, `.noSuchWindow` means the window
     /// closed: the session waits for the app's new window
-    /// (`waitForNewWindow(after:_:)`), and while it waits, an error that
-    /// answered no list request goes to `waitError(_:)`. A missing
+    /// (`waitForNewWindow(after:_:)`), and while it waits, the closed
+    /// window's errors go to `waitError(_:)`. A missing
     /// permission means setup at the Mac isn't finished, as when a
     /// permission was turned off during the show and the app refused its
     /// input: the window leaves the pane and the picker opens with the
@@ -281,66 +207,35 @@ extension ShowFlow {
         }
     }
 
-    // Acts on the app's error `reply` while a window is shown, as
-    // `handleWindowMessage(_:_:)` says.
-    private func windowError(_ reply: ErrorReply, _ state: inout ShowState)
-        async throws(ShowEnd)
-    {
-        guard let shown = state.shown, shown.lastFrame != nil, state.requests.oldest == .list
-        else {
-            guard await takeAnswer(&state) == nil else {
-                return
-            }
-
-            try await handleServerError(reply, &state)
+    /// Acts on the app's refusal `reply` of a list request while a window
+    /// is shown: the hint's, the follow's, or the picker's from before
+    /// Enter. Before the window's first frame only the picker's can be out
+    /// (`handleTick(_:_:)`), and it is dropped. After it, a missing
+    /// permission means setup at the Mac isn't finished: the window leaves
+    /// the pane and the picker opens with the app's message; Esc there
+    /// quits. While the session waits for the app's new window, the list
+    /// was the wait's, and no other answer will find the window: the
+    /// picker opens with the closed notice (`pickAfterClose(_:_:)`). Any
+    /// other refusal leaves the window for the picker with the app's
+    /// message, as the window's own `.internal` does, and Esc goes back to
+    /// the window.
+    func listRefused(_ reply: ErrorReply, _ state: inout ShowState) async throws(ShowEnd) {
+        guard let shown = state.shown, shown.lastFrame != nil else {
             return
         }
 
-        // The codes a list is refused with answer it; any other leaves it
-        // waiting. While the session waits for the app's new window, the
-        // list was the wait's: none will find the window, so a failure
-        // opens the picker with the closed notice. Setup unfinished is
-        // the window's in either case: the picker opens with its message.
-        switch reply.code {
-        case .permissionMissing:
-            _ = await takeAnswer(&state)
-            try await backToPicker(from: shown, notice: PickerNotice.refusal(reply), &state)
-        case .internal:
-            _ = await takeAnswer(&state)
-            if shown.waitsForFollow {
-                try await pickAfterClose(shown, &state)
-            } else {
-                try await handleServerError(reply, &state)
-            }
-        default:
-            try await handleServerError(reply, &state)
+        let notice = PickerNotice.refusal(reply)
+        guard reply.code != .permissionMissing else {
+            try await backToPicker(from: shown, notice: notice, &state)
+            return
         }
-    }
-
-    // Counts the shown app's windows in `apps`, the app's list, beyond
-    // those it had when the show started: by its pid, none once it is
-    // gone. When the count changed the title row is drawn again; while
-    // the help covers the pane, once it closes.
-    private func countNewWindows(in apps: [AppEntry], _ state: inout ShowState)
-        async throws(ShowEnd)
-    {
-        guard var shown = state.shown else {
+        guard !shown.waitsForFollow else {
+            try await pickAfterClose(shown, &state)
             return
         }
 
-        let windows = apps.first { $0.pid == shown.window.app.pid }?.windows.count ?? 0
-        let extra = max(0, windows - shown.startWindows)
-        guard extra != shown.extraWindows else {
-            return
-        }
-
-        shown.extraWindows = extra
-        state.shown = shown
-        guard !state.helpOpen else {
-            return
-        }
-
-        try await write(shown.titleRow(on: state.canvas(in: state.terminal)))
+        try await leaveWindow(shown, &state)
+        try await openPicker(notice: notice, returnTo: shown.window, &state)
     }
 
     // Takes `shown`, which the app won't show, off the pane and opens the

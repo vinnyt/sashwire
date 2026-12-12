@@ -13,11 +13,10 @@ import SashwireCore
 //     Esc -> the window list, even while an app starts: that launch's
 //            answer is dropped when it comes
 //
-// The session reads neither the ids replies carry nor an error's key:
-// each answers the oldest request waiting (`PickerRequests`). While a
-// launch waits nothing else is sent: every message the session sends goes
-// through `send(_:_:)`, which holds it until the launch's answer, then
-// lets it go in the order it came.
+// Each answer names the request it answers by id (`PickerRequests`,
+// ShowFlow+Replies). While a launch waits nothing else is sent: every
+// message the session sends goes through `send(_:_:)`, which holds it
+// until the launch's answer, then lets it go in the order it came.
 extension ShowFlow {
     /// Launch…: stops the window list's ticker, puts a fresh launch list
     /// up, draws it and asks the app for the installed apps. While a
@@ -56,12 +55,10 @@ extension ShowFlow {
         }
     }
 
-    /// Acts on the app's list of installed `apps` while the picker is up;
-    /// it answers the oldest request waiting. The apps fill the launch
-    /// list, unless none is up or an app starts in it, which has its list
-    /// already.
+    /// Acts on the app's list of installed `apps`, answering an apps
+    /// request. The apps fill the launch list, unless none is up or an app
+    /// starts in it, which has its list already.
     func appsListed(_ apps: [InstalledApp], _ state: inout ShowState) async throws(ShowEnd) {
-        _ = await takeAnswer(&state)
         guard state.launcher?.startingTarget == nil else {
             return
         }
@@ -70,35 +67,33 @@ extension ShowFlow {
         try await drawLaunchList(&state)
     }
 
-    /// Acts on the started `app` while the picker is up; it answers the
-    /// oldest request waiting, a launch. Its first window is shown when
-    /// the launch list is starting the bundle that launch named;
+    /// Acts on the started `app`, answering the launch of `target`. Its
+    /// first window is shown when the launch list is starting that bundle;
     /// otherwise, as after Esc, it is dropped.
-    func launched(_ app: AppEntry, _ state: inout ShowState) async throws(ShowEnd) {
-        guard case .launch(let target)? = await takeAnswer(&state),
-            state.launcher?.startingTarget == target, let window = app.windows.first
-        else {
+    func launched(_ app: AppEntry, for target: LaunchTarget, _ state: inout ShowState)
+        async throws(ShowEnd)
+    {
+        guard state.launcher?.startingTarget == target, let window = app.windows.first else {
             return
         }
 
         try await showWindow(ResolvedWindow(app: app, window: window), origin: .picker, &state)
     }
 
-    /// Acts on the app's error `reply` answering a request of `kind` that
-    /// isn't a list request, while the picker is up. A refused apps list
-    /// replaces the launch list's rows with the app's message, unless an
-    /// app starts in it. Refused for setup (`.permissionMissing`), the
-    /// list asks again on a ticker, as the window list does, until the
-    /// apps come (`handleTick(_:_:)`). A failed launch, a setup refusal
-    /// among them, shows the message in the header and the list stays,
-    /// when the launch list is starting the bundle that launch named;
-    /// otherwise it is dropped, as with none waiting.
+    /// Acts on the app's error `reply` refusing a request of `kind` that
+    /// isn't a list request. A refused apps list replaces the launch
+    /// list's rows with the app's message, unless none is up or an app
+    /// starts in it. Refused for setup (`.permissionMissing`), the list
+    /// asks again on a ticker, as the window list does, until the apps
+    /// come (`handleTick(_:_:)`). A failed launch, a setup refusal among
+    /// them, shows the message in the header and the list stays, when the
+    /// launch list is starting the bundle that launch named; otherwise it
+    /// is dropped. A list request's refusal isn't this list's: nothing.
     func launchRefused(
-        _ reply: ErrorReply, answering kind: PickerRequests.Kind?,
-        _ state: inout ShowState
+        _ reply: ErrorReply, answering kind: PickerRequests.Kind, _ state: inout ShowState
     ) async throws(ShowEnd) {
         switch kind {
-        case .apps?:
+        case .apps:
             guard state.launcher?.startingTarget == nil else {
                 return
             }
@@ -109,13 +104,13 @@ extension ShowFlow {
             if reply.code == .permissionMissing, state.ticker == nil {
                 startTicker(every: WindowPicker.refreshInterval, &state)
             }
-        case .launch(let target)?:
+        case .launch(let target):
             guard state.launcher?.startingTarget == target else {
                 return
             }
 
             state.launcher?.failed(reply.message)
-        case .list?, nil:
+        case .list:
             return
         }
         try await drawLaunchList(&state)
@@ -148,14 +143,13 @@ extension ShowFlow {
         await state.sender.queue(message)
     }
 
-    /// Takes the oldest waiting request off as answered by the app's
-    /// latest reply or error, and returns its kind, nil when none waits.
-    /// When it was a launch, what was held behind it goes out now, oldest
-    /// first, whatever the pane shows: a message left held would never be
-    /// sent, and a request left waiting would stop the window list's
-    /// ticker.
-    func takeAnswer(_ state: inout ShowState) async -> PickerRequests.Kind? {
-        let answer = state.requests.answered()
+    /// Takes the request `id` names off as answered by the app's reply or
+    /// error, and returns its kind; nil when none waits as `id`. When it
+    /// was a launch, what was held behind it goes out now, oldest first,
+    /// whatever the pane shows: a message left held would never be sent,
+    /// and a request left waiting would stop the window list's ticker.
+    func takeAnswer(_ id: RequestID, _ state: inout ShowState) async -> PickerRequests.Kind? {
+        let answer = state.requests.answered(id)
         for message in answer.release {
             await state.sender.queue(message)
         }

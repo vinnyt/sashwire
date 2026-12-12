@@ -34,7 +34,7 @@ extension PickerRequestsTests {
             await PickerFlowTests.loop(flow, &state)
 
             #expect(state.shown == nil)
-            #expect(state.requests.oldest == .list)
+            #expect(state.requests.waits(.list))
             fake.releaseSends()
             await fake.waitForSent { $0.count > LinkSender.pendingLimit }
             let sent = await Flow.sent(fake, state).filter { !Self.isInput($0) }
@@ -124,7 +124,7 @@ extension PickerRequestsTests {
             let toggles = Array(repeating: toggle, count: 5).flatMap { $0 }
             #expect(
                 await Flow.sent(fake, state) == [.listRequest(1), .show(ShowRig.pane)] + toggles)
-            #expect(state.requests.oldest == .list)
+            #expect(state.requests.waits(.list))
             flow.stopTicker(&state)
         }
 

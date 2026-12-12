@@ -199,7 +199,7 @@ struct ShowFlowInputTests {
         rig.terminal.type("\u{1B}[97;;97u")
         await rig.waitForInputs(1)
 
-        rig.link.push(.error(Rig.refusal))
+        rig.link.push(.error(Rig.refusal.keyed(.window(42))))
         await rig.link.waitForSent { PickerRig.listRequests($0) == 2 }
         await rig.terminal.waitForWrites(7)
         rig.link.push(.frame(Loop.frame(2)))
@@ -226,7 +226,7 @@ struct ShowFlowInputTests {
         async let outcome = rig.run()
         await rig.answerProbe(Rig.kittyOK)
 
-        rig.link.push(.error(Rig.refusal))
+        rig.link.push(.error(Rig.refusal.keyed(.window(42))))
 
         let message = TerminalText.fitted(Rig.refusal.message, toCells: 200)
         #expect(await outcome == Rig.failure(message))

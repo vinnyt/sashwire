@@ -24,17 +24,14 @@ struct PickerRequestsTests {
         messages.map { requests.send($0) }
     }
 
-    // Takes answers until none waits, returning each answered kind.
-    private static func answerAll(_ requests: inout PickerRequests) -> [Kind] {
-        var kinds: [Kind] = []
-        while let kind = requests.answered().kind {
-            kinds.append(kind)
-        }
-        return kinds
+    // Answers the requests `ids` name, in turn, returning the kind each
+    // answered: nil where none waited.
+    private static func answer(_ ids: [RequestID], _ requests: inout PickerRequests) -> [Kind?] {
+        ids.map { requests.answered($0).kind }
     }
 
-    @Test("answers go to the oldest request still waiting")
-    func oldestFirst() {
+    @Test("answers go to the request their id names, in any order")
+    func byID() {
         var requests = PickerRequests()
         #expect(requests.isEmpty)
 
@@ -42,8 +39,8 @@ struct PickerRequestsTests {
         #expect(sent == [true, true])
         #expect(!requests.isEmpty)
 
-        let answered = Self.answerAll(&requests)
-        #expect(answered == [.list, .apps])
+        #expect(requests.answered(2).kind == .apps)
+        #expect(requests.answered(1).kind == .list)
         #expect(requests.isEmpty)
     }
 
@@ -51,10 +48,37 @@ struct PickerRequestsTests {
     func answerWithNothingWaiting() {
         var requests = PickerRequests()
 
-        let answer = requests.answered()
+        let answer = requests.answered(9)
 
         #expect(answer.kind == nil)
         #expect(answer.release.isEmpty)
+    }
+
+    @Test("an answer naming no request waiting answers nothing; the one waiting still waits")
+    func unknownID() {
+        var requests = PickerRequests()
+        _ = requests.send(.listRequest(1))
+
+        let stray = requests.answered(9)
+        let list = requests.answered(1)
+        let again = requests.answered(1)
+
+        #expect(stray.kind == nil)
+        #expect(list.kind == .list)
+        #expect(again.kind == nil)
+        #expect(requests.isEmpty)
+    }
+
+    @Test("a request sent waits until its answer; one held behind a launch doesn't yet")
+    func waitsForSent() {
+        var requests = PickerRequests()
+        _ = Self.send([.listRequest(1), .launch(2, Self.notes), .appsRequest(3)], &requests)
+        let waiting = [Kind.list, .launch(Self.notes), .apps].map(requests.waits)
+
+        _ = requests.answered(1)
+
+        #expect(waiting == [true, true, false])
+        #expect(!requests.waits(.list))
     }
 
     @Test("messages with no answer go out and wait for none")
@@ -82,8 +106,8 @@ struct PickerRequestsTests {
             ],
             &requests)
         let holding = requests.holds
-        let list = requests.answered()
-        let launch = requests.answered()
+        let list = requests.answered(1)
+        let launch = requests.answered(2)
 
         #expect(sent == [true, true, false, false, false, false, false])
         #expect(holding)
@@ -95,9 +119,10 @@ struct PickerRequestsTests {
         // The requests released now wait, and sending goes on as usual.
         #expect(!requests.holds)
         let after = Self.send([.listRequest(6)], &requests)
-        let answered = Self.answerAll(&requests)
+        let answered = Self.answer([4, 6], &requests)
         #expect(after == [true])
         #expect(answered == [.apps, .list])
+        #expect(requests.isEmpty)
     }
 
     @Test("a launch held behind a launch holds what came after it")
@@ -110,11 +135,11 @@ struct PickerRequestsTests {
                 .listRequest(4),
             ],
             &requests)
-        let first = requests.answered()
+        let first = requests.answered(1)
         let appsAgain = Self.send([.appsRequest(5)], &requests)
-        let apps = requests.answered()
-        let second = requests.answered()
-        let answered = Self.answerAll(&requests)
+        let apps = requests.answered(2)
+        let second = requests.answered(3)
+        let answered = Self.answer([4], &requests)
 
         #expect(sent == [true, false, false, false, false])
         #expect(first.release == [.appsRequest(2), .launch(3, Self.xcode)])
@@ -124,6 +149,7 @@ struct PickerRequestsTests {
         #expect(second.kind == .launch(Self.xcode))
         #expect(second.release == [Self.show, .listRequest(4)])
         #expect(answered == [.list])
+        #expect(requests.isEmpty)
     }
 
     @Test("a list or apps request isn't sent or held while one of its kind waits or is held")
@@ -132,20 +158,21 @@ struct PickerRequestsTests {
 
         let sent = Self.send(
             [.listRequest(1), .appsRequest(2), .listRequest(3), .appsRequest(4)], &requests)
-        let answered = Self.answerAll(&requests)
+        let answered = Self.answer([1, 2], &requests)
         let held = Self.send(
             [
                 .launch(5, Self.notes), .listRequest(6), .appsRequest(7), .listRequest(8),
                 .appsRequest(9),
             ],
             &requests)
-        let launch = requests.answered()
+        let launch = requests.answered(5)
 
         #expect(sent == [true, true, false, false])
         #expect(answered == [.list, .apps])
         #expect(held == [true, false, false, false, false])
         #expect(launch.release == [.listRequest(6), .appsRequest(7)])
-        #expect(Self.answerAll(&requests) == [.list, .apps])
+        #expect(Self.answer([6, 7], &requests) == [.list, .apps])
+        #expect(requests.isEmpty)
     }
 
     @Test("each request asks with its message, and is the request its message makes")
@@ -157,9 +184,11 @@ struct PickerRequestsTests {
 
         for (kind, message) in requests {
             #expect(kind.message(7) == message)
-            #expect(Kind(message) == kind)
+            let request = Kind.request(in: message)
+            #expect(request?.id == 7)
+            #expect(request?.kind == kind)
         }
-        #expect(Kind(Self.show) == nil)
-        #expect(Kind(Self.hide) == nil)
+        #expect(Kind.request(in: Self.show) == nil)
+        #expect(Kind.request(in: Self.hide) == nil)
     }
 }

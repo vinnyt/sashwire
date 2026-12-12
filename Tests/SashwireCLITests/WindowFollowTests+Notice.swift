@@ -81,7 +81,7 @@ extension WindowFollowTests {
         static func followed(_ flow: ShowFlow, _ start: ShowState) async throws -> ShowState {
             var state = await Help.showing(start)
             try await Follow.close(flow, &state)
-            try await flow.handleWindowMessage(
+            try await flow.handleServerMessage(
                 Follow.listing([Follow.untitled], answering: 1), &state)
             try #require(state.shown?.window.window == Follow.untitled)
             return state

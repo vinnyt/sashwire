@@ -24,10 +24,14 @@ extension LaunchListFlowTests {
                 + "window is open), then try once more.")
 
         // A launch's late answers: the window, or a failure.
-        static let lateAnswers: [Message] = [.launchReply(2, Flow.started), .error(Flow.failure)]
+        static let lateAnswers: [Message] = [
+            .launchReply(2, Flow.started), .error(Flow.failure.keyed(.request(2))),
+        ]
 
         // The app's answers to an apps request: the apps, or a refusal.
-        static let appsAnswers: [Message] = [.appsReply(2, Flow.installed), .error(refusal)]
+        static let appsAnswers: [Message] = [
+            .appsReply(2, Flow.installed), .error(refusal.keyed(.request(2))),
+        ]
 
         @Test("a refused apps list shows the app's message")
         func appsRefused() async throws {
@@ -37,7 +41,7 @@ extension LaunchListFlowTests {
             var state = start
             try await flow.openLaunchList(&state)
 
-            await state.inbox.post(.server(.error(Self.refusal)))
+            await state.inbox.post(.server(.error(Self.refusal.keyed(.request(1)))))
             await state.inbox.post(.inputClosed)
             await PickerFlowTests.loop(flow, &state)
 
@@ -58,7 +62,7 @@ extension LaunchListFlowTests {
 
             // The loop ends at the end of input, not at the refusal.
             await Flow.type(Flow.enter, state)
-            await state.inbox.post(.server(.error(Self.setupNeeded)))
+            await state.inbox.post(.server(.error(Self.setupNeeded.keyed(.request(2)))))
             await Flow.type(Flow.down, state)
             await state.inbox.post(.inputClosed)
             await PickerFlowTests.loop(flow, &state)

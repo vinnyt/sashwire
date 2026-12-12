@@ -116,7 +116,7 @@ struct PickerRig {
 
     // How many list requests, whatever their ids, are among `messages`.
     static func listRequests(_ messages: [Message]) -> Int {
-        messages.filter { PickerRequests.Kind($0) == .list }.count
+        messages.filter { PickerRequests.Kind.request(in: $0)?.kind == .list }.count
     }
 
     // A task that types `ShowRig.drainAnswer` once the cleanup's write has

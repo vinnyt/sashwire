@@ -13,11 +13,11 @@ import SashwireCore
 //                    else: ask for the list, unless a list request is out
 //     wait --Esc, prefix w--> the same picker (ShowFlow+Input)
 //     wait --Ctrl-C, prefix q--> quit; all else typed or clicked dropped
-//     wait --its list failing--> the same picker
 //     wait --its list refused for setup--> picker, the app's message, Esc
 //         quits (ShowFlow+Switch)
-//     wait --another close, a refusal that answers no list, or a capture
-//         failure--> nothing
+//     wait --its list refused otherwise--> the same picker
+//     wait --an error about the closed window: another close, its input
+//         refused, or a capture failure--> nothing
 //     followed window --hint tick--> the notice ends at the first tick at
 //         least WindowFollow.noticeTime after the window's first frame
 //
@@ -77,14 +77,13 @@ extension ShowFlow {
         try await showFollowed(window, after: closed, &state)
     }
 
-    /// Acts on the app's error `reply` while the session waits for the
-    /// app's new window, when it answered no list request. (A refusal that
-    /// answers the wait's list request ends the wait in the picker, as
-    /// `handleWindowMessage(_:_:)` says.) Another `.noSuchWindow`, a setup
-    /// refusal of the closed window's input or a capture failure is the
-    /// closed window's, whose share has ended: it changes nothing, and the
-    /// wait goes on. Anything else ends the run, as it would over the
-    /// window.
+    /// Acts on the app's error `reply` about the closed window while the
+    /// session waits for the app's new window. (A refusal of the wait's
+    /// list request ends the wait in the picker, as `listRefused(_:_:)`
+    /// says.) Another `.noSuchWindow`, a setup refusal of the closed
+    /// window's input or a capture failure is the closed window's, whose
+    /// share has ended: it changes nothing, and the wait goes on. Anything
+    /// else ends the run, as it would over the window.
     static func waitError(_ reply: ErrorReply) throws(ShowEnd) {
         switch reply.code {
         case .noSuchWindow, .permissionMissing, .internal:

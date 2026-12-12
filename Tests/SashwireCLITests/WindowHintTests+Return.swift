@@ -43,7 +43,7 @@ extension WindowHintTests {
 
             // The app opened a fourth window; the picker lists it.
             try await flow.pickAnother(&state)
-            try await flow.handlePickerMessage(Hint.listing(more: 3, answering: 1), &state)
+            try await flow.handleServerMessage(Hint.listing(more: 3, answering: 1), &state)
             try await flow.read(Data(PickerSwitchTests.kittyEscape.utf8), &state)
             state.shown?.lastFrame = ShowFlowLoopTests.frame(2)
             let startWindows = state.shown?.startWindows

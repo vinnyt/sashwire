@@ -116,44 +116,6 @@ extension ShowFlow {
         return []
     }
 
-    /// Acts on `message` from the app while the picker is up. Each reply
-    /// or error answers the oldest request waiting, and a launch's answer
-    /// sends what was held behind it (`takeAnswer(_:)`). The list is
-    /// listed, and drawn while the window list is up and the help isn't
-    /// (`drawPicker(_:)`). A list request's refusal replaces the window
-    /// rows with the app's message; the launch list's answers go to
-    /// `appsListed(_:_:)`, `launched(_:_:)` and
-    /// `launchRefused(_:answering:_:)`; an error with none waiting is
-    /// dropped. Other messages change nothing.
-    func handlePickerMessage(_ message: Message, _ state: inout ShowState) async throws(ShowEnd) {
-        switch message {
-        case .listReply(_, let apps):
-            _ = await takeAnswer(&state)
-            state.picker.listed(apps)
-        case .error(let reply):
-            let kind = await takeAnswer(&state)
-            guard kind == .list else {
-                try await launchRefused(reply, answering: kind, &state)
-                return
-            }
-
-            state.picker.refused(reply.message)
-        case .appsReply(_, let apps):
-            try await appsListed(apps, &state)
-            return
-        case .launchReply(_, let app):
-            try await launched(app, &state)
-            return
-        default:
-            return
-        }
-        guard state.launcher == nil else {
-            return
-        }
-
-        try await drawPicker(&state)
-    }
-
     /// Asks for the list again when `token` is the running ticker's: in
     /// the picker when no request waits; while a window is shown, for the
     /// new-window hint, once the window's first frame came and when no
@@ -161,9 +123,10 @@ extension ShowFlow {
     /// the launch list it asks for the apps instead, while they are
     /// refused and no request waits.
     /// Either way one list request waits at a time however slow the app
-    /// is. Before the first frame the app may still refuse the `show`,
-    /// and that refusal mustn't find a list request waiting to answer. A
-    /// tick of an earlier ticker is ignored.
+    /// is. Before the first frame the hint asks nothing: the app may still
+    /// refuse the `show`, and a list refused then is the picker's, from
+    /// before Enter (`listRefused(_:_:)`). A tick of an earlier ticker is
+    /// ignored.
     func handleTick(_ token: UInt64, _ state: inout ShowState) async {
         guard token == state.tickToken, Self.asksOnTick(state) else {
             return

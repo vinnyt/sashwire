@@ -62,7 +62,7 @@ extension LaunchListFlowTests {
             #expect(state.shown == nil)
             #expect(await Flow.sent(fake, state) == [.appsRequest(1), Flow.launchNotes(2)])
 
-            await state.inbox.post(.server(.error(Flow.failure)))
+            await state.inbox.post(.server(.error(Flow.failure.keyed(.request(2)))))
             await state.inbox.post(.inputClosed)
             await PickerFlowTests.loop(flow, &state)
 
@@ -84,7 +84,7 @@ extension LaunchListFlowTests {
 
             // The launch's failure leaves the window shown; the list
             // request and the show then go out, and are answered in turn.
-            await state.inbox.post(.server(.error(Flow.failure)))
+            await state.inbox.post(.server(.error(Flow.failure.keyed(.request(2)))))
             await state.inbox.post(.inputClosed)
             await PickerFlowTests.loop(flow, &state)
 
@@ -96,7 +96,8 @@ extension LaunchListFlowTests {
                 ])
 
             await state.inbox.post(.server(.listReply(3, PickerSwitchTests.apps)))
-            await state.inbox.post(.server(.error(PickerSwitchTests.showRefusal)))
+            let refusal = PickerSwitchTests.showRefusal.keyed(.window(42))
+            await state.inbox.post(.server(.error(refusal)))
             await state.inbox.post(.inputClosed)
             await PickerFlowTests.loop(flow, &state)
 

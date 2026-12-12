@@ -9,11 +9,13 @@ private typealias Follow = WindowFollowTests
 private typealias Help = HelpTests
 private typealias Launch = LaunchListFlowTests
 private typealias Loop = ShowFlowLoopTests
+private typealias LoopErrors = ShowFlowLoopTests.Errors
 
 extension WindowFollowTests {
     // The wait after the shown window closed: there is no window to send
     // input to, so only Esc, Ctrl-C and the prefix's w and q do anything.
-    // The app's answers and errors still answer the oldest request first.
+    // The app's answers and errors still answer what they name: the
+    // wait's list request, or the closed window.
     @Suite("Window follow: the wait", .timeLimit(.minutes(1)))
     struct Wait {
         // Keys that open the picker during the wait: Esc in Kitty keys,
@@ -51,7 +53,7 @@ extension WindowFollowTests {
             let rig = ShowRig()
             async let outcome = rig.run()
             await rig.showFrame(answer: ShowRig.ok)
-            rig.link.push(.error(Loop.Errors.windowClosed))
+            rig.link.push(.error(Loop.Errors.windowClosed.keyed(.window(42))))
             await rig.terminal.waitForWrites(5)
 
             rig.terminal.type(keys)
@@ -135,7 +137,7 @@ extension WindowFollowTests {
             var state = await Help.showing(start)
             try await Follow.close(flow, &state)
 
-            try await flow.handleWindowMessage(.error(Loop.Errors.failed), &state)
+            try await flow.handleServerMessage(.error(LoopErrors.failed.keyed(.request(1))), &state)
 
             #expect(state.shown == nil)
             #expect(state.picker.notice == WindowPicker.closedNotice(ShowRig.title))
@@ -158,7 +160,7 @@ extension WindowFollowTests {
             var state = await Help.showing(start)
             try await Follow.close(flow, &state)
 
-            try await flow.handleWindowMessage(.error(ShowRig.refusal), &state)
+            try await flow.handleServerMessage(.error(ShowRig.refusal.keyed(.request(1))), &state)
 
             #expect(state.shown == nil)
             #expect(state.picker.returnWindow == nil)
@@ -183,9 +185,9 @@ extension WindowFollowTests {
             let (flow, start) = PickerRig.steps(over: fake, in: terminal)
             var state = await Help.showing(start)
             try await Follow.close(flow, &state)
-            try await flow.handleWindowMessage(Follow.listing([], answering: 1), &state)
+            try await flow.handleServerMessage(Follow.listing([], answering: 1), &state)
 
-            try await flow.handleWindowMessage(.error(refusal), &state)
+            try await flow.handleServerMessage(.error(refusal.keyed(.window(42))), &state)
             let waiting = state.shown?.window == ShowRig.window
             try await flow.tick(state.tickToken, &state)
 
@@ -237,11 +239,11 @@ extension WindowFollowTests {
             let (flow, start) = PickerRig.steps()
             var state = await Help.showing(start)
             try await Follow.close(flow, &state)
-            let remoteViewingOff = WindowHintTests.Errors.remoteViewingOff
+            let remoteViewingOff = WindowHintTests.Errors.remoteViewingOff.keyed(.window(42))
 
             var end: ShowEnd?
             do throws(ShowEnd) {
-                try await flow.handleWindowMessage(.error(remoteViewingOff), &state)
+                try await flow.handleServerMessage(.error(remoteViewingOff), &state)
             } catch {
                 end = error
             }
@@ -284,13 +286,13 @@ extension WindowFollowTests {
             let rig = ShowRig()
             async let outcome = rig.run()
             await rig.showFrame(answer: ShowRig.ok)
-            rig.link.push(.error(Loop.Errors.windowClosed))
+            rig.link.push(.error(Loop.Errors.windowClosed.keyed(.window(42))))
             await rig.link.waitForSent { PickerRig.listRequests($0) == 2 }
             // The run's lookup was request 1; the follow's list is 2.
             rig.link.push(Follow.listing([Follow.untitled], answering: 2))
             await rig.link.waitForSent { $0.filter(ShowRig.isShow).count == 2 }
 
-            rig.link.push(.error(PickerSwitchTests.showRefusal))
+            rig.link.push(.error(PickerSwitchTests.showRefusal.keyed(.window(43))))
             await rig.terminal.waitForWrites(9)
             rig.terminal.type(ShowRig.quitKeys(.legacy))
 
@@ -312,7 +314,7 @@ extension WindowFollowTests {
             try await Follow.close(flow, &state)
             state.terminal = TerminalSize(columns: 9, rows: 24, cellWidth: 10, cellHeight: 20)
 
-            try await flow.handleWindowMessage(
+            try await flow.handleServerMessage(
                 Follow.listing([Follow.untitled], answering: 1), &state)
 
             #expect(state.shown == nil)

@@ -58,7 +58,7 @@ struct WindowFollowTests {
         async let outcome = rig.run()
         await rig.showFrame(answer: ShowRig.ok)
 
-        rig.link.push(.error(Loop.Errors.windowClosed))
+        rig.link.push(.error(Loop.Errors.windowClosed.keyed(.window(42))))
         await rig.link.waitForSent { PickerRig.listRequests($0) == 2 }
         // The run's lookup was request 1; the follow's list is 2.
         rig.link.push(Self.listing([Self.untitled], answering: 2))
@@ -89,7 +89,7 @@ struct WindowFollowTests {
 
         // For a moment Safari has no listable window, so it isn't listed.
         try await Self.answerThenTick(Self.listing([], answering: 1), flow, &state)
-        try await flow.handleWindowMessage(Self.listing([Self.untitled], answering: 2), &state)
+        try await flow.handleServerMessage(Self.listing([Self.untitled], answering: 2), &state)
 
         #expect(state.shown?.window == Self.listed(Self.untitled, among: [Self.untitled]))
         #expect(state.shown?.origin == .picker)
@@ -188,7 +188,7 @@ struct WindowFollowTests {
         let hinted = state.shown?.extraWindows
 
         try await Self.close(flow, &state)
-        try await flow.handleWindowMessage(Self.listing([bookmarks], answering: 2), &state)
+        try await flow.handleServerMessage(Self.listing([bookmarks], answering: 2), &state)
 
         #expect(hinted == 1)
         #expect(state.shown?.window == Self.listed(bookmarks, among: [bookmarks]))
@@ -227,7 +227,7 @@ struct WindowFollowTests {
         state.shown?.lastFrame = Loop.frame(1)
 
         try await Self.close(flow, &state)
-        try await flow.handleWindowMessage(Self.listing([alsoBlank], answering: 1), &state)
+        try await flow.handleServerMessage(Self.listing([alsoBlank], answering: 1), &state)
 
         let writes = [
             TerminalControl.clearScreen + TerminalControl.titleRow("Safari", columns: 80),
@@ -255,7 +255,7 @@ struct WindowFollowTests {
         state.shown?.lastFrame = Loop.frame(1)
 
         try await Self.close(flow, &state)
-        try await flow.handleWindowMessage(Self.listing([opened], answering: 1), &state)
+        try await flow.handleServerMessage(Self.listing([opened], answering: 1), &state)
 
         let texts = terminal.written.map { String(bytes: $0, encoding: .utf8) ?? "" }
         let rowStart = TerminalControl.drawRow(0, "")
@@ -301,9 +301,10 @@ struct WindowFollowTests {
         ResolvedWindow(app: safari(windows), window: window)
     }
 
-    // The app's noSuchWindow for the shown window: it closed.
+    // The app's noSuchWindow for the shown window, 42: it closed.
     static func close(_ flow: ShowFlow, _ state: inout ShowState) async throws(ShowEnd) {
-        try await flow.handleWindowMessage(.error(Loop.Errors.windowClosed), &state)
+        let closed = Loop.Errors.windowClosed.keyed(.window(42))
+        try await flow.handleServerMessage(.error(closed), &state)
     }
 
     // The app's `reply` to the list request out, then a tick of the
@@ -311,7 +312,7 @@ struct WindowFollowTests {
     static func answerThenTick(_ reply: Message, _ flow: ShowFlow, _ state: inout ShowState)
         async throws(ShowEnd)
     {
-        try await flow.handleWindowMessage(reply, &state)
+        try await flow.handleServerMessage(reply, &state)
         try await flow.tick(state.tickToken, &state)
     }
 
