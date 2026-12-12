@@ -7,7 +7,7 @@ import SashwireCore
 //     picker --Enter, Esc back, or a launch's first window--> showWindow
 //         no room -> the picker stays: the window list's notice, or the
 //                    launch list's failure, which ends its start
-//         room -> window: title row, show (held while a launch waits),
+//         room -> window: title row, show (while a launch waits too),
 //                 the hint's ticker in place of the picker's
 //     window --prefix w--> leave: hide, frames off --> picker, Esc back
 //     window from the picker, before its first frame --Esc--> leave -->
@@ -51,10 +51,9 @@ extension ShowFlow {
     /// frames, the pane is cleared under its title row (once the help
     /// closes, when a launch's answer comes under it), and the app is
     /// asked to share it at the pane's size through `send(_:_:)`, so
-    /// nothing waits for the app. While a launch waits, the `show` is held
-    /// until the launch's answer, and the window just waits longer for its
-    /// first frame. Picker requests already sent keep waiting: their
-    /// answers are taken off by id when they come
+    /// nothing waits for the app, a launch that waits included. Picker
+    /// requests already sent keep waiting: their answers are taken off by
+    /// id when they come
     /// (`handleServerMessage(_:_:)`). Input to the window waits for its
     /// first frame, as at the start of `sashwire show`. The picker's ticker
     /// gives way to the hint's, every `ShownWindow.hintInterval`; the
@@ -251,8 +250,7 @@ extension ShowFlow {
     // none of its frames from then on, a late one included, forgets it so
     // the cleanup doesn't hide it again, and deletes its images as the
     // pane clears them (`ShowPane.clearing(on:)`). `hide` gets no answer,
-    // so it can't be taken for a request's; while a launch waits it is
-    // held, behind the window's held `show`. After an error the app has
+    // so it can't be taken for a request's. After an error the app has
     // usually stopped sharing already, and the hide then does nothing.
     private func leaveWindow(_ shown: ShownWindow, _ state: inout ShowState)
         async throws(ShowEnd)

@@ -21,8 +21,8 @@ import SashwireCore
 //     followed window --hint tick--> the notice ends at the first tick at
 //         least WindowFollow.noticeTime after the window's first frame
 //
-// Every request goes through `send(_:_:)`, one list request at a time:
-// while a launch waits it is held, and the limit still runs.
+// Every request goes through `ask(_:_:)`: one list request is out at a
+// time, whether or not a launch waits.
 extension ShowFlow {
     /// Acts on a tick when `token` is the running ticker's: while the
     /// session waits for the app's new window, the follow's tick;

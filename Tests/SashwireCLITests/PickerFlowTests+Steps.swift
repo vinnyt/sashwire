@@ -75,24 +75,25 @@ extension PickerFlowTests {
             #expect(sleeper.recorded.allSatisfy { $0 == WindowPicker.refreshInterval })
         }
 
-        @Test("entering the window list while a launch waits holds the list request")
-        func listHeldBehindLaunch() async throws {
-            let fake = FakeLink([], then: .staysOpen, sending: .heldAfter(0))
+        @Test("entering the window list while a launch waits sends the list request at once")
+        func listSentWhileLaunchWaits() async throws {
+            // Sends go out here, so the marker is tried after what the step
+            // queued.
+            let fake = FakeLink([], then: .staysOpen)
             let (flow, start) = Rig.steps(over: fake)
             var state = start
             let notes = LaunchTarget(
                 bundleID: "com.apple.Notes", folder: .system, fileName: "Notes.app")
             // Put out past the sender, numbered by the link as the run's
             // request 1, so the list request is its 2.
-            _ = state.requests.send(.launch(await flow.link.nextRequestID(), notes))
+            state.requests.sent(await flow.link.nextRequestID(), as: .launch(notes))
 
             try await flow.enterWindowList(&state)
             await state.sender.queue(Self.marker)
 
-            await fake.waitForAttempted { !$0.isEmpty }
-            #expect(fake.attempted == [Self.marker])
-            let answer = state.requests.answered(1)
-            #expect(answer.release == [.listRequest(2)])
+            await fake.waitForAttempted { $0.contains(Self.marker) }
+            #expect(fake.attempted == [.listRequest(2), Self.marker])
+            #expect(state.requests.waits(.list))
             flow.stopTicker(&state)
             await fake.close()
         }

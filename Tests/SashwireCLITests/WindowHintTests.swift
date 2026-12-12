@@ -139,26 +139,27 @@ struct WindowHintTests {
         #expect(terminal.written.isEmpty)
     }
 
-    @Test("a list request held behind a launch counts as asked, as one waiting does")
-    func heldListAsked() {
+    @Test("a tick asks for the list while only an apps request and a launch wait")
+    func otherRequestsWait() async throws {
+        let fake = FakeLink([], then: .staysOpen)
+        let (flow, start) = PickerRig.steps(over: fake)
+        var state = start
         let notes = LaunchTarget(
             bundleID: "com.apple.Notes", folder: .system, fileName: "Notes.app")
-        var requests = PickerRequests()
-        _ = requests.send(.appsRequest(1))
-        let appsOnly = requests.asksForList
+        // Out before the show: the launch list's apps request and a launch.
+        await flow.ask(.apps, &state)
+        await flow.ask(.launch(notes), &state)
+        try await flow.showWindow(ShowRig.window, origin: .picker, &state)
+        // Its first frame came: the hint asks only after it.
+        state.shown?.lastFrame = ShowFlowLoopTests.frame(1)
 
-        _ = requests.send(.launch(2, notes))
-        _ = requests.send(.listRequest(3))
-        let held = requests.asksForList
-        _ = requests.answered(1)
-        _ = requests.answered(2)
-        let waiting = requests.asksForList
-        _ = requests.answered(3)
+        await flow.handleTick(state.tickToken, &state)
 
-        #expect(!appsOnly)
-        #expect(held)
-        #expect(waiting)
-        #expect(!requests.asksForList)
+        #expect(
+            await Launch.sent(fake, state) == [
+                .appsRequest(1), Launch.launchNotes(2), .show(ShowRig.pane), .listRequest(3),
+            ])
+        flow.stopTicker(&state)
     }
 
     @Test("a new show starts the count at zero")

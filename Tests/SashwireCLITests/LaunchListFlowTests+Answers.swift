@@ -88,7 +88,7 @@ extension LaunchListFlowTests {
             try await Flow.openListed(flow, &state)
 
             // Enter on Notes, Esc, Enter on Launch…; the launch's late
-            // answer lets the held requests go, and their answers come.
+            // answer, then the answers to the requests that went out.
             await Flow.type(Flow.enter, state)
             await Flow.type(Flow.escape, state)
             await Flow.type(Flow.enter, state)
@@ -123,8 +123,8 @@ extension LaunchListFlowTests {
             try await Flow.openListed(flow, &state)
 
             // Enter on Notes, Esc back to the window list, whose list
-            // request is held, then Enter on its first row, window 42,
-            // whose show is held behind it.
+            // request goes out, then Enter on its first row, window 42,
+            // whose show goes out too.
             await Flow.type(Flow.enter, state)
             await Flow.type(Flow.escape, state)
             await Flow.type(Flow.enter, state)

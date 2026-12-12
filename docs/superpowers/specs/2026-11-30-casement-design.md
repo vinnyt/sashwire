@@ -261,6 +261,14 @@ emphasis on individual windows rather than the desktop supports it.
 - CLI and app come from the same bundle, but a Sparkle update can leave a
   running old app with a new CLI, or the reverse. On mismatch the CLI
   says so in one line and tells the user how to recover.
+- Protocol 2: the CLI numbers its requests from 1 in each run, and the
+  app echoes the number in its reply, or in the `error` refusing the
+  request. After the handshake every error names exactly one id:
+  `requestID` for a refused list, apps, launch or menu request,
+  `windowID` for a refused `show`, `resize` or input, or a share's
+  end. The CLI drops a reply or error naming nothing it waits for; an
+  error with neither ends the run. Nothing is held while a launch
+  waits. Bodies ignore unknown keys.
 
 Wire format:
 
@@ -273,6 +281,11 @@ frame  (0x07): windowID UInt32, sequence UInt64, width UInt32, height UInt32,
                bytesPerRow UInt32, rectCount UInt16, rects (x,y,w,h UInt32 each),
                pixels (height × bytesPerRow bytes, BGRA8)
 clientInfo (0x0F): JSON { sshClient: String? }, a display label only
+listRequest (0x02), appsRequest (0x10): JSON { requestID }
+launch, menuRequest, listReply, appsReply, launchReply, menuReply:
+               JSON of the type's payload struct, plus requestID
+error  (0x0E): JSON { code, message }, plus requestID or windowID
+raise  (0x13): JSON { windowID }
 others: body is JSON of the type's payload struct
 ```
 

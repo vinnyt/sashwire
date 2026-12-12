@@ -23,9 +23,9 @@ import SashwireCore
 // window not shown, changes nothing: its pane moved on meanwhile.
 extension ShowFlow {
     /// Acts on `message` from the app, as the table above says. A reply
-    /// takes off the request its id names (`takeAnswer(_:_:)`), and a
-    /// launch's answer sends what was held behind it; it is then acted on
-    /// when that request asked for what it brings, and dropped otherwise.
+    /// takes off the request its id names (`PickerRequests.answered(_:)`);
+    /// it is then acted on when that request asked for what it brings, and
+    /// dropped otherwise.
     /// After the handshake every error the app sends names a request or a
     /// window, so one with neither, from a broken app, ends the run: it is
     /// never taken as a window's. Other messages change nothing.
@@ -34,19 +34,19 @@ extension ShowFlow {
     {
         switch message {
         case .listReply(let id, let apps):
-            guard await takeAnswer(id, &state) == .list else {
+            guard state.requests.answered(id) == .list else {
                 return
             }
 
             try await windowsListed(apps, &state)
         case .appsReply(let id, let apps):
-            guard await takeAnswer(id, &state) == .apps else {
+            guard state.requests.answered(id) == .apps else {
                 return
             }
 
             try await appsListed(apps, &state)
         case .launchReply(let id, let app):
-            guard case .launch(let target)? = await takeAnswer(id, &state) else {
+            guard case .launch(let target)? = state.requests.answered(id) else {
                 return
             }
 
@@ -66,7 +66,7 @@ extension ShowFlow {
     {
         switch reply.key {
         case .request(let id)?:
-            guard let kind = await takeAnswer(id, &state) else {
+            guard let kind = state.requests.answered(id) else {
                 return
             }
 

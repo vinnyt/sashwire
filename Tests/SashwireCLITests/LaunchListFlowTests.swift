@@ -175,14 +175,14 @@ struct LaunchListFlowTests {
             Rig.screen(WindowPicker()),
         ]
         #expect(terminal.written == writes.map { Data($0.utf8) })
-        // The window list's request was held until the launch's answer.
+        // The window list's request went out at once.
         #expect(
             await Self.sent(fake, state) == [.appsRequest(1), Self.launchNotes(2), .listRequest(3)])
         flow.stopTicker(&state)
     }
 
-    @Test("nothing else is sent while a launch waits")
-    func oneRequestAtATime() async throws {
+    @Test("the window list's request goes out while a launch waits")
+    func listSentWhileLaunchWaits() async throws {
         let fake = FakeLink([], then: .staysOpen)
         let terminal = FakeTerminal(.size(ShowRig.fullSize))
         let (flow, start) = Self.steps(over: fake, in: terminal)
@@ -200,13 +200,16 @@ struct LaunchListFlowTests {
         await state.inbox.post(.inputClosed)
         await PickerFlowTests.loop(flow, &state)
 
-        #expect(await Self.sent(fake, state) == [.appsRequest(1), Self.launchNotes(2)])
+        #expect(
+            await Self.sent(fake, state) == [
+                .appsRequest(1), Self.launchNotes(2), .listRequest(3), .appsRequest(4),
+            ])
         let reopened = Data(Self.screen(LaunchPicker()).utf8)
         #expect(terminal.written.last == reopened)
 
-        // The launch's answer, an error the new list isn't waiting for:
-        // what was held goes out, oldest first. Each took its id when held;
-        // the tick asked nothing, as the list was already held.
+        // The launch's answer, an error the new list isn't waiting for,
+        // sends nothing more; the tick asked nothing, as the window list's
+        // request waited.
         await state.inbox.post(.server(.error(Self.failure.keyed(.request(2)))))
         await state.inbox.post(.inputClosed)
         await PickerFlowTests.loop(flow, &state)
