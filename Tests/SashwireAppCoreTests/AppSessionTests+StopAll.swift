@@ -15,11 +15,13 @@ extension AppSessionTests {
     // Uses `Input`'s points and presses.
     @Suite("App session: stopping from the menu", .timeLimit(.minutes(1)))
     struct StopAll {
-        static let stoppedAtMac = Message.error(SessionReplies.stoppedAtMac)
+        // What the CLI is told about window 42's share.
+        static let stoppedAtMac = Message.error(SessionReplies.stoppedAtMac.keyed(.window(42)))
 
-        static let windowClosed = Message.error(SessionReplies.windowClosed)
+        static let windowClosed = Message.error(SessionReplies.windowClosed.keyed(.window(42)))
 
-        static let remoteViewingOff = Message.error(SessionReplies.remoteViewingOff)
+        static let remoteViewingOff = Message.error(
+            SessionReplies.remoteViewingOff.keyed(.window(42)))
 
         // What the session lists: window 42.
         static let listReply = Message.listReply(

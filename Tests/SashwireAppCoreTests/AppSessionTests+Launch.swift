@@ -102,7 +102,10 @@ extension AppSessionTests {
 
             await Self.serve(rig, untilSent: 2)
 
-            #expect(rig.connection.sent == [.hello(.current), .error(SessionReplies.noSuchApp)])
+            #expect(
+                rig.connection.sent == [
+                    .hello(.current), .error(SessionReplies.noSuchApp.keyed(.request(1))),
+                ])
             #expect(rig.launcher.opened.isEmpty)
         }
 
@@ -135,7 +138,10 @@ extension AppSessionTests {
 
             await Self.serve(rig, untilSent: 2)
 
-            #expect(rig.connection.sent == [.hello(.current), .error(SessionReplies.noSuchApp)])
+            #expect(
+                rig.connection.sent == [
+                    .hello(.current), .error(SessionReplies.noSuchApp.keyed(.request(1))),
+                ])
             #expect(rig.launcher.opened.isEmpty)
         }
 
@@ -151,7 +157,9 @@ extension AppSessionTests {
             await rig.session.run()
 
             #expect(
-                rig.connection.sent == [.hello(.current), .error(SessionReplies.remoteViewingOff)])
+                rig.connection.sent == [
+                    .hello(.current), .error(SessionReplies.remoteViewingOff.keyed(.request(1))),
+                ])
             #expect(rig.log.events == [.started, .ended(.peerClosed)])
             #expect(rig.scanner.callCount == 0)
             #expect(rig.launcher.opened.isEmpty)
@@ -165,7 +173,9 @@ extension AppSessionTests {
 
             await Self.serve(rig, untilSent: 2)
 
-            #expect(rig.connection.sent.last == .error(SessionReplies.couldNotStart("Notes")))
+            #expect(
+                rig.connection.sent.last
+                    == .error(SessionReplies.couldNotStart("Notes").keyed(.request(1))))
             #expect(rig.launcher.opened == [Fixtures.notesBundle.url])
         }
 
@@ -212,7 +222,9 @@ extension AppSessionTests {
                 sleeper.recorded
                     == [LaunchRunner.openLimit] + Array(repeating: .milliseconds(250), count: 40))
             #expect(catalog.callCount == 41)
-            #expect(rig.connection.sent.last == .error(SessionReplies.noWindowYet("Notes")))
+            #expect(
+                rig.connection.sent.last
+                    == .error(SessionReplies.noWindowYet("Notes").keyed(.request(1))))
             #expect(rig.log.events == [.started, .ended(.peerClosed)])
         }
 
@@ -231,7 +243,10 @@ extension AppSessionTests {
             rig.connection.hangUp()
             await served
 
-            #expect(rig.connection.sent == [.hello(.current), .error(SessionReplies.launchBusy)])
+            #expect(
+                rig.connection.sent == [
+                    .hello(.current), .error(SessionReplies.launchBusy.keyed(.request(2))),
+                ])
             #expect(rig.launcher.opened == [Fixtures.notesBundle.url])
             #expect(rig.scanner.callCount == 1)
         }
@@ -289,7 +304,8 @@ extension AppSessionTests {
 
             #expect(
                 rig.connection.attempted == [
-                    .hello(.current), .error(SessionReplies.couldNotStart("Notes")),
+                    .hello(.current),
+                    .error(SessionReplies.couldNotStart("Notes").keyed(.request(1))),
                 ])
             #expect(rig.connection.sent == [.hello(.current)])
             #expect(rig.log.events == [.started, .ended(.ioError)])
@@ -309,7 +325,10 @@ extension AppSessionTests {
             await Self.serve(rig, untilSent: 2)
 
             let reply = try #require(Self.errorReply(in: rig.connection.sent.last))
-            #expect(reply == SessionReplies.couldNotStart(InstalledAppList.name(of: hostile)))
+            #expect(
+                reply
+                    == SessionReplies.couldNotStart(InstalledAppList.name(of: hostile)).keyed(
+                        .request(1)))
             #expect(reply.message.utf8.count <= WireLimits.maxStringBytes)
             _ = try WireEncoder.encode(.error(reply))
         }

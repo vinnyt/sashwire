@@ -129,7 +129,7 @@ struct AppSessionTests {
 
         await rig.session.run()
 
-        #expect(rig.connection.sent == [.hello(.current), .error(reply)])
+        #expect(rig.connection.sent == [.hello(.current), .error(reply.keyed(.request(1)))])
     }
 
     @Test("a reply that can't be sent ends the session as an I/O error")
@@ -156,7 +156,10 @@ struct AppSessionTests {
 
         await rig.session.run()
 
-        #expect(rig.connection.sent == [.hello(.current), .error(Self.setupNeeded)])
+        #expect(
+            rig.connection.sent == [
+                .hello(.current), .error(Self.setupNeeded.keyed(missingAt.key)),
+            ])
         #expect(rig.log.events.filter { $0 == .permissionMissing(.screenRecording) }.count == 1)
     }
 
@@ -200,11 +203,11 @@ struct AppSessionTests {
     @Test(
         "a request this version doesn't serve is refused and the session goes on",
         arguments: [
-            Message.menuRequest(1, windowID: 42),
-            .menuPress(MenuPress(windowID: 42, index: 0)),
+            (Message.menuRequest(1, windowID: 42), ErrorKey.request(1)),
+            (.menuPress(MenuPress(windowID: 42, index: 0)), .window(42)),
         ]
     )
-    func unsupportedRequest(request: Message) async {
+    func unsupportedRequest(request: Message, key: ErrorKey) async {
         let rig = Rig([request, .listRequest(2)])
 
         await rig.session.run()
@@ -212,7 +215,7 @@ struct AppSessionTests {
         let apps = CatalogFilter.apps(from: [Fixtures.w42], excludingBundleID: Fixtures.ownBundleID)
         #expect(
             rig.connection.sent == [
-                .hello(.current), .error(Self.unsupported), .listReply(2, apps),
+                .hello(.current), .error(Self.unsupported.keyed(key)), .listReply(2, apps),
             ])
     }
 
@@ -328,6 +331,16 @@ extension AppSessionTests {
     // A request, and the check that finds Screen Recording missing for it.
     enum MissingAt: CaseIterable, Sendable {
         case listPermission, showPermission, listCatalog, showCatalog, showReader, showCapture
+
+        // What the refusal names: list request 1, or window 42 for a show.
+        var key: ErrorKey {
+            switch self {
+            case .listPermission, .listCatalog:
+                .request(1)
+            case .showPermission, .showCatalog, .showReader, .showCapture:
+                .window(42)
+            }
+        }
 
         // A session whose one request is refused at this check.
         func rig() -> Rig {

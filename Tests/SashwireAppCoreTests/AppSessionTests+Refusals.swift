@@ -13,7 +13,10 @@ extension AppSessionTests {
     @Suite("App session: permission refusals", .timeLimit(.minutes(1)))
     struct Refusals {
         static let missing = SessionEvent.permissionMissing(.screenRecording)
-        static let refusal = Message.error(SessionReplies.setupNeeded)
+        // The refusal of request `id` while setup is unfinished.
+        static func refusal(_ id: RequestID) -> Message {
+            .error(SessionReplies.setupNeeded.keyed(.request(id)))
+        }
 
         // How many times `log` says Screen Recording is missing.
         static func missingCount(in log: RecordingLog) -> Int {
@@ -34,7 +37,7 @@ extension AppSessionTests {
 
             await rig.session.run()
 
-            #expect(rig.connection.sent == [.hello(.current), Self.refusal, Self.refusal])
+            #expect(rig.connection.sent == [.hello(.current), Self.refusal(1), Self.refusal(2)])
             #expect(rig.log.events == [.started, Self.missing, .ended(.peerClosed)])
         }
 
@@ -57,7 +60,7 @@ extension AppSessionTests {
 
             await rig.session.run()
 
-            #expect(rig.connection.sent == [.hello(.current), Self.refusal, Self.refusal])
+            #expect(rig.connection.sent == [.hello(.current), Self.refusal(1), Self.refusal(2)])
             #expect(rig.log.events == [.started, Self.missing, .ended(.peerClosed)])
         }
 
@@ -76,7 +79,7 @@ extension AppSessionTests {
                 from: [Fixtures.w42], excludingBundleID: Fixtures.ownBundleID)
             #expect(
                 rig.connection.sent == [
-                    .hello(.current), Self.refusal, .listReply(2, apps), Self.refusal,
+                    .hello(.current), Self.refusal(1), .listReply(2, apps), Self.refusal(3),
                 ])
             #expect(rig.log.events == [.started, Self.missing, Self.missing, .ended(.peerClosed)])
         }
@@ -92,8 +95,9 @@ extension AppSessionTests {
 
             #expect(
                 rig.connection.sent == [
-                    .hello(.current), Self.refusal, .error(SessionReplies.unsupported),
-                    Self.refusal,
+                    .hello(.current), Self.refusal(1),
+                    .error(SessionReplies.unsupported.keyed(.request(2))),
+                    Self.refusal(3),
                 ])
             #expect(Self.missingCount(in: rig.log) == 1)
         }
@@ -112,7 +116,7 @@ extension AppSessionTests {
             rig.connection.hangUp()
             await served
 
-            #expect(rig.connection.sent == [.hello(.current), Self.refusal, Self.refusal])
+            #expect(rig.connection.sent == [.hello(.current), Self.refusal(1), Self.refusal(1)])
             #expect(
                 rig.log.events == [
                     .started, Self.missing, .sharing(windowID: 42), Self.missing,
@@ -139,7 +143,7 @@ extension AppSessionTests {
             rig.connection.hangUp()
             await served
 
-            #expect(rig.connection.sent == [.hello(.current), Self.refusal, Self.refusal])
+            #expect(rig.connection.sent == [.hello(.current), Self.refusal(1), Self.refusal(3)])
             #expect(rig.log.events == [.started, Self.missing, Self.missing, .ended(.peerClosed)])
         }
 
@@ -161,7 +165,7 @@ extension AppSessionTests {
             rig.connection.push(.show(Rig.pane))
             await rig.log.wait(for: .sharing(windowID: 42))
 
-            let refusal = Message.error(SessionReplies.remoteViewingOff)
+            let refusal = Message.error(SessionReplies.remoteViewingOff.keyed(.window(42)))
             #expect(rig.connection.sent == [.hello(.current), refusal])
             #expect(rig.capture.started.map(\.windowID) == [42])
             #expect(await rig.registry.current().count == 1)

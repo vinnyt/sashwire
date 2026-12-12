@@ -11,7 +11,9 @@ extension AppSessionTests {
     // and the session ending before the launch has its answer.
     @Suite("App session: launch limits", .timeLimit(.minutes(1)))
     struct LaunchLimits {
-        static let couldNotStart = Message.error(SessionReplies.couldNotStart("Notes"))
+        // Launch 1's answer: Notes couldn't start.
+        static let couldNotStart = Message.error(
+            SessionReplies.couldNotStart("Notes").keyed(.request(1)))
 
         // A session whose CLI asks to launch Notes, found in the scan, and
         // stays connected.
@@ -91,7 +93,9 @@ extension AppSessionTests {
 
             await Launch.serve(rig, untilSent: 2)
 
-            #expect(rig.connection.sent.last == .error(SessionReplies.noWindowYet("Notes")))
+            #expect(
+                rig.connection.sent.last
+                    == .error(SessionReplies.noWindowYet("Notes").keyed(.request(1))))
             #expect(sleeper.recorded == [LaunchRunner.openLimit, LaunchRunner.checkInterval])
             #expect(rig.catalog.callCount == 1)
         }

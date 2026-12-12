@@ -113,7 +113,9 @@ extension AppSessionTests {
             let rig = Rig([.show(Rig.pane), .resize(empty)], then: .staysOpen)
             async let served: Void = rig.session.run()
 
-            await rig.connection.waitForSent { $0.contains(.error(Show.emptyPane)) }
+            await rig.connection.waitForSent {
+                $0.contains(.error(Show.emptyPane.keyed(.window(42))))
+            }
 
             let stream = try rig.firstStart().stream
             #expect(stream.applied.isEmpty)
@@ -144,7 +146,7 @@ extension AppSessionTests {
                 reader: [.window(Rig.start), answer])
             async let served: Void = rig.session.run()
 
-            await rig.connection.waitForSent { $0.contains(.error(reply)) }
+            await rig.connection.waitForSent { $0.contains(.error(reply.keyed(.window(42)))) }
 
             #expect(try rig.firstStart().stream.applied.isEmpty)
             #expect(await rig.registry.current().isEmpty)
@@ -161,7 +163,7 @@ extension AppSessionTests {
             async let served: Void = rig.session.run()
 
             await rig.connection.waitForSent {
-                $0.contains(.error(AppSessionTests.Ending.captureStopped))
+                $0.contains(.error(AppSessionTests.Ending.captureStopped.keyed(.window(42))))
             }
 
             #expect(try rig.firstStart().stream.stopCount == 1)
@@ -236,7 +238,9 @@ extension AppSessionTests {
             connection.hangUp()
             await served
 
-            #expect(!connection.attempted.contains(.error(AppSessionTests.Ending.windowClosed)))
+            #expect(
+                !connection.attempted.contains(
+                    .error(AppSessionTests.Ending.windowClosed.keyed(.window(42)))))
             #expect(rig.log.events.filter { $0 == .stoppedSharing(windowID: 42) }.count == 1)
             #expect(try rig.firstStart().stream.stopCount == 1)
         }

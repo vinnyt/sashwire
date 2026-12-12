@@ -23,6 +23,8 @@ import SashwireCore
 /// answers other requests meanwhile; one launch waits at a time, and
 /// another is refused while it does.
 ///
+/// After the handshake every error names what it answers (`ErrorKey`): a
+/// refused request its id, a refusal or end about a window that window.
 /// A request this version doesn't serve gets `.unsupported` and the
 /// session goes on; a message only the app sends ends it as a protocol
 /// error, and so do bytes that break the protocol (`WireError`; a hello of
@@ -199,17 +201,25 @@ public final class AppSession: Sendable {
     private func handle(_ message: Message) async -> SessionEnd? {
         switch message {
         case .listRequest(let id):
-            return await reply(await gated { await listing(id) })
+            return await reply(await gated(id) { await listing(id) })
         case .show(let pane):
-            return await answer { () async throws(Refusal) in try await shares.show(pane) }
+            return await answer(keyedTo: .window(pane.windowID)) { () async throws(Refusal) in
+                try await shares.show(pane)
+            }
         case .resize(let pane):
-            return await answer { () async throws(Refusal) in try await shares.resize(pane) }
+            return await answer(keyedTo: .window(pane.windowID)) { () async throws(Refusal) in
+                try await shares.resize(pane)
+            }
         case .appsRequest(let id):
-            return await reply(await gated { await installedApps(id) })
+            return await reply(await gated(id) { await installedApps(id) })
         case .launch(let id, let target):
-            return await answer { () async throws(Refusal) in try await launch(target, id) }
-        case .menuRequest, .menuPress:
-            return await reply(.error(SessionReplies.unsupported))
+            return await answer(keyedTo: .request(id)) { () async throws(Refusal) in
+                try await launch(target, id)
+            }
+        case .menuRequest(let id, _):
+            return await reply(.error(SessionReplies.unsupported.keyed(.request(id))))
+        case .menuPress(let press):
+            return await reply(.error(SessionReplies.unsupported.keyed(.window(press.windowID))))
         case .clientInfo, .hide, .input, .raise:
             return await follow(message)
         case .hello, .listReply, .appsReply, .launchReply, .frame, .status, .menuReply, .error:
@@ -238,12 +248,12 @@ public final class AppSession: Sendable {
     }
 
     // What `request` answers once setup is finished; until then
-    // `setupNeeded`, and `request` doesn't run.
-    private func gated(_ request: () async -> Message) async -> Message {
+    // `setupNeeded`, refusing request `id`, and `request` doesn't run.
+    private func gated(_ id: RequestID, _ request: () async -> Message) async -> Message {
         do throws(Refusal) {
             try gate.require()
         } catch {
-            return .error(error.reply)
+            return .error(error.reply.keyed(.request(id)))
         }
 
         return await request()
@@ -256,7 +266,7 @@ public final class AppSession: Sendable {
             return .listReply(
                 id, CatalogFilter.apps(from: windows, excludingBundleID: dependencies.ownBundleID))
         } catch {
-            return .error(SessionReplies.listing(error))
+            return .error(SessionReplies.listing(error).keyed(.request(id)))
         }
     }
 
@@ -294,14 +304,16 @@ public final class AppSession: Sendable {
     }
 
     // Runs `request`, which answers by acting, so going ahead is its
-    // success; a refusal is answered with its reply.
-    private func answer(_ request: () async throws(Refusal) -> Void) async -> SessionEnd? {
+    // success; a refusal is answered with its reply, about `key`.
+    private func answer(
+        keyedTo key: ErrorKey, _ request: () async throws(Refusal) -> Void
+    ) async -> SessionEnd? {
         do throws(Refusal) {
             try await request()
             await state.requestSucceeded()
             return nil
         } catch {
-            return await reply(.error(error.reply))
+            return await reply(.error(error.reply.keyed(key)))
         }
     }
 
@@ -315,14 +327,15 @@ public final class AppSession: Sendable {
     }
 
     // An answer that isn't an error is a success. A refusal because setup
-    // isn't finished is noted, so setup can ask for what it lacks.
+    // isn't finished, whatever it names, is noted, so setup can ask for
+    // what it lacks.
     private func note(_ answer: Message) async {
         guard case .error(let refusal) = answer else {
             await state.requestSucceeded()
             return
         }
 
-        if refusal == SessionReplies.setupNeeded {
+        if refusal.unkeyed == SessionReplies.setupNeeded {
             await gate.noteRefusal()
         }
     }

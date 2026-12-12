@@ -68,7 +68,7 @@ struct ShareController: Sendable {
         }
 
         guard dependencies.settings.remoteViewing() == .allowed else {
-            return await refuseInput(SessionReplies.remoteViewingOff, by: share.input)
+            return await refuseInput(SessionReplies.remoteViewingOff, by: share)
         }
 
         guard gate.isFinished else {
@@ -230,45 +230,45 @@ struct ShareController: Sendable {
     }
 
     // Stops share `shareID`, whose capture ended on its own or which the
-    // Mac stopped, then tells the CLI why with `reply`. Nothing happens if
-    // the share was already stopped, so a later share is never touched.
+    // Mac stopped, then tells the CLI why with `reply`, about the share's
+    // window. Nothing happens if the share was already stopped, so a later
+    // share is never touched.
     private func endShare(_ shareID: UInt64, telling reply: ErrorReply) async {
         guard let share = await state.take(.share(shareID)) else {
             return
         }
 
         await stop(share)
-        if await connection.deliver(.error(reply)) == .failed {
+        if await connection.deliver(.error(reply.keyed(.window(share.windowID)))) == .failed {
             await state.finish(.ioError)
         }
     }
 
-    // Releases what `injector` holds, then sends `refusal` unless this run
-    // of refusals was already reported. The refused events can't release
-    // a key or button themselves, and one left held would make its next
-    // press a repeat, posted without a focus check. After the first
-    // refusal nothing is held, so releasing again posts nothing.
-    // `.ioError` when the refusal can't be sent.
-    private func refuseInput(_ refusal: ErrorReply, by injector: InputInjector) async
-        -> SessionEnd?
-    {
-        await injector.releaseHeld()
-        guard await injector.shouldReport() else {
+    // Releases what `share`'s input holds, then sends `refusal`, about the
+    // share's window, unless this run of refusals was already reported.
+    // The refused events can't release a key or button themselves, and
+    // one left held would make its next press a repeat, posted without a
+    // focus check. After the first refusal nothing is held, so releasing
+    // again posts nothing. `.ioError` when the refusal can't be sent.
+    private func refuseInput(_ refusal: ErrorReply, by share: ActiveShare) async -> SessionEnd? {
+        await share.input.releaseHeld()
+        guard await share.input.shouldReport() else {
             return nil
         }
 
-        return await connection.deliver(.error(refusal)) == .sent ? nil : .ioError
+        let keyed = Message.error(refusal.keyed(.window(share.windowID)))
+        return await connection.deliver(keyed) == .sent ? nil : .ioError
     }
 
     // Input came for window `windowID` while setup isn't finished: a
     // permission went during the share. Stops the share, which releases
     // every key and button its input holds first, then notes the refusal
-    // for setup and sends it. Input that follows finds no share and is
-    // dropped. `.ioError` when the refusal can't be sent.
+    // for setup and sends it, about that window. Input that follows finds
+    // no share and is dropped. `.ioError` when the refusal can't be sent.
     private func stopUnfinished(_ windowID: UInt32) async -> SessionEnd? {
         await stopSharing(.window(windowID))
         await gate.noteRefusal()
-        let refusal = Message.error(SessionReplies.setupNeeded)
+        let refusal = Message.error(SessionReplies.setupNeeded.keyed(.window(windowID)))
         return await connection.deliver(refusal) == .sent ? nil : .ioError
     }
 
