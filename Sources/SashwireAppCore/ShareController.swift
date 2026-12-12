@@ -86,6 +86,21 @@ struct ShareController: Sendable {
         return nil
     }
 
+    // Raises window `windowID` and confirms it focused, as before a key
+    // (`InputInjector.raise()`), posting nothing. It acts only under
+    // input's gates: if the session shares the window, remote viewing is
+    // on and setup is finished. Otherwise it does nothing: unlike input,
+    // a raise is never refused and stops no share, and it gets no reply.
+    func raise(_ windowID: UInt32) async {
+        guard let share = await state.share(of: windowID),
+            dependencies.settings.remoteViewing() == .allowed, gate.isFinished
+        else {
+            return
+        }
+
+        _ = await share.input.raise()
+    }
+
     // MARK: - Starting a share
 
     // Starts capturing the planned window, adds it to the registry and

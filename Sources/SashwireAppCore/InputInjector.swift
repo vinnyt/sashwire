@@ -47,6 +47,9 @@ import SashwireCore
 /// repeat: check ─ focused ─▶ post; not ─▶ drop (the key stays held)
 /// ```
 ///
+/// `raise()`, for the CLI's `raise`, takes a press's steps within the
+/// same budget, and posts nothing.
+///
 /// `stop()` releases every key and button held, once; from then on all
 /// input is dropped. `releaseHeld()` releases them and goes on taking
 /// input; both may first ask the window server, waiting for the main
@@ -175,6 +178,18 @@ actor InputInjector {
         dependencies.poster.post(inputs)
         isReportArmed = true
         return .posted
+    }
+
+    /// Raises the window and confirms it focused, taking a press's focus
+    /// steps within `focusBudget`, and posts nothing: nil once it is
+    /// focused, otherwise why not. Reporting stays as it is.
+    func raise() async -> DropReason? {
+        guard !isStopped else {
+            return .stopped
+        }
+
+        let deadline = dependencies.clock.now() + Self.focusBudget
+        return await focusRefusal(taking: FocusCheck.untilFocused.steps, by: deadline)
     }
 
     /// Releases everything held, then drops all later input. Stopping

@@ -7,10 +7,12 @@ import SashwireCore
 /// `refusalHold` has passed, or at once if `HeldRefusals` is full. An
 /// allowed peer must answer with a `hello` of the same protocol version;
 /// then the session answers `listRequest`, `appsRequest`, `clientInfo`,
-/// `show`, `resize`, `hide` and `launch`. It shares any number of windows,
-/// one share each (a `show` of a window it shares is that share's
-/// `resize`), sends each one's frames and posts the CLI's `input` into the
-/// window it names, one event at a time. Only a share's newest frame waits
+/// `show`, `resize`, `hide` and `launch`, and accepts `raise`, which gets
+/// no reply. It shares any number of windows, one share each (a `show` of
+/// a window it shares is that share's `resize`), sends each one's frames
+/// and posts the CLI's `input` into the window it names, one event at a
+/// time. A `raise` brings a shared window forward and confirms its focus,
+/// as before a key, posting nothing. Only a share's newest frame waits
 /// to be sent, so a slow CLI skips frames rather than queueing them.
 ///
 /// Nothing is served until Sashwire's setup at the Mac is finished
@@ -18,10 +20,15 @@ import SashwireCore
 /// window list, `show`, the installed apps and `launch` are refused with
 /// `setupNeeded`, and nothing is listed, scanned, captured or opened;
 /// input stops its window's share. A `show` or `launch` while remote
-/// viewing is off is refused for that first. A launched app is started and
-/// its first window waited for (`LaunchRunner`) as a session task, so the
-/// session answers other requests meanwhile; one launch waits at a time,
-/// and another is refused while it does.
+/// viewing is off is refused for that first. A `show` of a window the
+/// session already shares is that share's `resize` and, like a resize,
+/// goes through no gate. A `raise` passes input's gates but is never
+/// refused: it is ignored for a window the session doesn't share, while
+/// remote viewing is off and until setup is finished, and stops no share.
+/// A launched app is started and its first window waited for
+/// (`LaunchRunner`) as a session task, so the session answers other
+/// requests meanwhile; one launch waits at a time, and another is refused
+/// while it does.
 ///
 /// After the handshake every error names what it answers (`ErrorKey`): a
 /// refused request its id, a refusal or end about a window that window.
@@ -236,9 +243,8 @@ public final class AppSession: Sendable {
             await shares.hide(windowID)
         case .input(let event):
             return await shares.input(event)
-        case .raise:
-            // Accepted and does nothing yet.
-            break
+        case .raise(let windowID):
+            await shares.raise(windowID)
         default:
             // Never: `handle(_:)` answers the rest, or ends the session.
             return .protocolError
