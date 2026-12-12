@@ -51,9 +51,11 @@ public struct Placement: Equatable, Sendable {
 /// A session's one pane fills the terminal; its frame comes from the
 /// session's layout (`ShowState.paneFrame(in:)`).
 public enum ShowGeometry {
-    /// One cell's size: the terminal's pixels over its cells, rounded
-    /// down. `nil` when either count is not positive or a side comes to
-    /// less than a pixel, as when an SSH terminal reports 0 pixels.
+    /// One cell's size: `pixelWidth` × `pixelHeight` pixels over
+    /// `columns` × `rows` cells, rounded down. They are the terminal's, or
+    /// a pane's content's (`PaneFrame.contentPixels` over its `content`).
+    /// `nil` when either count is not positive or a side comes to less
+    /// than a pixel, as when an SSH terminal reports 0 pixels.
     public static func cellSize(columns: Int, rows: Int, pixelWidth: Int, pixelHeight: Int)
         -> CellSize?
     {

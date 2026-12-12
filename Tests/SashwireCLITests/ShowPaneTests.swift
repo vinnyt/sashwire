@@ -1,4 +1,5 @@
 import SashwireCore
+import SashwireTestSupport
 import Testing
 
 @testable import SashwireCLI
@@ -54,20 +55,21 @@ struct ShowPaneTests {
     }
 
     // No run splits its layout until increment 3; the test does, to show
-    // the size follows the focused pane, not the terminal.
+    // the size follows the focused pane, not the terminal or the first
+    // pane. The split focuses the new pane; the session's focus moves too.
     @Test("the pane size is the focused pane's content")
-    func paneSize() {
+    func paneSize() throws {
+        let band = try #require(ImageBand(index: 1))
         var state = state
         let whole = state.paneSize(windowID: 42, in: PaneFixtures.terminal)
         let split = state.layout.split(.right, newPane: PaneID(2), in: PaneFixtures.terminal)
-        let refocused = state.layout.focus(ShowPane.firstID)
+        state.focusedPane = ShowPane(id: PaneID(2), images: band)
 
         #expect(whole == ShowRig.pane)
         #expect(split == .split)
-        #expect(refocused)
         #expect(
             state.paneSize(windowID: 42, in: PaneFixtures.terminal)
-                == PaneSize(windowID: 42, pixelWidth: 390, pixelHeight: 460))
+                == PaneSize(windowID: 42, pixelWidth: 400, pixelHeight: 460))
     }
 
     @Test("the one pane's canvas fills the terminal")
@@ -75,18 +77,19 @@ struct ShowPaneTests {
         #expect(state.canvas(in: PaneFixtures.terminal) == PaneCanvas.whole(columns: 80, rows: 24))
     }
 
-    // As for the pane size, the test splits the layout.
+    // As for the pane size, the test splits the layout and focuses the new
+    // pane.
     @Test("the canvas is the focused pane's")
-    func canvasFocused() {
+    func canvasFocused() throws {
+        let band = try #require(ImageBand(index: 1))
         var state = state
         let split = state.layout.split(.right, newPane: PaneID(2), in: PaneFixtures.terminal)
-        let refocused = state.layout.focus(ShowPane.firstID)
+        state.focusedPane = ShowPane(id: PaneID(2), images: band)
 
         #expect(split == .split)
-        #expect(refocused)
         #expect(
             state.canvas(in: PaneFixtures.terminal)
-                == PaneCanvas(PaneFixtures.left, in: PaneFixtures.terminal))
+                == PaneCanvas(PaneFixtures.right, in: PaneFixtures.terminal))
     }
 
     @Test("a focused pane the layout lacks has a canvas with no cells")
@@ -107,15 +110,25 @@ struct ShowPaneTests {
     }
 
     // With a frame on screen, whose ids it could have deleted one by one.
-    @Test("a pane filling the terminal clears every image, as 1.1 does")
-    func clearsAll() {
-        var state = state
+    // A session's one pane fills the terminal at any size it measures,
+    // even one of no columns or no rows.
+    @Test(
+        "a pane filling the terminal clears every image, as 1.1 does",
+        arguments: [(0, 0), (1, 1), (80, 0), (0, 24), (80, 24)])
+    func clearsAll(columns: Int, rows: Int) throws {
+        let size = TerminalWindowSize(
+            rows: rows, columns: columns, pixelWidth: columns * 10, pixelHeight: rows * 20)
+        let (flow, fresh) = ShowRig.steps(in: FakeTerminal(.size(size)))
+        var state = fresh
+        let terminal = try flow.measure(&state)
         state.shown = Self.shown(
             sent: ShowFlowLoopTests.frame(1), at: ShowFlowLoopTests.fullPlacement)
         let pane = state.focusedPane
+        let canvas = state.canvas(in: terminal)
 
-        #expect(pane.clearing(on: .whole(columns: 80, rows: 24)) == .all)
-        #expect(pane.clearing(on: state.canvas(in: PaneFixtures.terminal)) == .all)
+        #expect(canvas.fillsTerminal)
+        #expect(pane.clearing(on: .whole(columns: columns, rows: rows)) == .all)
+        #expect(pane.clearing(on: canvas) == .all)
     }
 
     @Test("a pane beside another clears the ids of the frame it drew last")

@@ -95,14 +95,14 @@ struct ShowRig {
     }
 
     // A show that a test drives a step at a time rather than through
-    // `run`: its flow, in a 24 × 80 terminal, over `fake`, and the state it
-    // starts from, showing no window yet.
+    // `run`: its flow, in `terminal`, 24 × 80 unless a test says, over
+    // `fake`, and the state it starts from, showing no window yet.
     static func steps(
         over fake: FakeLink = FakeLink([], then: .staysOpen),
-        sleeper: FakeSleeper = FakeSleeper(.never)
+        sleeper: FakeSleeper = FakeSleeper(.never),
+        in terminal: FakeTerminal = FakeTerminal(.size(fullSize))
     ) -> (ShowFlow, ShowState) {
         let link = AppLink(fake)
-        let terminal = FakeTerminal(.size(fullSize))
         let stopwatch = FakeStopwatch()
         let state = ShowState(sender: LinkSender(link), stopwatch: stopwatch)
         let flow = ShowFlow(

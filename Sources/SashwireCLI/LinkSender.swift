@@ -18,14 +18,16 @@ import SashwireCore
 ///   `show` and `hide` always go: the session waits for a request's
 ///   answer, and the app must know what is shown. They are few, one a
 ///   key press at most.
-/// - a resize always goes in, and one waits per window: a newer one
-///   takes the place of its window's waiting resize, wherever the queue
-///   stands, unless a `show` or `hide` of that window waits after it.
-///   Then the newer one joins the end, behind them, so it never goes
-///   ahead of them and the app ends at the newer size.
+/// - a resize always goes in. A newer one takes the place of its
+///   window's last waiting resize, wherever the queue stands, unless a
+///   `show` or `hide` of that window waits after it. Then the newer one
+///   joins the end, behind them, so it never goes ahead of them and the
+///   app ends at the newer size. So one resize waits per window, plus
+///   one more behind each of that window's waiting shows and hides.
 ///
 ///     queue(m) --> waiting (pendingLimit, + held ups, + requests,
-///                           show and hide, + one resize per window)
+///                           show and hide, + a resize per window,
+///                           + one behind each of its shows and hides)
 ///              --> one send at a time
 actor LinkSender {
     /// Most messages that wait behind the one being sent: two whole

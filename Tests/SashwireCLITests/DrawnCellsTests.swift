@@ -109,15 +109,15 @@ struct DrawnCellsTests {
         #expect(DrawnCells(output, in: PaneFixtures.terminal).cells.isEmpty)
     }
 
-    // What the session sends that draws nothing: the status, cursor
-    // position and device attributes queries; the Kitty keyboard
-    // protocol's query, push and pop; and the private modes it sets and
-    // resets: mouse, focus and paste input (with Kitty keys and pixel
-    // mouse reports), updates, cursor visibility and autowrap.
+    // What the session sends that draws nothing: the status and device
+    // attributes queries; the Kitty keyboard protocol's query, push and
+    // pop; and the private modes it sets and resets: mouse, focus and
+    // paste input (with Kitty keys and pixel mouse reports), updates,
+    // cursor visibility and autowrap.
     @Test(
         "the session's queries and modes touch no cells",
         arguments: [
-            TerminalControl.statusQuery, "\u{1B}[6n", TerminalControl.deviceAttributesQuery,
+            TerminalControl.statusQuery, TerminalControl.deviceAttributesQuery,
             TerminalControl.keyboardQuery, TerminalControl.enableInput(ShowRig.kitty),
             TerminalControl.disableInput(ShowRig.kitty), TerminalControl.beginUpdate,
             TerminalControl.endUpdate, "\u{1B}[?25l\u{1B}[?25h", "\u{1B}[?7l\u{1B}[?7h",

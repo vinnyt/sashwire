@@ -81,10 +81,10 @@ private struct Screen {
     private static let shownLength = 40
 
     // Control sequences that draw nothing, which the session sends: the
-    // status (DSR 5), cursor position (DSR 6) and device attributes (DA1)
-    // queries, and the Kitty keyboard protocol's query and pop. Its push,
-    // `CSI > flags u`, is read apart, for its number.
-    private static let queries: Set<String> = ["5n", "6n", "c", "?u", "<u"]
+    // status (DSR 5) and device attributes (DA1) queries, and the Kitty
+    // keyboard protocol's query and pop. Its push, `CSI > flags u`, is
+    // read apart, for its number.
+    private static let queries: Set<String> = ["5n", "c", "?u", "<u"]
 
     // The private modes the session sets and resets that draw nothing:
     // autowrap (7), the cursor (25), mouse reports (1000, 1002, 1006,
@@ -305,11 +305,11 @@ private struct Screen {
         }
     }
 
-    // A joining character, such as a lone combining mark, VS16, an emoji
-    // modifier or a spacing mark: xterm, Ghostty and kitty join it to the
-    // cell left of the cursor, and kitty may join one at the first column
-    // to the last cell of the row above. The cursor stays. At the
-    // terminal's first cell there is none, so it touches nothing.
+    // A joining character (`joins(_:)`): one that extends a grapheme
+    // cluster, or takes no cells. xterm, Ghostty and kitty join it to the
+    // cell left of the cursor, and the cursor stays. At column 0 of a row
+    // below the first it joins the last cell of the row above, as kitty
+    // may; at the terminal's first cell there is none: it touches nothing.
     private mutating func join() {
         if cursor.column > 0 {
             touched.insert(DrawnCells.Cell(column: cursor.column - 1, row: cursor.row))

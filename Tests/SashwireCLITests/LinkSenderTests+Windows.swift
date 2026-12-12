@@ -101,5 +101,49 @@ extension LinkSenderTests {
                     Sender.message(0), Sender.resize(100), .hide(windowID: 42), Sender.resize(200),
                 ])
         }
+
+        // Only a show or hide after the waiting resize keeps it: one before
+        // it went ahead of it anyway.
+        @Test("a show queued before its window's waiting resize doesn't keep it")
+        func afterShow() async throws {
+            let (sender, fake) = Sender.sender(.heldAfter(0))
+            await sender.queue(Sender.message(0))
+            await fake.waitForAttempted { $0.count == 1 }
+
+            let shown = Message.show(PaneSize(windowID: 42, pixelWidth: 150, pixelHeight: 460))
+            for message in [shown, Sender.resize(100), Sender.resize(200)] {
+                await sender.queue(message)
+            }
+            let waitingCount = await sender.waitingCount
+            try #require(waitingCount == 2)
+            fake.releaseSends()
+            await fake.waitForSent { $0.count == 3 }
+
+            #expect(fake.sent == [Sender.message(0), shown, Sender.resize(200)])
+        }
+
+        // Only that window's show or hide keeps its waiting resize.
+        @Test("another window's hide doesn't keep a window's waiting resize")
+        func otherHide() async throws {
+            let (sender, fake) = Sender.sender(.heldAfter(0))
+            await sender.queue(Sender.message(0))
+            await fake.waitForAttempted { $0.count == 1 }
+
+            let messages = [
+                Sender.resize(100, window: 42), .hide(windowID: 41), Sender.resize(200, window: 42),
+            ]
+            for message in messages {
+                await sender.queue(message)
+            }
+            let waitingCount = await sender.waitingCount
+            try #require(waitingCount == 2)
+            fake.releaseSends()
+            await fake.waitForSent { $0.count == 3 }
+
+            #expect(
+                fake.sent == [
+                    Sender.message(0), Sender.resize(200, window: 42), .hide(windowID: 41),
+                ])
+        }
     }
 }
