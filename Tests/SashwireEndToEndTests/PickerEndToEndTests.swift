@@ -198,7 +198,7 @@ struct PickerEndToEndTests {
     static var drawing: Data {
         get throws {
             try #require(
-                FrameDrawing.whole(Rig.frame, at: Rig.placement))
+                FrameDrawing.whole(Rig.frame, at: Rig.placement, band: .lowest, clearing: .all))
         }
     }
 

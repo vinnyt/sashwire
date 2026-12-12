@@ -76,8 +76,9 @@ struct ShowState {
     /// Where the session's panes are drawn, and which has focus.
     var layout = PaneLayout(pane: ShowPane.firstID)
 
-    /// The pane with focus, which keys go to: the only pane.
-    var focusedPane = ShowPane(id: ShowPane.firstID)
+    /// The pane with focus, which keys go to: the only pane, which draws
+    /// with the lowest image ids, as 1.1 does.
+    var focusedPane = ShowPane(id: ShowPane.firstID, images: .lowest)
 
     /// Turns what the terminal sends while the picker is up into picker
     /// commands. The session makes it for the input modes the probe found.

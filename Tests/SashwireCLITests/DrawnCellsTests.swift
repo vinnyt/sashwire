@@ -25,6 +25,16 @@ struct DrawnCellsTests {
         return Data(cursor.utf8) + KittyGraphics.transmitAndPlace(image)
     }
 
+    // Reads `output`, which must make the reader record an issue whose
+    // comment contains `fragment`; any other issue fails the test.
+    private static func expectIssue(_ fragment: String, reading output: String) {
+        withKnownIssue {
+            _ = DrawnCells(output, in: PaneFixtures.terminal)
+        } matching: { issue in
+            issue.comments.contains { $0.rawValue.contains(fragment) }
+        }
+    }
+
     @Test("an image covers its columns and rows from the cursor")
     func image() {
         let drawn = DrawnCells(Self.drawing(Data([1, 2, 3])), in: PaneFixtures.terminal)
@@ -93,10 +103,86 @@ struct DrawnCellsTests {
     @Test("modes, colours and styles touch no cells")
     func noCells() {
         let output =
-            TerminalControl.enterSession + TerminalControl.beginUpdate + PickerText.SGR.reverse
-            + PickerText.SGR.reset + TerminalControl.endUpdate
+            TerminalControl.beginUpdate + PickerText.SGR.reverse + PickerText.SGR.reset
+            + TerminalControl.endUpdate
 
         #expect(DrawnCells(output, in: PaneFixtures.terminal).cells.isEmpty)
+    }
+
+    // What the session sends that draws nothing: the status, cursor
+    // position and device attributes queries; the Kitty keyboard
+    // protocol's query, push and pop; and the private modes it sets and
+    // resets: mouse, focus and paste input (with Kitty keys and pixel
+    // mouse reports), updates, cursor visibility and autowrap.
+    @Test(
+        "the session's queries and modes touch no cells",
+        arguments: [
+            TerminalControl.statusQuery, "\u{1B}[6n", TerminalControl.deviceAttributesQuery,
+            TerminalControl.keyboardQuery, TerminalControl.enableInput(ShowRig.kitty),
+            TerminalControl.disableInput(ShowRig.kitty), TerminalControl.beginUpdate,
+            TerminalControl.endUpdate, "\u{1B}[?25l\u{1B}[?25h", "\u{1B}[?7l\u{1B}[?7h",
+        ])
+    func drawsNothing(output: String) {
+        #expect(DrawnCells(output, in: PaneFixtures.terminal).cells.isEmpty)
+    }
+
+    // xterm's mode 1049 clears the alternate screen as it enters it, and
+    // leaving it brings the main screen back: either way every cell
+    // changes.
+    @Test(
+        "switching to or from the alternate screen touches every cell",
+        arguments: [
+            "\u{1B}[?1049h", "\u{1B}[?1049l", TerminalControl.enterSession,
+            TerminalControl.leaveSession,
+        ])
+    func alternateScreen(output: String) {
+        let drawn = DrawnCells(output, in: PaneFixtures.terminal)
+
+        #expect(drawn.cells.count == 80 * 24)
+        #expect(drawn.lie(in: CellRect(column: 0, row: 0, columns: 80, rows: 24)))
+    }
+
+    // Among them: cursor keys (1), the alternate screens that clear
+    // otherwise (47, 1047), any-motion mouse reports (1003), and two
+    // modes in one sequence.
+    @Test(
+        "a mode the session doesn't set is an issue",
+        arguments: [
+            "\u{1B}[?1h", "\u{1B}[?47h", "\u{1B}[?1047l", "\u{1B}[?1003h", "\u{1B}[?1000;1006h",
+            "\u{1B}[4h",
+        ])
+    func unknownMode(output: String) {
+        Self.expectIssue("a mode the reader doesn't know", reading: output)
+    }
+
+    // A terminal takes what comes between chunks as part of the image, or
+    // drops the image. The last case is another image's first chunk, so
+    // the chunk after it is that image's last.
+    @Test(
+        "output between an image's chunks is an issue",
+        arguments: [
+            "x", TerminalControl.moveCursor(row: 1, column: 1), TerminalControl.beginUpdate,
+            KittyGraphics.deleteAll, KittyGraphics.delete(imageID: 32),
+            "\u{1B}_Ga=T,f=24,o=z,s=1,v=1,i=33,p=1,c=1,r=1,C=1,q=2,m=1;AAAA\u{1B}\\",
+        ])
+    func betweenChunks(output: String) {
+        let first = "\u{1B}_Ga=T,f=24,o=z,s=1,v=1,i=32,p=1,c=1,r=1,C=1,q=2,m=1;AAAA\u{1B}\\"
+        let last = "\u{1B}_Gm=0,q=2;AAAA\u{1B}\\"
+
+        Self.expectIssue("between an image's chunks", reading: first + output + last)
+    }
+
+    // Keys that would put the image elsewhere than `c` × `r` cells at the
+    // cursor: a placement relative to another (P, Q, H, V), a virtual one
+    // (U), or offsets within the cell (X, Y).
+    @Test(
+        "an image placed with a key the CLI doesn't send is an issue",
+        arguments: ["P", "Q", "H", "V", "U", "X", "Y"])
+    func unknownKey(key: String) {
+        let keys = "a=T,f=24,o=z,s=1,v=1,i=32,p=1,c=1,r=1,C=1,q=2,m=0,\(key)=1"
+        let output = "\u{1B}_G" + keys + ";AAAA\u{1B}\\"
+
+        Self.expectIssue("a key the CLI doesn't send", reading: output)
     }
 
     @Test("erasing a line touches the terminal's whole row")
@@ -135,7 +221,7 @@ struct DrawnCellsTests {
     @Test(
         "output the reader doesn't know is an issue",
         arguments: [
-            "\n", TerminalControl.statusQuery, "\u{1B}[1K", "\u{1B}[3", "\u{1B}7",
+            "\n", TerminalControl.cellSizeQuery, "\u{1B}[1K", "\u{1B}[3", "\u{1B}7",
             KittyGraphics.query, "\u{1B}_Ga=d,d=A", "\u{1B}_Gm=0;AAAA\u{1B}\\",
             "\u{1B}_Ga=T,c=3,q=2;AAAA\u{1B}\\",
         ])

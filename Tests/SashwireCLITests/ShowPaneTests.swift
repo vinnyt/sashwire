@@ -8,6 +8,20 @@ struct ShowPaneTests {
     // A session that has set nothing up yet.
     private let state = ShowRig.steps().1
 
+    // A placement in the right pane's content of `PaneFixtures.terminal`,
+    // over which a 16 × 10 frame is 20 tiles.
+    private static let rightPlacement = Placement(column: 40, row: 6, columns: 40, rows: 13)
+
+    // Window 42 shown, with `frame`, if any, the last drawn, at
+    // `placement`.
+    private static func shown(sent frame: Frame?, at placement: Placement) -> ShownWindow {
+        var shown = ShownWindow(
+            window: ShowRig.window, origin: .command,
+            forwarder: InputForwarder(windowID: 42, keyboard: .legacy))
+        shown.sent = frame.map { SentFrame(frame: $0, placement: placement) }
+        return shown
+    }
+
     @Test("a session starts with one pane, which has focus")
     func onePane() {
         #expect(state.layout.panes == [ShowPane.firstID])
@@ -78,12 +92,52 @@ struct ShowPaneTests {
     @Test("a focused pane the layout lacks has a canvas with no cells")
     func canvasMissing() {
         var state = state
-        state.focusedPane = ShowPane(id: PaneID(9))
+        state.focusedPane = ShowPane(id: PaneID(9), images: .lowest)
 
         let canvas = state.canvas(in: PaneFixtures.terminal)
 
         #expect(canvas.columns == 0)
         #expect(canvas.rows == 0)
         #expect(canvas.row(0, "x").isEmpty)
+    }
+
+    @Test("a session's pane draws with the lowest band")
+    func lowestBand() {
+        #expect(state.focusedPane.images == .lowest)
+    }
+
+    // With a frame on screen, whose ids it could have deleted one by one.
+    @Test("a pane filling the terminal clears every image, as 1.1 does")
+    func clearsAll() {
+        var state = state
+        state.shown = Self.shown(
+            sent: ShowFlowLoopTests.frame(1), at: ShowFlowLoopTests.fullPlacement)
+        let pane = state.focusedPane
+
+        #expect(pane.clearing(on: .whole(columns: 80, rows: 24)) == .all)
+        #expect(pane.clearing(on: state.canvas(in: PaneFixtures.terminal)) == .all)
+    }
+
+    @Test("a pane beside another clears the ids of the frame it drew last")
+    func clearsOwnIDs() throws {
+        let band = try #require(ImageBand(index: 1))
+        var pane = ShowPane(id: PaneID(2), images: band)
+        pane.shown = Self.shown(sent: ShowFlowLoopTests.frame(1), at: Self.rightPlacement)
+        let right = PaneCanvas(PaneFixtures.right, in: PaneFixtures.terminal)
+
+        #expect(pane.clearing(on: right) == .ids(65_568..<65_588))
+    }
+
+    // It shows no window, or one whose first frame isn't drawn yet.
+    @Test("a pane beside another that drew nothing deletes nothing")
+    func clearsNothing() throws {
+        let band = try #require(ImageBand(index: 1))
+        var pane = ShowPane(id: PaneID(2), images: band)
+        let right = PaneCanvas(PaneFixtures.right, in: PaneFixtures.terminal)
+        let empty = pane.clearing(on: right)
+        pane.shown = Self.shown(sent: nil, at: Self.rightPlacement)
+
+        #expect(empty.command.isEmpty)
+        #expect(pane.clearing(on: right).command.isEmpty)
     }
 }

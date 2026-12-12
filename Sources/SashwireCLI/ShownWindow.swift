@@ -106,6 +106,14 @@ struct SentFrame: Equatable {
     /// Where it was placed.
     let placement: Placement
 
+    /// How many tiles it was drawn as, each an image of its pane's band
+    /// (`TileGrid`).
+    var tileCount: Int {
+        TileGrid.tiles(
+            frameWidth: Int(frame.width), frameHeight: Int(frame.height), placement: placement
+        ).count
+    }
+
     /// This frame, to compare `next` with, if `next` is the same size and
     /// goes in the same place; else nil, and `next` is drawn whole, as its
     /// tiles may cover other cells.

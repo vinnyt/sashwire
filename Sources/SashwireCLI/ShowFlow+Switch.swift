@@ -354,17 +354,18 @@ extension ShowFlow {
 
     // Takes `shown` off the pane: asks the app to stop sharing it, keeps
     // none of its frames from then on, a late one included, forgets it so
-    // the cleanup doesn't hide it again, and deletes its images. `hide`
-    // gets no answer, so it can't be taken for a request's; while a
-    // launch waits it is held, behind the window's held `show`. After an
-    // error the app has usually stopped sharing already, and the hide
-    // then does nothing.
+    // the cleanup doesn't hide it again, and deletes its images as the
+    // pane clears them (`ShowPane.clearing(on:)`). `hide` gets no answer,
+    // so it can't be taken for a request's; while a launch waits it is
+    // held, behind the window's held `show`. After an error the app has
+    // usually stopped sharing already, and the hide then does nothing.
     private func leaveWindow(_ shown: ShownWindow, _ state: inout ShowState)
         async throws(ShowEnd)
     {
         await send(.hide(windowID: shown.window.window.id), &state)
         await state.inbox.showFrames(of: nil)
+        let clearing = state.focusedPane.clearing(on: state.canvas(in: state.terminal))
         state.shown = nil
-        try await write(FrameDrawing.deleteImages)
+        try await write(clearing.command)
     }
 }

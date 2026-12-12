@@ -26,13 +26,15 @@ struct ShowFlowLoopTests {
         _ frame: Frame, at placement: Placement = fullPlacement, since last: Frame? = nil
     ) throws -> Data {
         guard let last else {
-            return try #require(FrameDrawing.whole(frame, at: placement))
+            return try #require(
+                FrameDrawing.whole(frame, at: placement, band: .lowest, clearing: .all))
         }
 
         let tiles = TileGrid.tiles(
             frameWidth: Int(frame.width), frameHeight: Int(frame.height), placement: placement)
         return try #require(
-            FrameDrawing.tiles(TileDiff.changed(tiles, in: frame, since: last), of: frame))
+            FrameDrawing.tiles(
+                TileDiff.changed(tiles, in: frame, since: last), of: frame, band: .lowest))
     }
 
     // The session's opening writes, as `FakeTerminal.written` holds them.

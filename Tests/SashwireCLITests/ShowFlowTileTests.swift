@@ -72,7 +72,7 @@ struct ShowFlowTileTests {
         await Self.show([Loop.frame(1), changed], flow, &state)
 
         #expect(terminal.written.count == 2)
-        #expect(terminal.written.last == FrameDrawing.tiles([tile], of: changed))
+        #expect(terminal.written.last == FrameDrawing.tiles([tile], of: changed, band: .lowest))
         let text = String(bytes: terminal.written.last ?? Data(), encoding: .utf8) ?? ""
         #expect(text.components(separatedBy: "a=T").count == 2)
     }

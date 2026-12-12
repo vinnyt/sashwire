@@ -9,6 +9,10 @@ struct ShowPane {
     /// The pane's id in the session's layout.
     let id: PaneID
 
+    /// The image ids the pane draws its frames' tiles with, apart from
+    /// every other pane's.
+    let images: ImageBand
+
     /// The window the pane shows; nil while it shows none. The session
     /// sets it once the app is asked to share the window and drops it when
     /// the pane goes back to the picker; the cleanup hides one still set.
@@ -21,6 +25,19 @@ struct ShowPane {
     /// The launch list, while the pane shows it in place of the window
     /// list; nil otherwise. A fresh one each time Launch… is chosen.
     var launcher: LaunchPicker?
+
+    /// How the pane deletes its images on `canvas`, its own, before it
+    /// draws a frame whole or as it leaves its window: every image while
+    /// it fills the terminal, as 1.1 does; else only the ids of the frame
+    /// it drew last, none when it drew none, so other panes' images stay.
+    /// Read it before `shown.sent` changes.
+    func clearing(on canvas: PaneCanvas) -> ImageClearing {
+        guard !canvas.fillsTerminal else {
+            return .all
+        }
+
+        return .ids(images.ids(tiles: shown?.sent?.tileCount ?? 0))
+    }
 }
 
 // What the session shows is its focused pane's, which is drawn where the

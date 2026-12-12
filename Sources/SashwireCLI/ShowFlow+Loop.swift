@@ -93,13 +93,15 @@ extension ShowFlow {
         }
     }
 
-    // Draws `frame` of the shown window letterboxed in the terminal's
-    // content, sending only the tiles that changed since the frame drawn
-    // before, and maps the mouse over it from then on. A frame is skipped
-    // while no window is shown, while the help covers the pane, while the
-    // pane is too small to use, when no tile changed, or when it can't be
-    // encoded. `arrivedAt` is when the frame reached the inbox, which
-    // decides the keys it answers.
+    // Draws `frame` of the shown window letterboxed in the pane's content
+    // with the pane's image ids (`ShowPane.images`), sending only the
+    // tiles that changed since the frame drawn before, or else the whole
+    // frame after clearing the pane's images (`ShowPane.clearing(on:)`),
+    // and maps the mouse over it from then on. A frame is skipped while no
+    // window is shown, while the help covers the pane, while the pane is
+    // too small to use, when no tile changed, or when it can't be encoded.
+    // `arrivedAt` is when the frame reached the inbox, which decides the
+    // keys it answers.
     // The write goes on while the loop handles what comes next (see
     // `FrameOutput`); the timings get the frame once it is written.
     private func draw(_ frame: Frame, arrivedAt: Duration, _ state: inout ShowState)
@@ -116,7 +118,12 @@ extension ShowFlow {
         }
 
         let drawnAt = stopwatch.now()
-        guard let bytes = Self.drawing(frame, at: placement, over: shown.sent) else {
+        let band = state.focusedPane.images
+        let clearing = state.focusedPane.clearing(on: state.canvas(in: state.terminal))
+        guard
+            let bytes = Self.drawing(
+                frame, at: placement, over: shown.sent, band: band, clearing: clearing)
+        else {
             return
         }
 
@@ -131,15 +138,16 @@ extension ShowFlow {
         state.shown = shown
     }
 
-    // The bytes that draw `frame` at `placement` over `sent`: the tiles
-    // that changed since, or the whole frame when there is nothing to
-    // compare with. Nil when no tile changed, or the frame can't be
-    // encoded.
-    private static func drawing(_ frame: Frame, at placement: Placement, over sent: SentFrame?)
-        -> Data?
-    {
+    // The bytes that draw `frame` at `placement` over `sent` with `band`'s
+    // ids: the tiles that changed since, or the whole frame, after
+    // `clearing`, when there is nothing to compare with. Nil when no tile
+    // changed, or the frame can't be encoded.
+    private static func drawing(
+        _ frame: Frame, at placement: Placement, over sent: SentFrame?, band: ImageBand,
+        clearing: ImageClearing
+    ) -> Data? {
         guard let base = sent?.base(for: frame, at: placement) else {
-            return FrameDrawing.whole(frame, at: placement)
+            return FrameDrawing.whole(frame, at: placement, band: band, clearing: clearing)
         }
 
         let tiles = TileGrid.tiles(
@@ -149,7 +157,7 @@ extension ShowFlow {
             return nil
         }
 
-        return FrameDrawing.tiles(changed, of: frame)
+        return FrameDrawing.tiles(changed, of: frame, band: band)
     }
 
     /// Draws what the pane shows again over the whole terminal, at the

@@ -32,10 +32,12 @@ struct FrameDrawingTests {
             bytesPerRow: UInt32(bytesPerRow), dirtyRects: [], pixels: buffer.dropFirst(3))
     }
 
-    // How `tile` of `frame` is drawn: the cursor to its top-left cell,
-    // then its pixels, copied out row by row, as its own image over its
-    // cells.
-    private static func drawing(_ tile: FrameTile, of frame: Frame) throws -> Data {
+    // How `tile` of `frame` is drawn with `band`'s ids: the cursor to its
+    // top-left cell, then its pixels, copied out row by row, as its own
+    // image over its cells.
+    private static func drawing(_ tile: FrameTile, of frame: Frame, band: ImageBand = .lowest)
+        throws -> Data
+    {
         var pixels = Data()
         for row in tile.y..<(tile.y + tile.height) {
             let start = frame.pixels.startIndex + row * Int(frame.bytesPerRow) + tile.x * 4
@@ -45,8 +47,10 @@ struct FrameDrawingTests {
             PixelConversion.rgb(
                 fromBGRA: pixels, width: tile.width, height: tile.height,
                 bytesPerRow: tile.width * 4))
+        // Above the probe's id, as 1.1's tiles, in the band's 65 536 ids.
+        let firstID = KittyGraphics.probeImageID + 1 + band.index * 65_536
         let image = KittyImage(
-            imageID: FrameDrawing.firstTileImageID + UInt32(tile.index), placementID: 1,
+            imageID: firstID + UInt32(tile.index), placementID: 1,
             pixelWidth: tile.width, pixelHeight: tile.height, columns: tile.cells.columns,
             rows: tile.cells.rows, payload: try Zlib.compress(rgb))
         let cursor = TerminalControl.moveCursor(row: tile.cells.row, column: tile.cells.column)
@@ -62,7 +66,9 @@ struct FrameDrawingTests {
         }
         expected += Data(TerminalControl.endUpdate.utf8)
 
-        #expect(FrameDrawing.whole(frame, at: Self.placement) == expected)
+        #expect(
+            FrameDrawing.whole(frame, at: Self.placement, band: .lowest, clearing: .all) == expected
+        )
     }
 
     @Test("changed tiles are drawn alone, at once, deleting nothing")
@@ -73,7 +79,7 @@ struct FrameDrawingTests {
             Data(TerminalControl.beginUpdate.utf8) + (try Self.drawing(Self.tiles[3], of: frame))
             + (try Self.drawing(Self.tiles[5], of: frame)) + Data(TerminalControl.endUpdate.utf8)
 
-        let drawn = try #require(FrameDrawing.tiles(changed, of: frame))
+        let drawn = try #require(FrameDrawing.tiles(changed, of: frame, band: .lowest))
 
         #expect(drawn == expected)
         // The last tile sits 8 cells right and down of the placement.
@@ -100,15 +106,17 @@ struct FrameDrawingTests {
         some += Data(TerminalControl.endUpdate.utf8)
 
         #expect(tiles.count == 80)
-        #expect(FrameDrawing.whole(frame, at: placement) == whole)
-        #expect(FrameDrawing.tiles(changed, of: frame) == some)
+        #expect(FrameDrawing.whole(frame, at: placement, band: .lowest, clearing: .all) == whole)
+        #expect(FrameDrawing.tiles(changed, of: frame, band: .lowest) == some)
     }
 
     @Test("padding after each row isn't drawn")
     func paddingDropped() {
         #expect(
-            FrameDrawing.whole(Self.frame(padding: 8), at: Self.placement)
-                == FrameDrawing.whole(Self.frame(), at: Self.placement))
+            FrameDrawing.whole(
+                Self.frame(padding: 8), at: Self.placement, band: .lowest, clearing: .all)
+                == FrameDrawing.whole(
+                    Self.frame(), at: Self.placement, band: .lowest, clearing: .all))
     }
 
     @Test("a frame whose pixels are cut short isn't drawn")
@@ -117,9 +125,9 @@ struct FrameDrawingTests {
         let short = Frame(
             windowID: 42, sequence: 1, width: 16, height: 10, bytesPerRow: 64, dirtyRects: [],
             pixels: full.pixels.dropLast())
-        #expect(FrameDrawing.whole(short, at: Self.placement) == nil)
-        #expect(FrameDrawing.tiles([Self.tiles[5]], of: short) == nil)
-        #expect(FrameDrawing.tiles([Self.tiles[4]], of: short) != nil)
+        #expect(FrameDrawing.whole(short, at: Self.placement, band: .lowest, clearing: .all) == nil)
+        #expect(FrameDrawing.tiles([Self.tiles[5]], of: short, band: .lowest) == nil)
+        #expect(FrameDrawing.tiles([Self.tiles[4]], of: short, band: .lowest) != nil)
     }
 
     // Rows of 40 bytes hold a tile's 8 pixels but not the frame's 16:
@@ -131,16 +139,78 @@ struct FrameDrawingTests {
         let frame = Frame(
             windowID: 42, sequence: 1, width: 16, height: 10, bytesPerRow: bytesPerRow,
             dirtyRects: [], pixels: Data(count: 640))
-        #expect(FrameDrawing.whole(frame, at: Self.placement) == nil)
-        #expect(FrameDrawing.tiles([Self.tiles[0]], of: frame) == nil)
+        #expect(FrameDrawing.whole(frame, at: Self.placement, band: .lowest, clearing: .all) == nil)
+        #expect(FrameDrawing.tiles([Self.tiles[0]], of: frame, band: .lowest) == nil)
     }
 
-    // The probe's image is gone by the time frames are drawn, but a tile
-    // must never be taken for it.
+    // The ids themselves are the pane's band's (`ImageBandTests`).
     @Test("tiles have fixed image ids above the probe's, with one placement id")
     func fixedIDs() {
-        #expect(FrameDrawing.firstTileImageID > KittyGraphics.probeImageID)
         #expect(FrameDrawing.placementID == 1)
+    }
+
+    @Test(
+        "a whole frame in another band deletes only the ids it is given, then draws with its band's ids"
+    )
+    func wholeInBand() throws {
+        let band = try #require(ImageBand(index: 1))
+        let frame = Self.frame()
+        let clearing = ImageClearing.ids(band.ids(tiles: 6))
+        // Each tile is image 65 568 + its index.
+        var expected = Data((TerminalControl.beginUpdate + clearing.command).utf8)
+        for tile in Self.tiles {
+            expected += try Self.drawing(tile, of: frame, band: band)
+        }
+        expected += Data(TerminalControl.endUpdate.utf8)
+
+        #expect(
+            FrameDrawing.whole(frame, at: Self.placement, band: band, clearing: clearing)
+                == expected
+        )
+    }
+
+    @Test("changed tiles in another band replace that band's images")
+    func tilesInBand() throws {
+        let band = try #require(ImageBand(index: 1))
+        let frame = Self.frame()
+        // Tile 3 is image 65 571.
+        let expected =
+            Data(TerminalControl.beginUpdate.utf8)
+            + (try Self.drawing(Self.tiles[3], of: frame, band: band))
+            + Data(TerminalControl.endUpdate.utf8)
+
+        #expect(FrameDrawing.tiles([Self.tiles[3]], of: frame, band: band) == expected)
+    }
+
+    // 257 × 256 pixels over 2 056 × 1 024 cells is 65 792 one-pixel tiles:
+    // tile 65 535 is the band's last, and 65 536 has no id.
+    @Test("a frame with more tiles than its band isn't drawn")
+    func pastBand() throws {
+        let placement = Placement(column: 0, row: 0, columns: 2_056, rows: 1_024)
+        let big = Self.frame(width: 257, height: 256)
+        let tiles = TileGrid.tiles(frameWidth: 257, frameHeight: 256, placement: placement)
+        try #require(tiles.count == 65_792)
+
+        #expect(FrameDrawing.whole(big, at: placement, band: .lowest, clearing: .all) == nil)
+        #expect(FrameDrawing.tiles([tiles[65_535]], of: big, band: .lowest) != nil)
+        #expect(FrameDrawing.tiles([tiles[65_536]], of: big, band: .lowest) == nil)
+    }
+
+    // The frame's 20 tiles there replace the 20 the pane drew before.
+    @Test("a whole frame beside another pane draws and deletes only inside it")
+    func wholeBeside() throws {
+        let band = try #require(ImageBand(index: 1))
+        let placement = Placement(column: 40, row: 6, columns: 40, rows: 13)
+        let clearing = ImageClearing.ids(band.ids(tiles: 20))
+        let bytes = try #require(
+            FrameDrawing.whole(Self.frame(), at: placement, band: band, clearing: clearing))
+
+        let drawn = DrawnCells(bytes, in: PaneFixtures.terminal)
+
+        #expect(drawn.lie(in: PaneFixtures.right.content))
+        #expect(drawn.cells.count == 40 * 13)
+        #expect(!drawn.deletesEveryImage)
+        #expect(drawn.deletedIDs == Array(band.ids(tiles: 20)))
     }
 
     @Test("a resize deletes every image")

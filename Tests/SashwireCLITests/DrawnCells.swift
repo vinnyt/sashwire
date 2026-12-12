@@ -9,12 +9,15 @@ import Testing
 // stays inside the pane. Image deletes are listed too: they reach images
 // wherever those are.
 //
-// It knows only what the CLI draws with: cursor moves (`CSI r;c H`),
-// erase line (`CSI 2 K`), clear screen (`CSI 2 J`), SGR and private
-// modes, Kitty graphics that place (`a=T`) or delete (`a=d,d=I` and
-// `a=d,d=A`) images, and printable text. Anything else is recorded as an
-// issue, so no test passes because the reader skipped what it didn't
-// know.
+// It knows only what the CLI sends: cursor moves (`CSI r;c H`), erase
+// line (`CSI 2 K`), clear screen (`CSI 2 J`), the alternate screen
+// (`CSI ? 1049 h` and `l`, which touch every cell), SGR, Kitty graphics
+// that place (`a=T`) or delete (`a=d,d=I` and `a=d,d=A`) images, and
+// printable text; and, touching nothing, the queries, Kitty keyboard
+// commands and private modes the session sends, each on an allow-list.
+// Anything else is recorded as an issue, so no test passes because the
+// reader skipped what it didn't know: an unknown mode, an image key the
+// CLI doesn't send, or output between an image's chunks among them.
 //
 // Positions aren't clamped to the terminal: output aimed past its edge
 // shows as cells outside it, which no pane holds.
@@ -77,6 +80,31 @@ private struct Screen {
     // How much of a sequence an issue shows.
     private static let shownLength = 40
 
+    // Control sequences that draw nothing, which the session sends: the
+    // status (DSR 5), cursor position (DSR 6) and device attributes (DA1)
+    // queries, and the Kitty keyboard protocol's query and pop. Its push,
+    // `CSI > flags u`, is read apart, for its number.
+    private static let queries: Set<String> = ["5n", "6n", "c", "?u", "<u"]
+
+    // The private modes the session sets and resets that draw nothing:
+    // autowrap (7), the cursor (25), mouse reports (1000, 1002, 1006,
+    // 1016), focus reports (1004), bracketed paste (2004) and synchronized
+    // output (2026).
+    private static let quietModes: Set<Int> = [7, 25, 1000, 1002, 1004, 1006, 1016, 2004, 2026]
+
+    // xterm's alternate screen, which it clears as it enters it; leaving
+    // it brings the main screen back. Either way every cell changes.
+    private static let alternateScreen = 1049
+
+    // The keys `KittyGraphics.transmitAndPlace` sends with an image's
+    // first chunk.
+    private static let placeKeys: Set<Substring> = [
+        "a", "f", "o", "s", "v", "i", "p", "c", "r", "C", "q", "m",
+    ]
+
+    // What opens a Kitty graphics command: APC (`ESC _`), then `G`.
+    private static let graphicsStart = "\u{1B}_G".unicodeScalars
+
     let terminal: TerminalSize
     private(set) var touched: Set<DrawnCells.Cell> = []
     private(set) var deletedIDs: [UInt32] = []
@@ -93,6 +121,9 @@ private struct Screen {
     mutating func read(_ output: String) {
         var rest = Substring(output).unicodeScalars
         while let first = rest.first {
+            if chunksFollow, !Self.startsChunk(rest) {
+                Issue.record("output between an image's chunks: \(Self.shown(rest))")
+            }
             if first == Self.escape {
                 rest = readEscape(rest.dropFirst())
                 continue
@@ -148,13 +179,32 @@ private struct Screen {
         case "K" where parameters == "2":
             touch(columns: 0..<max(terminal.columns, 0), rows: cursor.row..<(cursor.row + 1))
         case "J" where parameters == "2":
-            touch(columns: 0..<max(terminal.columns, 0), rows: 0..<max(terminal.rows, 0))
+            touchEveryCell()
         case "m" where Self.isNumbers(parameters):
             return  // SGR: colours and styles
-        case "h" where Self.isPrivateMode(parameters), "l" where Self.isPrivateMode(parameters):
-            return
+        case "h", "l":
+            mode(parameters, final: final)
         default:
-            Issue.record("a control sequence the reader doesn't know: CSI \(parameters)\(final)")
+            if !Self.drawsNothing(parameters, final: final) {
+                Issue.record(
+                    "a control sequence the reader doesn't know: CSI \(parameters)\(final)")
+            }
+        }
+    }
+
+    // `CSI ? n h` sets private mode n, and `CSI ? n l` resets it. Only
+    // the alternate screen and `quietModes` are known, one at a time;
+    // switching the screen touches every cell. Where the cursor goes then
+    // doesn't matter: nothing drawn after it can touch a cell that wasn't.
+    private mutating func mode(_ parameters: Substring, final: Unicode.Scalar) {
+        guard Self.isPrivateMode(parameters), let mode = Int(parameters.dropFirst()),
+            mode == Self.alternateScreen || Self.quietModes.contains(mode)
+        else {
+            Issue.record("a mode the reader doesn't know: CSI \(parameters)\(final)")
+            return
+        }
+        if mode == Self.alternateScreen {
+            touchEveryCell()
         }
     }
 
@@ -192,11 +242,16 @@ private struct Screen {
     }
 
     // `a=T`: an image over `c` × `r` cells from the cursor, which stays
-    // where it is (`C=1`).
+    // where it is (`C=1`). It carries only `placeKeys`: any other, such as
+    // an offset or a parent placement, would put it elsewhere.
     private mutating func place(_ keys: Keys) {
+        guard Set(keys.keys).isSubset(of: Self.placeKeys) else {
+            Issue.record("an image with a key the CLI doesn't send: \(keys)")
+            return
+        }
         let columns = keys["c"].flatMap { Int($0) } ?? 0
         let rows = keys["r"].flatMap { Int($0) } ?? 0
-        guard columns > 0, rows > 0, keys["C"] == "1", !chunksFollow else {
+        guard columns > 0, rows > 0, keys["C"] == "1" else {
             Issue.record("an image whose cells the reader can't tell: \(keys)")
             return
         }
@@ -276,6 +331,10 @@ private struct Screen {
         ("a" + String(character)).count == 1 || CellWidth.of(character) == 0
     }
 
+    private mutating func touchEveryCell() {
+        touch(columns: 0..<max(terminal.columns, 0), rows: 0..<max(terminal.rows, 0))
+    }
+
     private mutating func touch(columns: Range<Int>, rows: Range<Int>) {
         for row in rows {
             for column in columns {
@@ -292,14 +351,37 @@ private struct Screen {
         }
     }
 
+    // Whether `rest` starts with a graphics command that carries no
+    // action, as an image's later chunks do.
+    private static func startsChunk(_ rest: Scalars) -> Bool {
+        guard rest.starts(with: graphicsStart) else {
+            return false
+        }
+        let control = rest.dropFirst(graphicsStart.count).prefix { $0 != ";" && $0 != escape }
+        return keys(Substring(control))["a"] == nil
+    }
+
+    // Whether `CSI parameters final` is one the session sends that draws
+    // nothing: one of `queries`, or the Kitty keyboard protocol's push,
+    // `CSI > flags u`.
+    private static func drawsNothing(_ parameters: Substring, final: Unicode.Scalar) -> Bool {
+        let pushesFlags =
+            final == "u" && parameters.first == ">" && isDigits(parameters.dropFirst())
+        return pushesFlags || queries.contains(String(parameters) + String(final))
+    }
+
     private static func isNumbers(_ parameters: Substring) -> Bool {
         parameters.allSatisfy { $0 == ";" || ("0"..."9").contains($0) }
     }
 
-    // `?` and a mode number: `CSI ? n h` sets the mode, `CSI ? n l`
-    // resets it.
+    // Digits, at least one, and nothing else.
+    private static func isDigits(_ parameters: Substring) -> Bool {
+        !parameters.isEmpty && parameters.allSatisfy { ("0"..."9").contains($0) }
+    }
+
+    // `?` and one mode number.
     private static func isPrivateMode(_ parameters: Substring) -> Bool {
-        parameters.count > 1 && parameters.first == "?" && isNumbers(parameters.dropFirst())
+        parameters.first == "?" && isDigits(parameters.dropFirst())
     }
 
     private static func isControl(_ scalar: Unicode.Scalar) -> Bool {
@@ -309,32 +391,5 @@ private struct Screen {
     // The start of `scalars`, with control characters escaped.
     private static func shown(_ scalars: Scalars) -> String {
         String(Substring(scalars.prefix(shownLength))).debugDescription
-    }
-}
-
-// A terminal of 80 × 24 cells of 10 × 20 pixels, split right: pane 1 on
-// the left, a one-column divider at column 39, pane 2 on the right.
-enum PaneFixtures {
-    static let terminal = TerminalSize(columns: 80, rows: 24, cellWidth: 10, cellHeight: 20)
-
-    // Pane 1: columns 0 to 38.
-    static let left = PaneFrame(
-        id: PaneID(1), title: CellRect(column: 0, row: 0, columns: 39, rows: 1),
-        content: CellRect(column: 0, row: 1, columns: 39, rows: 23),
-        contentPixels: PixelBox(x: 0, y: 20, width: 390, height: 460), isUsable: true)
-
-    // Pane 2: columns 40 to 79.
-    static let right = PaneFrame(
-        id: PaneID(2), title: CellRect(column: 40, row: 0, columns: 40, rows: 1),
-        content: CellRect(column: 40, row: 1, columns: 40, rows: 23),
-        contentPixels: PixelBox(x: 400, y: 20, width: 400, height: 460), isUsable: true)
-}
-
-extension PaneCanvas {
-    // A canvas that fills a terminal of `columns` × `rows` cells.
-    static func whole(columns: Int, rows: Int) -> PaneCanvas {
-        let terminal = TerminalSize(columns: columns, rows: rows, cellWidth: 0, cellHeight: 0)
-        return PaneCanvas(
-            cells: CellRect(column: 0, row: 0, columns: columns, rows: rows), in: terminal)
     }
 }
