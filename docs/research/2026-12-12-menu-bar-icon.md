@@ -223,8 +223,13 @@ these; agents never touch the menu bar or System Settings.
    Before step 3 there was no such key. Note whether there is one now.
 5. Quit Sashwire from its menu, open it again, and check that the circle
    comes back in the same place and the key from step 4 is still there.
-6. At the next update (1.1.1), check the same after Sparkle relaunches it.
-7. Later, on macOS 27: check that the place survives the macOS update,
+6. With Sashwire running, open it again from Finder, then from Spotlight.
+   The setup window comes to the front without focus, so it may not be
+   key: Esc and typing may do nothing until you click it. Check that this
+   is acceptable.
+7. At the next update (1.1.1), check the place and the key, as in step 5,
+   after Sparkle relaunches it.
+8. Later, on macOS 27: check that the place survives the macOS update,
    whether the double-arrow overflow control appears, and whether
    Sashwire's icon can be ⌘-dragged out of it. Report back so the README
    can mention it.

@@ -503,17 +503,18 @@ around macOS's own checks:
 - **Hardened runtime with library validation**, so code can't be injected
   into the signed command-line tool.
 - **Sharing shows in the menu bar.** The menu bar icon fills in while
-  anything is shared. It isn't always visible: on a Mac with a notch, a
-  full menu bar can hide it, and on macOS 26 it can be turned off in
-  System Settings › Menu Bar. Sashwire can't tell either. If you can't see
-  it, make room and ⌘-drag it toward the clock, or turn it back on under
-  **Allow in the Menu Bar** (see **Can't see the icon?** under
+  anything is shared. It isn't always visible: a full menu bar can hide
+  it, worst on a Mac with a notch, and on macOS 26 it can be turned off
+  in System Settings › Menu Bar. Sashwire can't tell either. If you can't
+  see it, make room and ⌘-drag it toward the clock, or turn it back on
+  under **Allow in the Menu Bar** (see **Can't see the icon?** under
   [Usage](#usage)).
 - **An off switch for `sashwire`.** Turning off **Allow remote viewing**
   stops `sashwire` sessions, the running ones and new ones. It doesn't
   stop someone with a shell as you. They can change the stored setting
-  and restart Sashwire. You may notice: the icon leaves the menu bar for
-  about a second, and the menu shows the switch on when you open it. A
+  and restart Sashwire. If the icon is visible (see **Can't see the
+  icon?**), you may notice: it leaves the menu bar for about a second,
+  and the menu shows the switch on when you open it. A
   changed setting also takes effect whenever Sashwire next starts, such
   as at login, after a restart, or when an update or setup restarts it,
   and then nothing looks unusual.

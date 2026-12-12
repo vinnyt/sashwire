@@ -134,7 +134,11 @@ enum SetupTrigger: Equatable {
     case menu
 
     // Sashwire was opened again while it runs: from Finder, Spotlight or
-    // `open`, which may be the CLI's `open -g` when it can't connect.
+    // `open`. That includes the CLI's `open -g`, which it runs only when
+    // its first connect finds nothing listening (ENOENT or ECONNREFUSED):
+    // after a failed claim, with the listener closed or the app quitting,
+    // with the socket file deleted, or in a race with a launch. A served
+    // socket never sets it off.
     case openedAgain
 
     // The menu found a granted permission missing.
@@ -164,8 +168,9 @@ enum SetupRules {
 
     // How the window opens for this trigger, or nil to leave it closed.
     // Only the menu takes focus. Opening Sashwire again can't tell the
-    // person's Finder or Spotlight from the CLI's background `open -g`, so
-    // it only brings the window to the front, whatever setup asks.
+    // person's Finder or Spotlight from the CLI's background `open -g`
+    // when it can't connect (`SetupTrigger.openedAgain`), so it only
+    // brings the window to the front, whatever setup asks.
     static func focus(
         for trigger: SetupTrigger,
         permissions: PermissionSnapshot,

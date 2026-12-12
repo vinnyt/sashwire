@@ -457,8 +457,11 @@ learn that the item is hidden, so the app doesn't try:
   in the Menu Bar.
 - Opening the app again while it runs (Finder, Spotlight, `open`) brings
   the setup window to the front, without focus: the app can't tell the
-  person's open from the CLI's background `open -g`, which can reopen a
-  running copy too.
+  person's open from the CLI's background `open -g`. The CLI runs that
+  only when its first connect finds nothing listening (ENOENT or
+  ECONNREFUSED): after a failed claim, with the listener closed or the
+  app quitting, with the socket file deleted, or in a race with a
+  launch. A served socket never sets it off.
 
 ## Distribution and updates
 
@@ -543,7 +546,10 @@ owner can give itself SSH access without a password, by adding a key to
 then run `ssh localhost …/casement show <app>` under its own pty. Both
 checks pass: the CLI really is signed and really runs in an SSH session.
 The visible signs are the menu bar entry, which shows a session the
-owner didn't start, and macOS's screen-recording indicator. The entry's
+owner didn't start when the entry itself is visible (the notch or a
+full menu bar can hide it, and on macOS 26 it can be turned off: see
+Menu bar app), and macOS's screen-recording indicator, which can't be
+hidden. The entry's
 `ssh …` label is read from the SSH server's own connection, so such a
 session shows `(via this Mac)`, or, if the program relays through
 another host it can reach (`ssh -A laptop ssh mac …`), that host,
