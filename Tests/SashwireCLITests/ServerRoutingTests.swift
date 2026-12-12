@@ -5,6 +5,7 @@ import Testing
 
 @testable import SashwireCLI
 
+private typealias Follow = WindowFollowTests
 private typealias Help = HelpTests
 private typealias Launch = LaunchListFlowTests
 private typealias LoopErrors = ShowFlowLoopTests.Errors
@@ -146,6 +147,31 @@ struct ServerRoutingTests {
         #expect(notice == PickerNotice(text: "No."))
         #expect(returnWindow == ShowRig.window)
         #expect(state.shown?.window == ShowRig.window)
+        flow.stopTicker(&state)
+    }
+
+    // 1.1 ended the run here: its errors had no key, so one of another
+    // code was taken as the closed window's. Keyed to the wait's list
+    // request, it ends the wait as a failure does.
+    @Test(
+        "a list refusal of another code during the follow opens the picker with the closed notice")
+    func otherListRefusalInFollow() async throws {
+        let fake = FakeLink([], then: .staysOpen)
+        let (flow, start) = PickerRig.steps(over: fake)
+        var state = await Help.showing(start)
+        // The window closes; the wait's list is the run's first request.
+        try await Follow.close(flow, &state)
+
+        let refusal = ErrorReply(code: .notAllowed, message: "No.", key: .request(1))
+        try await flow.handleServerMessage(.error(refusal), &state)
+
+        #expect(state.shown == nil)
+        #expect(state.picker.notice == WindowPicker.closedNotice(ShowRig.title))
+        #expect(state.picker.returnWindow == nil)
+        #expect(
+            await Launch.sent(fake, state) == [
+                .listRequest(1), .hide(windowID: 42), .listRequest(2),
+            ])
         flow.stopTicker(&state)
     }
 

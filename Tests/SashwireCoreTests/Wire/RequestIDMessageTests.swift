@@ -87,6 +87,15 @@ struct RequestIDMessageTests {
             (.menuRequest(5, windowID: 42), .menuRequest, #"{"requestID":5,"windowID":42}"#),
             (.listReply(7, []), .listReply, #"{"apps":[],"requestID":7}"#),
             (.appsReply(8, []), .appsReply, #"{"apps":[],"requestID":8}"#),
+            (
+                .launchReply(4, launched), .launchReply,
+                #"{"bundleID":"com.apple.Notes","name":"Notes","pid":7,"requestID":4,"#
+                    + #""windows":[{"height":400,"id":9,"title":"Groceries","width":600}]}"#
+            ),
+            (
+                .menuReply(5, fileMenu), .menuReply,
+                #"{"entries":[{"isEnabled":true,"level":0,"title":"File"}],"requestID":5,"windowID":42}"#
+            ),
         ]
     )
     func requestBodies(message: Message, type: MessageType, body: String) throws {
@@ -114,6 +123,15 @@ struct RequestIDMessageTests {
             (.launch, #"{"bundleID":"com.apple.Notes","fileName":"Notes.app","folder":"system"}"#),
             (.menuRequest, #"{"windowID":42}"#), (.listReply, #"{"apps":[]}"#),
             (.appsReply, #"{"apps":[]}"#),
+            (
+                .launchReply,
+                #"{"bundleID":"com.apple.Notes","name":"Notes","pid":7,"#
+                    + #""windows":[{"height":400,"id":9,"title":"Groceries","width":600}]}"#
+            ),
+            (
+                .menuReply,
+                #"{"entries":[{"isEnabled":true,"level":0,"title":"File"}],"windowID":42}"#
+            ),
         ]
     )
     func missingID(type: MessageType, body: String) throws {
@@ -143,17 +161,22 @@ struct RequestIDMessageTests {
 private let notes = LaunchTarget(
     bundleID: "com.apple.Notes", folder: .system, fileName: "Notes.app")
 
+// Notes started, with one window, as a `launchReply` sends it.
+private let launched = AppEntry(
+    pid: 7, bundleID: "com.apple.Notes", name: "Notes",
+    windows: [WindowEntry(id: 9, title: "Groceries", width: 600, height: 400)])
+
+// Window 42's app's menu, as a `menuReply` sends it.
+private let fileMenu = MenuReply(
+    windowID: 42, entries: [MenuEntry(level: 0, title: "File", isEnabled: true)])
+
 // Every request and reply that carries a request id, naming `id`.
 private func requestsAndReplies(_ id: RequestID) -> [Message] {
-    let window = WindowEntry(id: 9, title: "Groceries", width: 600, height: 400)
-    let app = AppEntry(pid: 7, bundleID: "com.apple.Notes", name: "Notes", windows: [window])
     let installed = InstalledApp(
         bundleID: "com.apple.Notes", name: "Notes", folder: .system, fileName: "Notes.app")
-    let menu = MenuReply(
-        windowID: 42, entries: [MenuEntry(level: 0, title: "File", isEnabled: true)])
     return [
         .listRequest(id), .appsRequest(id), .launch(id, notes), .menuRequest(id, windowID: 42),
-        .listReply(id, [app]), .appsReply(id, [installed]), .launchReply(id, app),
-        .menuReply(id, menu),
+        .listReply(id, [launched]), .appsReply(id, [installed]), .launchReply(id, launched),
+        .menuReply(id, fileMenu),
     ]
 }
