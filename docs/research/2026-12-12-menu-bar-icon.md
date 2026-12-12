@@ -279,10 +279,10 @@ Other sources (descriptions only; no code read or used):
 - [O5] MacStories, macOS 27 review, page 3 (about 2026-09-12): https://www.macstories.net/stories/macos-27-the-macstories-review/3/
 - [O6] Punchcard, Rearranging menu bar icons on a Mac (2026-08-23): https://punchcard.everydaymactools.com/blog/rearranging-menu-bar-icons-on-a-mac-and-why-some-refuse-to-move.html
 - [O7] Dozer issue 69, preferred position keys (2019 to 2021): https://github.com/Mortennn/Dozer/issues/69
-- [O8] quotabar PR 210, removal clears the saved position on macOS 26 (2026-10-07): https://github.com/majiayu000/quotabar/pull/210
-- [O9] CodexBar PR 3723, saved positions across removal, macOS 26 and 27 (2026-09-17): https://github.com/steipete/CodexBar/pull/3723
+- [O8] quotabar pull request, removal clears the saved position on macOS 26 (2026-10-07): https://github.com/majiayu000/quotabar/pull/210
+- [O9] CodexBar pull request, saved positions across removal, macOS 26 and 27 (2026-09-17): https://github.com/steipete/CodexBar/pull/3723
 - [O10] CodexBar issue 3377, item never hosted by Control Center on 26.6.2 (2026-09-02 to 2026-12-04): https://github.com/steipete/CodexBar/issues/3377
-- [O11] fused-render PR 1609, autosave name and the leftmost slot (2026-10-13; partly withdrawn by a later PR): https://github.com/fusedio/fused-render/pull/1609
+- [O11] fused-render pull request, autosave name and the leftmost slot (2026-10-13; partly withdrawn by a later PR): https://github.com/fusedio/fused-render/pull/1609
 
 Local evidence:
 
