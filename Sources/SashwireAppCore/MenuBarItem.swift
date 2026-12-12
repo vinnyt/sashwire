@@ -61,7 +61,7 @@ public protocol StatusItemMaking<Item> {
 public enum MenuBarItem {
     /// The item's name: the one AppKit chooses itself for an app's first
     /// item, so a place saved before Sashwire set one stays.
-    public static let autosaveName = "Item-0"
+    static let autosaveName = "Item-0"
 
     /// A new item from `bar`, named `autosaveName` before anything else is
     /// done with it.
