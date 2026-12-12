@@ -7,15 +7,17 @@ import SashwireCore
 //     appsReply -> list the apps          error -> the refusal
 //         refused for setup (permissionMissing) -> a ticker asks again
 //         every WindowPicker.refreshInterval until the apps come
-//     Enter -> launch; the banner and the row read Starting…
+//     Enter -> launch; the banner and the row read Starting…, but no
+//              launch while that app's launch waits: its answer serves
 //         launchReply -> the first window, shown (ShowFlow+Switch)
 //         error -> the message in the header; the list stays
 //     Esc -> the window list, even while an app starts: that launch's
-//            answer is dropped when it comes
+//            answer is dropped when it comes, unless a fresh launch
+//            list is starting the app again
 //
 // Each answer names the request it answers by id (`PickerRequests`,
 // ShowFlow+Replies), so nothing waits on a launch: while one starts, the
-// session sends as at any other time, a second launch included.
+// session sends as at any other time, a launch of another app included.
 extension ShowFlow {
     /// Launch…: stops the window list's ticker, puts a fresh launch list
     /// up, draws it and asks the app for the installed apps, while a launch
@@ -30,8 +32,10 @@ extension ShowFlow {
 
     /// Does what the launch list's `outcome` of a command says. Esc drops
     /// the list, even while an app starts, and enters the window list;
-    /// Enter on an app sends its launch, while another waits too; prefix
-    /// `?` opens the help over the list (`openHelp(_:)`).
+    /// Enter on an app sends its launch, while another app's waits too,
+    /// but not while its own waits: that launch's answer shows its window
+    /// (`ask(_:_:)`); prefix `?` opens the help over the list
+    /// (`openHelp(_:)`).
     func launchStep(_ outcome: LaunchOutcome, _ state: inout ShowState)
         async throws(ShowEnd) -> PickStep
     {
@@ -114,10 +118,11 @@ extension ShowFlow {
         try await drawLaunchList(&state)
     }
 
-    /// Asks the app for what `kind` names, through `send(_:_:)`; a list or
-    /// apps request not at all while one of its kind waits, whose answer
-    /// serves. Only a request that goes out takes the link's next id, so
-    /// ids count those sent; it waits for its answer from then on.
+    /// Asks the app for what `kind` names, through `send(_:_:)`; not at
+    /// all while a request of its kind waits, whose answer serves, a launch
+    /// of the same bundle included. Only a request that goes out takes the
+    /// link's next id, so ids count those sent; it waits for its answer
+    /// from then on.
     func ask(_ kind: PickerRequests.Kind, _ state: inout ShowState) async {
         guard state.requests.admits(kind) else {
             return

@@ -9,16 +9,21 @@ import SashwireCore
 /// id that names none answers nothing. Nothing waits on another request:
 /// while a launch waits, everything else goes out as at any other time.
 ///
-/// One list request and one apps request are out at a time, whatever
-/// their ids: while one of its kind waits, another isn't sent, and that
-/// one's answer serves the list up when it comes, so going in and out of
-/// a list asks a silent app nothing more. Such a request isn't given an
-/// id (`admits(_:)`). Launches go out any number at a time.
+/// One request of each kind is out at a time, whatever its id: one list
+/// request, one apps request, and one launch of each app. While one of
+/// its kind waits, another isn't sent, and that one's answer serves when
+/// it comes: going in and out of a list asks a silent app nothing more,
+/// and an app chosen again while it starts shows when its first launch
+/// is answered. Such a request isn't given an id (`admits(_:)`). A
+/// launch of another app goes out, and the app refuses it while one
+/// starts.
 ///
 ///     sent(1, as: .list)              waiting: 1 list
 ///     sent(2, as: .launch(notes))     waiting: 1 list, 2 launch(notes)
 ///     admits(.list)  -> false         (a list request waits)
 ///     admits(.apps)  -> true
+///     admits(.launch(notes)) -> false (Notes's launch waits)
+///     admits(.launch(xcode)) -> true
 ///     sent(3, as: .apps)              waiting: 1 list, 2 launch(notes), 3 apps
 ///     answered(2)    -> launch(notes) waiting: 1 list, 3 apps
 ///     answered(1)    -> list          waiting: 3 apps
@@ -46,15 +51,6 @@ struct PickerRequests {
                 .launch(id, target)
             }
         }
-
-        /// Whether it starts an app.
-        var isLaunch: Bool {
-            guard case .launch = self else {
-                return false
-            }
-
-            return true
-        }
     }
 
     /// Requests sent and not yet answered, by id.
@@ -70,11 +66,12 @@ struct PickerRequests {
         waiting.values.contains(kind)
     }
 
-    /// Whether a request of `kind` may go out now: a launch always; a list
-    /// or apps request while none of its kind waits. Ask before giving a
-    /// request its id, so ids count the requests that go out.
+    /// Whether a request of `kind` may go out now: only while none of its
+    /// kind waits, so a launch only while none of the same bundle waits.
+    /// Ask before giving a request its id, so ids count the requests that
+    /// go out.
     func admits(_ kind: Kind) -> Bool {
-        kind.isLaunch || !waits(kind)
+        !waits(kind)
     }
 
     /// Notes request `id`, of `kind`, going to the app: it waits for its

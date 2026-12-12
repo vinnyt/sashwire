@@ -103,7 +103,7 @@ struct PickerRequestsTests {
         #expect(requests.admits(.apps))
     }
 
-    @Test("a list or apps request isn't admitted while one of its kind waits; a launch always is")
+    @Test("a request isn't admitted while one of its kind waits; a launch of another app is")
     func repeatsRefused() {
         var requests = PickerRequests()
         requests.sent(1, as: .list)
@@ -112,12 +112,11 @@ struct PickerRequestsTests {
         let kinds = [Kind.list, .apps, .launch(Self.notes), .launch(Self.xcode)]
         let admitted = kinds.map(requests.admits)
 
-        let answered = Self.answer([1, 2], &requests)
+        let answered = Self.answer([1, 2, 3], &requests)
 
-        #expect(admitted == [false, false, true, true])
-        #expect(answered == [.list, .apps])
-        #expect(requests.admits(.list))
-        #expect(requests.admits(.apps))
+        #expect(admitted == [false, false, false, true])
+        #expect(answered == [.list, .apps, .launch(Self.notes)])
+        #expect(kinds.allSatisfy(requests.admits))
     }
 
     @Test("each request asks with its message")

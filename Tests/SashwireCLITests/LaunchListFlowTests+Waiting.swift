@@ -176,39 +176,84 @@ extension LaunchListFlowTests {
 
         // Owner default: a second launch goes out.
         @Test(
-            "a second launch while one starts goes out, and the app's refusal shows in the header")
+            "a launch of another app while one starts goes out; its refusal shows in the header")
         func secondLaunch() async throws {
             let fake = FakeLink([], then: .staysOpen)
             let terminal = FakeTerminal(.size(ShowRig.fullSize))
             let (flow, start) = Flow.steps(over: fake, in: terminal)
             var state = start
-            try await Flow.openListed(flow, &state)
-
-            // Enter on Notes, Esc, Enter on Launch…, the only row while the
-            // window list reads; the fresh list's apps, Enter on Notes.
-            await Flow.type(Flow.enter, state)
-            await Flow.type(Flow.escape, state)
-            await Flow.type(Flow.enter, state)
-            await state.inbox.post(.server(.appsReply(4, Flow.installed)))
-            await Flow.type(Flow.enter, state)
-            await state.inbox.post(.inputClosed)
-            await PickerFlowTests.loop(flow, &state)
+            try await Self.chooseAgain(Flow.down + Flow.enter, flow, &state)
             let sent = await Flow.sent(fake, state)
 
-            let refusal = ErrorReply(
-                code: .internal, message: Self.alreadyStarting, key: .request(5))
-            await state.inbox.post(.server(.error(refusal)))
+            await state.inbox.post(.server(.error(Self.busy(5))))
             await state.inbox.post(.inputClosed)
             await PickerFlowTests.loop(flow, &state)
 
-            #expect(sent.last == Flow.launchNotes(5))
-            var failed = Flow.starting
+            #expect(sent.last == .launch(5, Flow.installed[1].target))
+            var failed = Flow.listed
+            _ = failed.handle(.move(1), terminalRows: 24)
+            _ = failed.handle(.choose, terminalRows: 24)
             failed.failed(Self.alreadyStarting)
             let page = Flow.screen(failed)
             #expect(terminal.written.last == Data(page.utf8))
             #expect(page.contains(Self.alreadyStarting))
             #expect(state.launcher?.status == .listed)
             flow.stopTicker(&state)
+        }
+
+        // 1.1 held the second launch, so the first's answer showed the
+        // window. Sent, the app would refuse it as busy, the list would
+        // stop starting, and the first's answer would be dropped.
+        @Test(
+            "the same app chosen again while it starts isn't launched again; its window shows")
+        func sameAppAgain() async throws {
+            let fake = FakeLink([], then: .staysOpen)
+            let terminal = FakeTerminal(.size(ShowRig.fullSize))
+            let (flow, start) = Flow.steps(over: fake, in: terminal)
+            var state = start
+            try await Self.chooseAgain(Flow.enter, flow, &state)
+
+            // The app's refusal had a second launch gone out, as request 5,
+            // then the first launch's answer.
+            await state.inbox.post(.server(.error(Self.busy(5))))
+            await state.inbox.post(.server(.launchReply(2, Flow.started)))
+            await state.inbox.post(.inputClosed)
+            await PickerFlowTests.loop(flow, &state)
+
+            let window = ResolvedWindow(app: Flow.started, window: Flow.started.windows[0])
+            #expect(state.shown?.window == window)
+            let title =
+                TerminalControl.clearScreen + TerminalControl.titleRow(window.title, columns: 80)
+            let writes = [Flow.screen(Flow.starting), title].map { Data($0.utf8) }
+            #expect(Array(terminal.written.suffix(2)) == writes)
+            let sent = await Flow.sent(fake, state)
+            #expect(
+                sent == [
+                    .appsRequest(1), Flow.launchNotes(2), .listRequest(3), .appsRequest(4),
+                    .show(Flow.notesPane),
+                ])
+            flow.stopTicker(&state)
+        }
+
+        // The app refusing request `id`, a launch, while one starts.
+        static func busy(_ id: RequestID) -> ErrorReply {
+            ErrorReply(code: .internal, message: alreadyStarting, key: .request(id))
+        }
+
+        // Starts Notes in the launch list, goes back with Esc, opens a
+        // fresh launch list with Enter on Launch…, the only row while the
+        // window list reads, lists the apps there, and types `keys`.
+        static func chooseAgain(_ keys: String, _ flow: ShowFlow, _ state: inout ShowState)
+            async throws
+        {
+            try await Flow.openListed(flow, &state)
+            await Flow.type(Flow.enter, state)
+            await Flow.type(Flow.escape, state)
+            await Flow.type(Flow.enter, state)
+            await state.inbox.post(.server(.appsReply(4, Flow.installed)))
+            await Flow.type(keys, state)
+            await state.inbox.post(.inputClosed)
+            await PickerFlowTests.loop(flow, &state)
         }
 
         // In a run in a Kitty terminal, lists Safari's window 42 first,
