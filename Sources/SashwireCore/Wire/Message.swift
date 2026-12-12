@@ -74,6 +74,9 @@ public enum Message: Equatable, Sendable {
     /// The started app, with at least one window, answering `launch`.
     case launchReply(AppEntry)
 
+    /// Asks the app to raise a shared window on the Mac, without input.
+    case raise(windowID: UInt32)
+
     /// The type byte this message is sent with.
     public var type: MessageType {
         switch self {
@@ -95,6 +98,7 @@ public enum Message: Equatable, Sendable {
         case .appsRequest: .appsRequest
         case .appsReply: .appsReply
         case .launchReply: .launchReply
+        case .raise: .raise
         }
     }
 }
@@ -123,7 +127,7 @@ extension Message {
             app
         case .show(let size), .resize(let size):
             size
-        case .hide(let windowID), .menuRequest(let windowID):
+        case .hide(let windowID), .menuRequest(let windowID), .raise(let windowID):
             WindowRef(windowID: windowID)
         case .input(let event):
             event
@@ -160,6 +164,7 @@ extension Message {
         .input: json(Message.input),
         .resize: json(Message.resize),
         .menuRequest: json { (window: WindowRef) in .menuRequest(windowID: window.windowID) },
+        .raise: json { (window: WindowRef) in .raise(windowID: window.windowID) },
         .menuReply: json(Message.menuReply),
         .menuPress: json(Message.menuPress),
         .status: json(Message.status),

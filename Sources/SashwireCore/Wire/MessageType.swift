@@ -55,4 +55,7 @@ public enum MessageType: UInt8, Sendable {
 
     /// Answers `launch` with the started app and its windows.
     case launchReply = 0x12
+
+    /// Asks the app to raise a shared window on the Mac.
+    case raise = 0x13
 }

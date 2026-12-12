@@ -28,6 +28,7 @@ struct WireConstantsTests {
             (.appsRequest, 0x10),
             (.appsReply, 0x11),
             (.launchReply, 0x12),
+            (.raise, 0x13),
         ] as [(MessageType, UInt8)]
     )
     func typeCodes(type: MessageType, code: UInt8) {

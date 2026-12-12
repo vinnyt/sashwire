@@ -200,27 +200,41 @@ public final class AppSession: Sendable {
         switch message {
         case .listRequest:
             return await reply(await gated(listing))
-        case .clientInfo(let info):
-            await state.setReportedClient(info.sshClient)
-            return nil
         case .show(let pane):
             return await answer { () async throws(Refusal) in try await shares.show(pane) }
         case .resize(let pane):
             return await answer { () async throws(Refusal) in try await shares.resize(pane) }
-        case .hide(let windowID):
-            await shares.hide(windowID)
-            return nil
-        case .input(let event):
-            return await shares.input(event)
         case .appsRequest:
             return await reply(await gated(installedApps))
         case .launch(let target):
             return await answer { () async throws(Refusal) in try await launch(target) }
         case .menuRequest, .menuPress:
             return await reply(.error(SessionReplies.unsupported))
+        case .clientInfo, .hide, .input, .raise:
+            return await follow(message)
         case .hello, .listReply, .appsReply, .launchReply, .frame, .status, .menuReply, .error:
             return .protocolError
         }
+    }
+
+    // Acts on a message that gets no answer; `handle(_:)` passes no other.
+    private func follow(_ message: Message) async -> SessionEnd? {
+        switch message {
+        case .clientInfo(let info):
+            await state.setReportedClient(info.sshClient)
+        case .hide(let windowID):
+            await shares.hide(windowID)
+        case .input(let event):
+            return await shares.input(event)
+        case .raise:
+            // Accepted and does nothing yet.
+            break
+        default:
+            // Never: `handle(_:)` answers the rest, or ends the session.
+            return .protocolError
+        }
+
+        return nil
     }
 
     // What `request` answers once setup is finished; until then

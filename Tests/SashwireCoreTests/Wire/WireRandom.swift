@@ -148,7 +148,17 @@ extension WireRandom {
     }
 
     mutating func errorReply() -> ErrorReply {
-        ErrorReply(code: element(cases(like: ErrorCode.internal)), message: string())
+        ErrorReply(
+            code: element(cases(like: ErrorCode.internal)), message: string(), key: errorKey())
+    }
+
+    // No key, a request's or a window's, a third of the time each.
+    private mutating func errorKey() -> ErrorKey? {
+        switch int(in: 0...2) {
+        case 0: nil
+        case 1: .request(RequestID(integer()))
+        default: .window(integer())
+        }
     }
 
     // Small, or one time in 25 at the dimension limit one way. Rows have
@@ -267,4 +277,5 @@ private let messageMakers: [MessageType: MessageMaker] = [
     .appsRequest: { _ in .appsRequest },
     .appsReply: { random in .appsReply(random.array(0...4) { $0.installedApp() }) },
     .launchReply: { .launchReply($0.appEntry(windows: 1...3)) },
+    .raise: { .raise(windowID: $0.integer()) },
 ]

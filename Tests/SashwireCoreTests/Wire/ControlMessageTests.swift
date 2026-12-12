@@ -179,7 +179,7 @@ private let sampleStatus = Status(
 private let jsonTypes: [MessageType] = [
     .listReply, .launch, .show, .hide, .input, .resize,
     .menuRequest, .menuReply, .menuPress, .status, .error, .clientInfo,
-    .appsReply, .launchReply,
+    .appsReply, .launchReply, .raise,
 ]
 
 private let roundTripSamples: [Message] = [

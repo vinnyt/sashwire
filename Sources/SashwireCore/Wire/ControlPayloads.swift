@@ -186,7 +186,7 @@ public enum Permission: String, Codable, Equatable, Sendable {
     case denied
 }
 
-/// A failed or refused request.
+/// A failed or refused request. Its JSON coding is in `RequestKeys.swift`.
 public struct ErrorReply: Codable, Equatable, Sendable {
     /// What went wrong, for programs.
     public let code: ErrorCode
@@ -194,10 +194,25 @@ public struct ErrorReply: Codable, Equatable, Sendable {
     /// What went wrong, for people.
     public let message: String
 
+    /// The request it refuses or the window it is about; nil for neither,
+    /// as before the handshake.
+    public let key: ErrorKey?
+
     /// An error reply.
-    public init(code: ErrorCode, message: String) {
+    public init(code: ErrorCode, message: String, key: ErrorKey? = nil) {
         self.code = code
         self.message = message
+        self.key = key
+    }
+
+    /// This reply about `key` instead.
+    public func keyed(_ key: ErrorKey) -> ErrorReply {
+        ErrorReply(code: code, message: message, key: key)
+    }
+
+    /// This reply with no key.
+    public var unkeyed: ErrorReply {
+        ErrorReply(code: code, message: message)
     }
 }
 
@@ -330,7 +345,7 @@ struct AppList: JSONPayload {
     }
 }
 
-// The body of `hide` and `menuRequest`.
+// The body of `hide`, `menuRequest` and `raise`.
 struct WindowRef: JSONPayload {
     let windowID: UInt32
 
