@@ -69,11 +69,35 @@ extension PickerRequestsTests {
             await state.inbox.post(.inputClosed)
             await PickerFlowTests.loop(flow, &state)
 
-            // A request not sent again takes no id.
             #expect(asked == [.listRequest(1), .appsRequest(2)])
             // The one answer lists the apps in the launch list up now.
             #expect(terminal.written.last == Data(Flow.screen(Flow.listed).utf8))
             #expect(state.requests.isEmpty)
+            flow.stopTicker(&state)
+        }
+
+        // Ruling P2: ids count the requests that go out.
+        @Test("a request dropped as a repeat takes no id: the next one sent takes the next")
+        func droppedTakesNoID() async throws {
+            let fake = FakeLink([], then: .staysOpen)
+            let (flow, start) = Flow.steps(over: fake, in: FakeTerminal(.size(ShowRig.fullSize)))
+            var state = start
+            try await flow.enterWindowList(&state)
+
+            // Launch…, the window list's only row while it reads, then Esc
+            // and Launch… again: their list and apps requests are dropped,
+            // as theirs wait. Once both are answered, Esc asks for the list.
+            await Flow.type(Flow.enter, state)
+            await Flow.type(Flow.escape, state)
+            await Flow.type(Flow.enter, state)
+            await state.inbox.post(.server(.listReply(1, PickerFlowTests.apps)))
+            await state.inbox.post(.server(.appsReply(2, Flow.installed)))
+            await Flow.type(Flow.escape, state)
+            await state.inbox.post(.inputClosed)
+            await PickerFlowTests.loop(flow, &state)
+            let sent = await Flow.sent(fake, state)
+
+            #expect(sent == [.listRequest(1), .appsRequest(2), .listRequest(3)])
             flow.stopTicker(&state)
         }
 

@@ -50,12 +50,21 @@ struct AppLinkTests {
         #expect(link.sent == [.hello(.current), .listRequest(1), .appsRequest(2)])
     }
 
+    // Each one-shot request is the run's first, 1; each reply names 2.
     @Test("a reply naming another request is an unexpected reply")
     func replyOfAnotherRequest() async {
-        let link = FakeLink([.message(.listReply(2, []))])
+        let notes = LaunchTarget(
+            bundleID: "com.apple.Notes", folder: .system, fileName: "Notes.app")
+        let started = AppFixtures.notes(7, "Groceries")
 
         await #expect(throws: CLIFailure.unexpectedReply) {
-            try await AppLink(link).windows()
+            try await AppLink(FakeLink([.message(.listReply(2, []))])).windows()
+        }
+        await #expect(throws: CLIFailure.unexpectedReply) {
+            try await AppLink(FakeLink([.message(.appsReply(2, []))])).installedApps()
+        }
+        await #expect(throws: CLIFailure.unexpectedReply) {
+            try await AppLink(FakeLink([.message(.launchReply(2, started))])).launch(notes)
         }
     }
 

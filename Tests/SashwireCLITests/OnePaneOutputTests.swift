@@ -102,7 +102,7 @@ struct OnePaneOutputTests {
         // Prefix w: the images deleted, then the picker's first page.
         rig.terminal.type("\u{1D}w")
         await rig.terminal.waitForWrites(6)
-        await rig.link.waitForSent { $0.contains(.listRequest(2)) }
+        await rig.link.waitForSent { PickerRig.listRequests($0) == 2 }
         // The list: the picker's page again.
         rig.link.push(.listReply(2, [AppFixtures.safari]))
         await rig.terminal.waitForWrites(7)

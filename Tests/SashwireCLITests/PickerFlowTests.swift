@@ -159,7 +159,7 @@ struct PickerFlowTests {
         #expect(await outcome == ShowRig.quit)
         #expect(rig.writtenText.last == quit.leave)
         #expect(rig.terminal.restoreCount == 1)
-        #expect(!rig.link.sent.contains(.listRequest(1)))
+        #expect(Rig.listRequests(rig.link.sent) == 0)
     }
 
     @Test("a resize redraws the picker")
@@ -201,7 +201,7 @@ struct PickerFlowTests {
 
         #expect(await outcome == ShowRig.failure(CLIFailure.terminalTooSmall.message))
         #expect(rig.writtenText == [ShowFlowEntryTests.probe])
-        #expect(!rig.link.attempted.contains(.listRequest(1)))
+        #expect(Rig.listRequests(rig.link.attempted) == 0)
         #expect(rig.terminal.restoreCount == 1)
     }
 
