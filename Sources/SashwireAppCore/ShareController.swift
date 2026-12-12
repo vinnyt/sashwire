@@ -1,14 +1,5 @@
 import SashwireCore
 
-// A share that passed the checks: the window, how to capture it, the
-// display it is captured on and the pane.
-private struct SharePlan {
-    let window: CatalogWindow
-    let config: CaptureConfig
-    let display: DisplayInfo
-    let pane: PixelSize
-}
-
 // Starts, changes and ends a session's share: the window it captures and
 // fits to the pane, the task sending its frames, the task following the
 // window and the injector posting the CLI's input into it. Each share is
@@ -18,6 +9,7 @@ struct ShareController: Sendable {
     private let dependencies: SessionDependencies
     private let state: SessionState
     private let gate: SetupGate
+    private let planner: SharePlanner
 
     init(
         connection: any Connection, dependencies: SessionDependencies, state: SessionState,
@@ -27,6 +19,7 @@ struct ShareController: Sendable {
         self.dependencies = dependencies
         self.state = state
         self.gate = gate
+        planner = SharePlanner(dependencies: dependencies, gate: gate)
     }
 
     // Shares the requested window, replacing any share, or throws why not.
@@ -34,7 +27,7 @@ struct ShareController: Sendable {
     // they pass, the running share stops before the new capture starts, so
     // two never run at once.
     func show(_ request: PaneSize) async throws(Refusal) {
-        let plan = try await plan(request)
+        let plan = try await planner.plan(request)
         await stopSharing(.any)
         try await startSharing(plan)
     }
@@ -46,7 +39,7 @@ struct ShareController: Sendable {
     // resize for a window other than the shared one is ignored: the CLI may
     // have sent it before its `show` of another window arrived.
     func resize(_ request: PaneSize) async throws(Refusal) {
-        let pane = try Self.usableSize(of: request)
+        let pane = try SharePlanner.usableSize(of: request)
         guard let share = await state.resize(request.windowID, to: pane) else {
             return
         }
@@ -90,61 +83,6 @@ struct ShareController: Sendable {
     }
 
     // MARK: - Starting a share
-
-    // The share `request` asks for, once every check passes.
-    private func plan(_ request: PaneSize) async throws(Refusal) -> SharePlan {
-        let pane = try Self.usableSize(of: request)
-        guard dependencies.settings.remoteViewing() == .allowed else {
-            throw Refusal(reply: SessionReplies.remoteViewingOff)
-        }
-
-        try gate.require()
-        let window = try await listedWindow(request.windowID)
-        let placed = try await placement(of: window.id, in: pane)
-        return SharePlan(window: window, config: placed.config, display: placed.display, pane: pane)
-    }
-
-    // Window `windowID`, if `CatalogFilter` would list it.
-    private func listedWindow(_ windowID: UInt32) async throws(Refusal) -> CatalogWindow {
-        let catalog: [CatalogWindow]
-        do throws(CatalogError) {
-            catalog = try await dependencies.catalog.windows()
-        } catch {
-            throw Refusal(reply: SessionReplies.listing(error))
-        }
-
-        let ownBundleID = dependencies.ownBundleID
-        guard
-            let window = CatalogFilter.window(windowID, in: catalog, excludingBundleID: ownBundleID)
-        else {
-            throw Refusal(reply: SessionReplies.noSuchWindow(windowID))
-        }
-
-        return window
-    }
-
-    // How to capture window `windowID` where it is now into `pane`, and
-    // the display it is captured on.
-    private func placement(of windowID: UInt32, in pane: PixelSize) async throws(Refusal)
-        -> (config: CaptureConfig, display: DisplayInfo)
-    {
-        let snapshot: WindowSnapshot?
-        do throws(CatalogError) {
-            snapshot = try await dependencies.reader.snapshot(windowID: windowID)
-        } catch {
-            throw Refusal(reply: SessionReplies.placing(error))
-        }
-
-        guard let snapshot,
-            let config = CaptureGeometry.configuration(
-                window: snapshot.frame, displays: snapshot.displays, pane: pane),
-            let display = snapshot.displays.first(where: { $0.id == config.displayID })
-        else {
-            throw Refusal(reply: SessionReplies.noSuchWindow(windowID))
-        }
-
-        return (config, display)
-    }
 
     // Starts capturing the planned window, adds it to the registry and
     // makes it the share, with a task sending its frames, one following
@@ -354,19 +292,6 @@ struct ShareController: Sendable {
         case .mouse(let mouse):
             mouse.windowID
         }
-    }
-
-    // The size of `pane`, which must have pixels. A side beyond the largest
-    // frame counts as the largest frame: capture never upscales, so the
-    // frame is the same, and the geometry gets a size it accepts.
-    private static func usableSize(of pane: PaneSize) throws(Refusal) -> PixelSize {
-        guard pane.pixelWidth > 0, pane.pixelHeight > 0 else {
-            throw Refusal(reply: SessionReplies.emptyPane)
-        }
-
-        let largest = WireLimits.maxFrameDimension
-        return PixelSize(
-            width: min(Int(pane.pixelWidth), largest), height: min(Int(pane.pixelHeight), largest))
     }
 }
 
