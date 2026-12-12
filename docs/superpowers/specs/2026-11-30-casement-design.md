@@ -434,15 +434,17 @@ Decisions (2026-12-10):
  └─────────────────────────────────────┘
 ```
 
-macOS also shows its own screen-recording indicator while capturing;
-that can't be hidden.
+macOS also shows its own screen-recording indicator while capturing; it
+can't be turned off but is out of view whenever the menu bar is hidden
+(in full screen, or with the menu bar set to hide automatically).
 
-The icon itself can be (issue 46; see
+The icon itself can be hidden (issue 46; see
 `docs/research/2026-12-12-menu-bar-icon.md`). macOS puts a new item
-where it chooses and hides those that don't fit, which on a notched Mac
-can be the app's; on macOS 26 the person can also turn it off in System
-Settings › Menu Bar. Apple documents no way to choose the place or to
-learn that the item is hidden, so the app doesn't try:
+where it chooses and hides those that don't fit: any full menu bar can
+hide the app's, worst on a Mac with a notch. On macOS 26 the person can
+also turn it off in System Settings › Menu Bar. Apple documents no way
+to choose the place or to learn that the item is hidden, so the app
+doesn't try:
 
 - It makes the item through a protocol of its own (`MenuBarItem`,
   `StatusItemMaking`) and sets only its `autosaveName`, at once, to
@@ -460,8 +462,9 @@ learn that the item is hidden, so the app doesn't try:
   person's open from the CLI's background `open -g`. The CLI runs that
   only when its first connect finds nothing listening (ENOENT or
   ECONNREFUSED): after a failed claim, with the listener closed or the
-  app quitting, with the socket file deleted, or in a race with a
-  launch. A served socket never sets it off.
+  app quitting, with the socket file deleted, in a race with a launch,
+  or with the listen backlog full. A socket that accepts never sets it
+  off.
 
 ## Distribution and updates
 
@@ -546,17 +549,17 @@ owner can give itself SSH access without a password, by adding a key to
 then run `ssh localhost …/casement show <app>` under its own pty. Both
 checks pass: the CLI really is signed and really runs in an SSH session.
 The visible signs are the menu bar entry, which shows a session the
-owner didn't start when the entry itself is visible (the notch or a
-full menu bar can hide it, and on macOS 26 it can be turned off: see
-Menu bar app), and macOS's screen-recording indicator, which can't be
-hidden. The entry's
-`ssh …` label is read from the SSH server's own connection, so such a
-session shows `(via this Mac)`, or, if the program relays through
-another host it can reach (`ssh -A laptop ssh mac …`), that host,
-perhaps the owner's own laptop. Only when the connection can't be read
-does the label fall back to `SSH_CONNECTION`, which such a program can
-set, marked `(unverified)`. The label is for display, never a security
-check.
+owner didn't start when the entry itself is visible (the notch or a full
+menu bar can hide it, and on macOS 26 it can be turned off: see Menu bar
+app), and macOS's screen-recording indicator, which can't be turned off
+but is out of view whenever the menu bar is hidden (in full screen, or
+with the menu bar set to hide automatically). The entry's `ssh …` label
+is read from the SSH server's own connection, so such a session shows
+`(via this Mac)`, or, if the program relays through another host it can
+reach (`ssh -A laptop ssh mac …`), that host, perhaps the owner's own
+laptop. Only when the connection can't be read does the label fall back
+to `SSH_CONNECTION`, which such a program can set, marked
+`(unverified)`. The label is for display, never a security check.
 
 A narrower one: the ancestry check trusts parent PIDs once each link is
 re-read. When a debugger detaches (`PT_DETACH`), XNU hands the traced

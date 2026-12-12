@@ -156,9 +156,9 @@ both on, every `sashwire` command that talks to the Mac (all but
 menu › **Set Up Sashwire…**), and Sashwire brings its setup window forward
 on the Mac.
 
-**The menu.** Sashwire's menu bar icon, a circle near the clock, fills
-in while anything is shared, and its menu lists each shared window with
-its app and the SSH session viewing it: the address that session
+**The menu.** Sashwire's menu bar icon, a circle usually near the clock,
+fills in while anything is shared, and its menu lists each shared window
+with its app and the SSH session viewing it: the address that session
 connects from, as the SSH server's own connection shows it.
 *(via this Mac)* marks a session that came through this Mac itself,
 which anyone who can SSH in can arrange
@@ -514,10 +514,10 @@ around macOS's own checks:
   stop someone with a shell as you. They can change the stored setting
   and restart Sashwire. If the icon is visible (see **Can't see the
   icon?**), you may notice: it leaves the menu bar for about a second,
-  and the menu shows the switch on when you open it. A
-  changed setting also takes effect whenever Sashwire next starts, such
-  as at login, after a restart, or when an update or setup restarts it,
-  and then nothing looks unusual.
+  and the menu shows the switch on when you open it. A changed setting
+  also takes effect whenever Sashwire next starts, such as at login,
+  after a restart, or when an update or setup restarts it, and then
+  nothing looks unusual.
 - **Nothing sensitive in logs.** Sashwire never logs keystrokes (they can
   be passwords) or window contents.
 - **Safe text.** Window titles and app names are cleaned of escape sequences

@@ -59,12 +59,13 @@ then use the real CLI, and it can edit Sashwire's settings (Known limits
 **Anyone who can SSH in as the owner.** This is who Sashwire serves.
 Whoever holds the owner's SSH login may share any listed window, type
 into it, and open apps from the standard folders. Sashwire keeps the
-person at the Mac informed (the menu bar icon, when it's visible: the
-notch or a full menu bar can hide it, and on macOS 26 it can be turned
-off; and macOS's own screen-recording indicator, which can't be hidden)
-and gives them a switch that refuses showing, launching and input.
-Those are signals and a setting, not a wall: see Known limits 4, 5
-and 7.
+person at the Mac informed and gives them a switch that refuses showing,
+launching and input. The signs are the menu bar icon, when it's visible
+(the notch or a full menu bar can hide it, and on macOS 26 it can be
+turned off), and macOS's own screen-recording indicator, which can't be
+turned off but is out of view whenever the menu bar is hidden (in full
+screen, or with the menu bar set to hide automatically). Those are
+signals and a setting, not a wall: see Known limits 4, 5 and 7.
 
 **The remote terminal, and apps on the Mac.** The terminal, or anything
 that can write to it, may send crafted replies to crash or confuse the
@@ -246,9 +247,11 @@ Test names are `Suite.test` (Swift, under `Tests/`) or `file::test`
    `ssh localhost …/sashwire show <app>`. Both checks pass. The menu bar
    entry shows the session when it's visible: the notch or a full menu
    bar can hide it, and on macOS 26 it can be turned off (README, Can't
-   see the icon?). macOS's screen-recording indicator, which can't be
-   hidden, shows it too. The entry's client is marked `(via this Mac)`,
-   unless the program relays through another host it can reach, such as
+   see the icon?). So does macOS's screen-recording indicator, which
+   can't be turned off but is out of view whenever the menu bar is
+   hidden (in full screen, or with the menu bar set to hide
+   automatically). The entry's client is marked `(via this Mac)`, unless
+   the program relays through another host it can reach, such as
    `ssh -A laptop ssh mac …` with the owner's agent; then it shows that
    host, perhaps the owner's own laptop.
 2. **A debugger forging an ancestor.** When a debugger detaches
@@ -297,10 +300,10 @@ Test names are `Suite.test` (Swift, under `Tests/`) or `file::test`
    person at the Mac may notice, if the icon is visible at all (the
    notch or a full menu bar can hide it, and on macOS 26 it can be
    turned off): it is gone for about a second, and the menu shows the
-   switch on when opened. A changed value also
-   takes effect at any later ordinary launch (at login, after a
-   restart, or when Sparkle or setup relaunches the app), with nothing
-   unusual to see (found by the review).
+   switch on when opened. A changed value also takes effect at any later
+   ordinary launch (at login, after a restart, or when Sparkle or setup
+   relaunches the app), with nothing unusual to see (found by the
+   review).
 5. **Clicks land on whatever is on top.** The capture shows the shared
    window alone. A window of another app above it, such as a floating
    panel, takes the click, and the remote viewer can't see it. Releases
