@@ -283,12 +283,14 @@ actor SessionState {
     }
 
     // Takes every share, so no one else stops them, and stops them side by
-    // side: the end takes as long as the slowest share's stop, not their
-    // sum, so it fits the app's 2 s stop limit at quit
-    // (`AppServer.stopLimit`) as one share's does. A share whose capture
-    // is still starting isn't among them: once its start returns, its show
-    // finds the session ending, or `install(_:startWorkers:)` refuses it,
-    // and the show stops it.
+    // side: their captures stop, and their put-backs wait between tries,
+    // at the same time. Their Accessibility reads and writes still go one
+    // at a time, on one app-wide queue (`AXWindowResizer`), so slow apps'
+    // put-backs add up against the app's 2 s stop limit at quit
+    // (`AppServer.stopLimit`). A share whose capture is still starting
+    // isn't among them: once its start returns, its show finds the session
+    // ending, or `install(_:startWorkers:)` refuses it, and the show stops
+    // it.
     private func startTeardown(_ end: SessionEnd) -> Task<Void, Never> {
         let stopping = Array(shares.values)
         shares = [:]

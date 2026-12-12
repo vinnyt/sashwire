@@ -18,8 +18,8 @@ changes.
 - **The screen.** What other apps show. Only a window the owner's SSH
   session asks for is captured, only while remote viewing is allowed,
   and only a window Sashwire would list.
-- **Control of the Mac.** Keys and clicks Sashwire posts go to the
-  shared window only, and keys only while that window is focused.
+- **Control of the Mac.** Keys and clicks Sashwire posts go only to the
+  shared window they name, and keys only while it is focused.
 - **The person at the Mac.** They can see when anything is shared, and
   stop it.
 - **The terminal at the other end.** Text from other apps, such as
@@ -129,7 +129,8 @@ releases trust GitHub (Known limit 16).
    CLI trusts the app only after checking the user and code signature of
    the process that sent its hello.
 3. **App and other apps.** Window titles and app names are untrusted
-   text. Input goes to one window, the shared one.
+   text. Input goes only to a window the session shares, the one it
+   names.
 4. **App and the person at the Mac.** The menu shows what is shared and
    holds the off switch.
 5. **App and update site.** The site is trusted for nothing but
@@ -181,7 +182,7 @@ Test names are `Suite.test` (Swift, under `Tests/`) or `file::test`
 | Reads are bounds-checked without overflow; frame sizes are bounded before they are multiplied | `Sources/SashwireCore/Wire/ByteReader.swift:40-54`; `Sources/SashwireCore/Wire/Frame.swift:131-141`, `:162-192` | `ByteReaderTests.bytesPastEndThrows`, `.negativeCountThrows`; `FrameMessageTests.truncatedBody` |
 | Mouse positions must be finite | `Sources/SashwireCore/Wire/InputEvent.swift` | `ControlMessageTests.nonFiniteMouseRejected`, `.hugeCoordinateMalformed` |
 | A message type only the app sends ends the session | `Sources/SashwireAppCore/AppSession.swift:232-233` (`handle(_:)`) | - |
-| Request ids are only echoed: the app puts the id a request came with in its answer or refusal, and never makes one or acts on its value. `raise` gets no answer and posts nothing: it raises a window only if the session shares it, remote viewing is allowed and setup is finished, and is otherwise ignored | `Sources/SashwireAppCore/AppSession.swift:208-254` (`handle(_:)`, `follow(_:)`); `Sources/SashwireAppCore/ShareController.swift:94-102` (`raise(_:)`); `Sources/SashwireAppCore/LaunchRunner.swift` (`run(_:answering:)`); `Sources/SashwireCore/Wire/RequestKeys.swift` (`RequestID`) | `AppSessionTests.answersEcho`; `AppSessionTests.Keys.launchNamesRequest`, `.busyLaunchNamesItsRequest`, `.menuNamesRequestOrWindow`; `AppSessionTests.Raise.raisesSharedWindow`, `.unsharedIgnored`, `.viewingOffIgnored`, `.setupUnfinishedIgnored`; `InputInjectorTests.Raise.focusedOnlyChecked`, `.raisesUntilFocused` |
+| Request ids are only echoed: the app puts the id a request came with in its answer or refusal, and never makes one or acts on its value. `raise` gets no answer and posts nothing: it raises a window only if the session shares it, remote viewing is allowed and setup is finished, and is otherwise ignored | `Sources/SashwireAppCore/AppSession.swift:208-254` (`handle(_:)`, `follow(_:)`); `Sources/SashwireAppCore/ShareController.swift:94-102` (`raise(_:)`); `Sources/SashwireAppCore/LaunchRunner.swift` (`run(_:answering:)`); `Sources/SashwireCore/Wire/RequestKeys.swift` (`RequestID`) | `AppSessionTests.answersEcho`; `AppSessionTests.Keys.launchNamesRequest`, `.busyLaunchNamesItsRequest`, `.menuNamesRequestOrWindow`; `AppSessionTests.Raise.raisesSharedWindow`, `.unsharedIgnored`, `.viewingOffIgnored`, `.setupUnfinishedIgnored`; `InputInjectorTests.Raise.focusedOnlyChecked`, `.raisesUntilFocused`, `.deadlineGivesUp`, `.stoppedDoesNothing`, `.reportStaysQuiet` |
 
 ### 3. App and other apps
 
@@ -189,8 +190,8 @@ Test names are `Suite.test` (Swift, under `Tests/`) or `file::test`
 |---|---|---|
 | Only a window Sashwire would list can be shared: normal layer, on screen, not Sashwire's own, at least 40 points a side | `Sources/SashwireAppCore/SharePlanner.swift:51-68` (`listedWindow(_:)`); `Sources/SashwireAppCore/CatalogFilter.swift:117-125` (`listedEntry(for:excluding:)`) | `AppSessionTests.Show.showFilteredWindowRefused`, `.showUnknownWindow`; `CatalogFilterTests.windowLookupUsesSameRules` |
 | The capture size the CLI asks for is clamped to 8192 pixels a side | `Sources/SashwireAppCore/SharePlanner.swift:38-49` (`usableSize(of:)`) | `AppSessionTests.Show.hugePaneClamped` |
-| Input goes only to the share it names, and only while remote viewing is allowed | `Sources/SashwireAppCore/ShareController.swift:68-87` (`input(_:)`) | `AppSessionTests.Input.otherWindowDropped`, `.noShareDropped`, `.viewingOffRefusesInput` |
-| Before each key press the shared window must be focused, checked every 20 ms for at most 300 ms; otherwise the press is dropped | `Sources/SashwireAppCore/InputInjector+Timing.swift`; `Sources/SashwireAppCore/FocusCheck.swift` (`steps`); `Sources/SashwireAppCore/InputInjector.swift:337-382` (`focusRefusal(taking:by:)`, `take(_:)`); `Sources/SashwireAppCore/WindowMatching.swift` | `InputInjectorTests.postsWhenFocused`, `.givesUpAfterTenChecks`, `.focusDeadlineDrops`, `.lateFocusDropped`, `.unfocusedRepeatDropped`; `WindowMatchingNumberTests.otherNumberNotFocused` |
+| Input goes only to the share it names, and only while remote viewing is allowed | `Sources/SashwireAppCore/ShareController.swift:68-87` (`input(_:)`) | `AppSessionTests.Input.otherWindowDropped`, `.noShareDropped`, `.viewingOffRefusesInput`; `AppSessionTests.Shares.inputGoesToItsShare` |
+| Before each key press the shared window must be focused, checked every 20 ms for at most 300 ms; otherwise the press is dropped. A `raise` takes the same steps, within the same 300 ms, and posts nothing | `Sources/SashwireAppCore/InputInjector+Timing.swift`; `Sources/SashwireAppCore/FocusCheck.swift` (`steps`); `Sources/SashwireAppCore/InputInjector.swift:186-193` (`raise()`), `:337-382` (`focusRefusal(taking:by:)`, `take(_:)`); `Sources/SashwireAppCore/WindowMatching.swift` | `InputInjectorTests.postsWhenFocused`, `.givesUpAfterTenChecks`, `.focusDeadlineDrops`, `.lateFocusDropped`, `.unfocusedRepeatDropped`; `InputInjectorTests.Raise.raisesUntilFocused`, `.deadlineGivesUp`; `WindowMatchingNumberTests.otherNumberNotFocused` |
 | A click outside the shared window is dropped; a release or drag is held to its edge | `Sources/SashwireAppCore/InputState.swift:224-240` | `InputStateTests.Mouse.downOutsideDropped`, `.moveOutsideDropped`, `.scrollOutsideDropped`, `.upClampsToEdge`, `.dragClamps` |
 | Lock Screen, Log Out and Force Quit shortcuts are never posted | `Sources/SashwireAppCore/InputState.swift:53-61`, `:200` | `InputStateTests.blockedShortcuts`, `.blockedRepeatDropped` |
 | Modifier keys' own codes are never posted, so a posted key can't leave a modifier held | `Sources/SashwireAppCore/InputState.swift:66`, `:160-176` | `InputStateTests.modifierKeyCodesDropped` |

@@ -22,7 +22,7 @@ import SashwireCore
 /// input stops its window's share. A `show` or `launch` while remote
 /// viewing is off is refused for that first. A `show` of a window the
 /// session already shares is that share's `resize` and, like a resize,
-/// goes through no gate. A `raise` passes input's gates but is never
+/// goes through no gate. A `raise` is held to input's gates but is never
 /// refused: it is ignored for a window the session doesn't share, while
 /// remote viewing is off and until setup is finished, and stops no share.
 /// A launched app is started and its first window waited for

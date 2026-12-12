@@ -52,7 +52,7 @@ spec's goal 3 (spec :46-48), and the README lists it as not done yet.
   panes show mostly still windows.
 - A window left resized on the Mac after its pane closes, moves to
   another pane, or the run ends, beyond issue 10's known limits
-  (spec :373-378).
+  (spec :394-399).
 - One pane's drawing erases or covers another's: images, title rows,
   picker text.
 - Any change to a one-pane run of 1.1, other than prefix `|`, `-`, `o`,
@@ -330,7 +330,7 @@ the app ends the session as `.versionMismatch`
   sending one of its own (`AppSession.swift`, `read()`).
 
 `list` and `launch` refuse the same way. Sparkle doesn't install while a
-CLI is connected (spec :458-459), so no running session meets one.
+CLI is connected (spec :479-480), so no running session meets one.
 Falling back to one pane with a protocol 1 app was rejected: CLI and app
 ship in one bundle (decided in this design).
 
@@ -344,7 +344,9 @@ ship in one bundle (decided in this design).
   (`SessionState.swift:284-296`). Now shares are kept by window id,
   `show` adds one, and a `show` of a window the session already shares
   is that share's `resize`. The teardown stops every share side by side,
-  so the 2 s stop limit (`AppServer.swift:44`) covers every put-back.
+  but their windows are put back one Accessibility call at a time, so
+  slow apps' put-backs add up against the 2 s stop limit
+  (`AppServer.swift:44`).
   `ShareController.swift` is at 400 lines: split it first.
 - **Keyed errors.** A share's end is unkeyed today
   (`ShareController.swift:294-306`; `SessionReplies.swift:27-30`,
@@ -432,7 +434,7 @@ leave puts the window back (`FittedWindows.swift:4-21`).
 - **Closing a pane, sending it to its picker, or ending the run:**
   `hide` (or the teardown); the window goes back to its frame from
   before the first fit unless another run still shows it. Issue 10's
-  limits stay (spec :373-378).
+  limits stay (spec :394-399).
 
 ## Security
 

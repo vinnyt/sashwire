@@ -18,8 +18,8 @@ extension AppSessionTests {
             [.raise(windowID: 42)], [.show(Rig.pane), .raise(windowID: 43)],
         ]
 
-        // Replaces Task 1's `raiseIgnored`: a raise now acts. The session
-        // goes on, and logs no input.
+        // The window is checked, raised and checked again, as before a
+        // press. The session goes on, and logs no input.
         @Test("raise of a shared window raises it, posts nothing and sends nothing")
         func raisesSharedWindow() async {
             let rig = Rig(
