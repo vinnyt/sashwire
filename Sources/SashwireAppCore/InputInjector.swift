@@ -55,18 +55,6 @@ import SashwireCore
 /// landing is being decided then is dropped when the decision ends. Callers
 /// inject one event at a time, awaiting each, so events keep their order.
 actor InputInjector {
-    /// One step of confirming the window is focused.
-    private enum FocusStep {
-        /// Ask whether the window is focused.
-        case check
-
-        /// Raise the window.
-        case raise
-
-        /// Wait `focusInterval`.
-        case pause
-    }
-
     /// Where a button press or scroll maps to.
     private enum PressPoint: Equatable {
         /// The event isn't a button press or scroll.
@@ -102,13 +90,6 @@ actor InputInjector {
         /// The raise or a pause failed: drop.
         case failed
     }
-
-    /// A press's steps: check, raise, then `focusChecks` × (pause, check).
-    private static let pressSteps: [FocusStep] =
-        [.check, .raise] + (0..<focusChecks).flatMap { _ in [FocusStep.pause, .check] }
-
-    /// A repeat's one step: it never raises the window or waits.
-    private static let repeatSteps: [FocusStep] = [.check]
 
     private let target: FocusTarget
     private let dependencies: InputDependencies
@@ -160,9 +141,8 @@ actor InputInjector {
         }
 
         let deadline = dependencies.clock.now() + Self.focusBudget
-        if let steps = Self.steps(for: inputState.focusCheck(for: event)),
-            let reason = await focusRefusal(taking: steps, by: deadline)
-        {
+        let steps = inputState.focusCheck(for: event).steps
+        if !steps.isEmpty, let reason = await focusRefusal(taking: steps, by: deadline) {
             return .dropped(reason)
         }
 
@@ -333,18 +313,6 @@ actor InputInjector {
 
         let point = geometry.screenPoint(Point(x: mouse.x, y: mouse.y), clamp: .inside)
         return point.map(PressPoint.mapped) ?? .nowhere
-    }
-
-    /// The focus steps for `check`; `nil` when none are needed.
-    private static func steps(for check: FocusCheck) -> [FocusStep]? {
-        switch check {
-        case .notNeeded:
-            nil
-        case .once:
-            repeatSteps
-        case .untilFocused:
-            pressSteps
-        }
     }
 
     /// `nil` once `steps` confirm the window focused by `deadline`;
