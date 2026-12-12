@@ -49,11 +49,12 @@ struct SessionRig {
     // A session whose CLI sends `hello`, then `messages`, then `ending`.
     // The shared window is always focused unless `focus` says, and focus
     // waits end at once. Accessibility finds no window to fit to its pane
-    // unless `resizer` has one. Rigs may share `log`, as the app's sessions
-    // share one. The session reads remote viewing from `sharing`, as the
-    // app's sessions read the menu's switch, when a test passes one, and
-    // from `settings` otherwise. Rigs may share `heldRefusals`, as the
-    // app's sessions share one.
+    // unless `resizer` has one; `resizing`, when given, answers in its
+    // place, as for several windows. Rigs may share `log`, as the app's
+    // sessions share one. The session reads remote viewing from `sharing`,
+    // as the app's sessions read the menu's switch, when a test passes
+    // one, and from `settings` otherwise. Rigs may share `heldRefusals`,
+    // as the app's sessions share one.
     init(
         _ messages: [Message] = [],
         then ending: FakeConnection.Ending = .hangsUp,
@@ -62,6 +63,7 @@ struct SessionRig {
         catalog: FakeCatalog = FakeCatalog([Fixtures.w42]),
         reader: [FakeReader.Answer] = [.window(start)],
         resizer: FakeResizer = FakeResizer(),
+        resizing: (any WindowResizing)? = nil,
         capture: FakeCapture = FakeCapture(),
         screenRecording: Permission = .granted,
         accessibility: Permission = .granted,
@@ -99,7 +101,7 @@ struct SessionRig {
         dependencies = SessionDependencies(
             catalog: catalog,
             reader: self.reader,
-            resizer: resizer,
+            resizer: resizing ?? resizer,
             capture: capture,
             backdrops: backdrops,
             permissions: permissions,

@@ -105,8 +105,10 @@ extension AppSessionTests {
             #expect(try rig.firstStart().stream.stopCount == 1)
         }
 
-        @Test("showing another window releases the key held in the first, once")
-        func replaceReleasesInput() async {
+        // The first share goes on, so its key stays held until the session
+        // ends.
+        @Test("showing another window leaves the key held in the first held")
+        func switchKeepsHeld() async {
             let notes = Fixtures.window(
                 id: 43, pid: 200, bundleID: "com.apple.Notes", appName: "Notes", title: "Groceries")
             let second = PaneSize(windowID: 43, pixelWidth: 800, pixelHeight: 460)
@@ -116,13 +118,15 @@ extension AppSessionTests {
             async let served: Void = rig.session.run()
 
             await rig.log.wait(for: .sharing(windowID: 43))
-            let released = rig.poster.posted
+            let atSecond = rig.poster.posted
             rig.connection.hangUp()
             await served
 
-            let held = [Fixtures.postedKey(.down, 0, "a"), Fixtures.postedKey(.up, 0)]
-            #expect(released == held)
-            #expect(rig.poster.posted == held)
+            #expect(atSecond == [Fixtures.postedKey(.down, 0, "a")])
+            #expect(
+                rig.poster.posted == [
+                    Fixtures.postedKey(.down, 0, "a"), Fixtures.postedKey(.up, 0),
+                ])
         }
 
         @Test("a window that closes releases the key held in it, once")

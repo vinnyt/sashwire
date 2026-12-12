@@ -7,21 +7,21 @@ import SashwireCore
 /// `refusalHold` has passed, or at once if `HeldRefusals` is full. An
 /// allowed peer must answer with a `hello` of the same protocol version;
 /// then the session answers `listRequest`, `appsRequest`, `clientInfo`,
-/// `show`, `resize`, `hide` and `launch`, sends the shown window's frames
-/// and posts the CLI's `input` into that window, one event at a time. Only
-/// the newest frame waits to be sent, so a slow CLI skips frames rather
-/// than queueing them. One window is shared at a time: another `show`
-/// replaces it.
+/// `show`, `resize`, `hide` and `launch`. It shares any number of windows,
+/// one share each (a `show` of a window it shares is that share's
+/// `resize`), sends each one's frames and posts the CLI's `input` into the
+/// window it names, one event at a time. Only a share's newest frame waits
+/// to be sent, so a slow CLI skips frames rather than queueing them.
 ///
 /// Nothing is served until Sashwire's setup at the Mac is finished
 /// (`SetupGate`): while Screen Recording or Accessibility is missing, the
 /// window list, `show`, the installed apps and `launch` are refused with
 /// `setupNeeded`, and nothing is listed, scanned, captured or opened;
-/// input stops the share. A `show` or `launch` while remote viewing is off
-/// is refused for that first. A launched app is started and its first
-/// window waited for (`LaunchRunner`) as a session task, so the session
-/// answers other requests meanwhile; one launch waits at a time, and
-/// another is refused while it does.
+/// input stops its window's share. A `show` or `launch` while remote
+/// viewing is off is refused for that first. A launched app is started and
+/// its first window waited for (`LaunchRunner`) as a session task, so the
+/// session answers other requests meanwhile; one launch waits at a time,
+/// and another is refused while it does.
 ///
 /// After the handshake every error names what it answers (`ErrorKey`): a
 /// refused request its id, a refusal or end about a window that window.
@@ -32,13 +32,13 @@ import SashwireCore
 /// means the peer is gone (`.ioError`). However a share stops, every key
 /// and button its input holds is released first. However the session ends
 /// (the CLI closes, I/O fails, a protocol error, a version mismatch,
-/// `run()` is cancelled) the capture is stopped, its tasks cancelled, a
-/// launch's wait for a window cancelled, the share removed from the
-/// registry and the connection closed, each once.
+/// `run()` is cancelled) every share stops side by side (its capture, its
+/// tasks, its window put back, its registry entry), a launch's wait for a
+/// window is cancelled and the connection is closed, each once.
 /// The first end found is the one logged: a session that ended for its
 /// own reason before it was cancelled logs that reason. A capture that
-/// ends on its own ends only the share: the CLI is told why, and the
-/// session goes on.
+/// ends on its own ends only its share: the CLI is told why, about its
+/// window, and the session goes on.
 ///
 /// The log gets `SessionEvent`s only, which never hold a title, app name,
 /// client label, input or any string the peer sent. A `setupNeeded`

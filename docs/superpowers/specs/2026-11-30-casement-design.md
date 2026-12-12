@@ -268,7 +268,10 @@ emphasis on individual windows rather than the desktop supports it.
   `windowID` for a refused `show`, `resize` or input, or a share's
   end. The CLI drops a reply or error naming nothing it waits for; an
   error with neither ends the run. Nothing is held while a launch
-  waits. Bodies ignore unknown keys.
+  waits. Bodies ignore unknown keys. A session shares any number of
+  windows, one share per window id: a `show` of a window it shares is
+  that share's `resize`, and `hide` stops one. The teardown stops every
+  share side by side, within the app's 2 s stop limit.
 
 Wire format:
 

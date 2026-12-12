@@ -28,8 +28,9 @@ public final class FakeCapture: CaptureService {
 
     /// A service whose starts fail with `startFailure`, if given, and whose
     /// streams fail to apply with `applyFailure`, if given. With `starts`
-    /// held, each start waits until `releaseStarts()` before it answers,
-    /// even if its task is cancelled, as a real start would. Each stream's
+    /// held, each start waits until `releaseStarts()`, or a
+    /// `releaseOneStart()` for it, before it answers, even if its task is
+    /// cancelled, as a real start would. Each stream's
     /// applies wait at its `applyGate`, in `applies` mode.
     public init(
         startFailure: CaptureError? = nil,
@@ -57,6 +58,12 @@ public final class FakeCapture: CaptureService {
     /// Lets held starts, and every later one, answer.
     public func releaseStarts() {
         startGate.release()
+    }
+
+    /// Lets one held start answer while the rest stay held: the oldest one
+    /// waiting, else the next to be asked for.
+    public func releaseOneStart() {
+        startGate.releaseOne()
     }
 
     /// Waits at the gate, then starts a capture or throws the scripted

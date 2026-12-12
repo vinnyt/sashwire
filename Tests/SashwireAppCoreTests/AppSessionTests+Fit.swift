@@ -312,22 +312,26 @@ extension AppSessionTests {
             #expect(resizer.frame == Self.original)
         }
 
-        @Test("showing another window puts the first back before the next is fitted")
-        func switchRestores() async {
+        // Each window has a resizer of its own; Notes's window 43 starts as
+        // window 42 does, so its fit is the same.
+        @Test("showing another window fits it and leaves the first as fitted")
+        func switchLeavesFirst() async {
             let notes = Fixtures.window(
                 id: 43, pid: 200, bundleID: "com.apple.Notes", appName: "Notes", title: "Groceries")
-            let resizer = FakeResizer(window: Self.original)
+            let safari = FakeResizer(window: Self.original)
+            let other = FakeResizer(window: notes.frame)
             let rig = Rig(
                 [.show(Rig.pane)], then: .staysOpen,
-                catalog: FakeCatalog([Fixtures.w42, notes]), resizer: resizer)
+                catalog: FakeCatalog([Fixtures.w42, notes]),
+                resizing: FakeWindowResizers([42: safari, 43: other]))
             async let served: Void = rig.session.run()
-            await resizer.waitForSets(1)
+            await safari.waitForSets(1)
 
             rig.connection.push(.show(PaneSize(windowID: 43, pixelWidth: 800, pixelHeight: 460)))
-            await resizer.waitForSets(3)
+            await other.waitForSets(1)
 
-            #expect(resizer.sets.prefix(2) == [Self.fitted, Self.original])
-            #expect(resizer.targets.map(\.windowID) == [42, 42, 42, 43, 43])
+            #expect(safari.sets == [Self.fitted])
+            #expect(other.sets == [Self.fitted])
             rig.connection.hangUp()
             await served
         }
