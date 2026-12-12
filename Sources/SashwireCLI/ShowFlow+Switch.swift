@@ -198,9 +198,7 @@ extension ShowFlow {
         case .permissionMissing:
             try await backToPicker(from: shown, notice: PickerNotice.refusal(reply), &state)
         case .internal:
-            try await leaveWindow(shown, &state)
-            let notice = PickerNotice.refusal(reply)
-            try await openPicker(notice: notice, returnTo: shown.window, &state)
+            try await pickAfterFailure(shown, notice: PickerNotice.refusal(reply), &state)
         default:
             throw .failed(.server(reply))
         }
@@ -233,6 +231,14 @@ extension ShowFlow {
             return
         }
 
+        try await pickAfterFailure(shown, notice: notice, &state)
+    }
+
+    // Takes `shown`, which the app failed, off the pane and opens the
+    // picker with `notice`; Esc there goes back to the window.
+    private func pickAfterFailure(
+        _ shown: ShownWindow, notice: PickerNotice, _ state: inout ShowState
+    ) async throws(ShowEnd) {
         try await leaveWindow(shown, &state)
         try await openPicker(notice: notice, returnTo: shown.window, &state)
     }
