@@ -156,11 +156,12 @@ both on, every `sashwire` command that talks to the Mac (all but
 menu › **Set Up Sashwire…**), and Sashwire brings its setup window forward
 on the Mac.
 
-**The menu.** Sashwire's menu bar icon fills in while anything is
-shared, and its menu lists each shared window with its app and the SSH
-session viewing it: the address that session connects from, as the SSH
-server's own connection shows it. *(via this Mac)* marks a session that
-came through this Mac itself, which anyone who can SSH in can arrange
+**The menu.** Sashwire's menu bar icon, a circle near the clock, fills
+in while anything is shared, and its menu lists each shared window with
+its app and the SSH session viewing it: the address that session
+connects from, as the SSH server's own connection shows it.
+*(via this Mac)* marks a session that came through this Mac itself,
+which anyone who can SSH in can arrange
 (for example with `ssh -J you@mac you@localhost`), so it doesn't mean
 someone at the Mac. If Sashwire can't read that connection, it shows
 the address the session reports instead, marked *(unverified)*. Above
@@ -192,6 +193,16 @@ update, it says so, with a little confetti. Below the shared windows:
   disabled there.
 
 While anything is shared, Sashwire keeps the display awake.
+
+**Can't see the icon?** When the menu bar is full, macOS hides the icons
+that don't fit, without saying so; on a Mac with a notch, no icon shows
+behind it. Sashwire can't tell when its icon is hidden. Make room: quit
+another menu bar app or hide its icon. Then hold ⌘ and drag Sashwire's
+icon right, toward the clock, so it stays visible once the others come
+back. On macOS 26, also check that Sashwire is on under **Allow in the
+Menu Bar**, in System Settings › Menu Bar. Opening Sashwire again while
+it runs, from Finder, Spotlight or `open -a Sashwire`, brings its setup
+window forward, and its Ready step says the same.
 
 **Updates.** A released Sashwire checks for a new version every 5
 minutes, and asks before installing it. When it finds one, it waits
@@ -462,8 +473,10 @@ it can't be used until this is on either; **Not now** only closes the
 window. A Remote Login step
 makes sure the Mac accepts SSH connections. An optional last step offers the
 command-line tool; **Skip**, or closing the window, leaves it to
-**Install Command-Line Tool…** in the menu. **Set Up Sashwire…** in the menu
-opens the window again.
+**Install Command-Line Tool…** in the menu. Ready, at the end, shows how to
+connect and where to find Sashwire's menu bar icon. **Set Up Sashwire…** in
+the menu opens the window again, and so does opening Sashwire again while it
+runs.
 
 | Permission | Why |
 |---|---|
@@ -489,7 +502,13 @@ around macOS's own checks:
   read again after the walk so a reused PID can't pass.
 - **Hardened runtime with library validation**, so code can't be injected
   into the signed command-line tool.
-- **Always visible.** The menu bar icon fills in while anything is shared.
+- **Sharing shows in the menu bar.** The menu bar icon fills in while
+  anything is shared. It isn't always visible: on a Mac with a notch, a
+  full menu bar can hide it, and on macOS 26 it can be turned off in
+  System Settings › Menu Bar. Sashwire can't tell either. If you can't see
+  it, make room and ⌘-drag it toward the clock, or turn it back on under
+  **Allow in the Menu Bar** (see **Can't see the icon?** under
+  [Usage](#usage)).
 - **An off switch for `sashwire`.** Turning off **Allow remote viewing**
   stops `sashwire` sessions, the running ones and new ones. It doesn't
   stop someone with a shell as you. They can change the stored setting
