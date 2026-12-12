@@ -103,7 +103,7 @@ struct SetupTextTests {
     @Test("Ready's note says where the menu bar icon is and how to make it visible")
     func iconNote() {
         let note = """
-            Sashwire's icon, a circle, is in the menu bar near the clock. \
+            Sashwire's icon, a circle, is usually in the menu bar near the clock. \
             If you can't see it, the menu bar may be full: quit another menu bar app \
             or hide its icon, then hold ⌘ and drag Sashwire's icon right, toward the \
             clock. On macOS 26, also check that Sashwire is on in System Settings › \

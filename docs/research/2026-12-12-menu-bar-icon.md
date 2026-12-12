@@ -178,10 +178,10 @@ a signal (FB18341478 asks for one). Bring issue 37 back for the rest of
 the menu's job.
 
 Proposed setup text (Ready step, wording to taste): "Sashwire's icon, a
-circle, is in the menu bar near the clock. If you can't see it, the menu
-bar is full: hide another icon (System Settings › Menu Bar), then hold ⌘
-and drag Sashwire's icon right, toward the clock. On macOS 26, check that
-Sashwire is on under Allow in the Menu Bar."
+circle, is usually in the menu bar near the clock. If you can't see it,
+the menu bar is full: hide another icon (System Settings › Menu Bar), then
+hold ⌘ and drag Sashwire's icon right, toward the clock. On macOS 26,
+check that Sashwire is on under Allow in the Menu Bar."
 
 Done when:
 

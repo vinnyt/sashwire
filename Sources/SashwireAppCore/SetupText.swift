@@ -74,7 +74,7 @@ public enum SetupText {
     // either (docs/research/2026-12-12-menu-bar-icon.md), so this says it
     // every time. A hidden icon can't be dragged, so room comes first.
     static let iconNote = """
-        Sashwire's icon, a circle, is in the menu bar near the clock. \
+        Sashwire's icon, a circle, is usually in the menu bar near the clock. \
         If you can't see it, the menu bar may be full: quit another menu bar app \
         or hide its icon, then hold ⌘ and drag Sashwire's icon right, toward the \
         clock. On macOS 26, also check that Sashwire is on in System Settings › \
