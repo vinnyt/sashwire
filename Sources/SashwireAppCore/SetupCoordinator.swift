@@ -69,6 +69,15 @@ public final class SetupCoordinator {
         await open(for: .menu, permissions: read())
     }
 
+    /// Sashwire.app was opened again while it runs, from Finder, Spotlight
+    /// or `open`: the window comes to the front, without focus, whatever
+    /// setup has to ask, and "Not now" and "Skip" stand. Once setup is
+    /// done it shows Ready, which says where the menu bar icon is, for
+    /// when the notch or a full menu bar hides it.
+    public func openedAgain() async {
+        await open(for: .openedAgain, permissions: read())
+    }
+
     /// A session's request was refused for `kind`: the window comes to the
     /// front without focus.
     public func requestNeeded(_ kind: PermissionKind) async {

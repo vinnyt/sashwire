@@ -70,10 +70,12 @@ public final class StatusMenu: NSObject, NSMenuDelegate {
         menu.autoenablesItems = false
     }
 
-    /// Puts the item in the menu bar.
+    /// Puts the item in the menu bar, as `MenuBarItem` makes it: named at
+    /// once, its place left to macOS.
     public func install() {
-        statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
-        statusItem?.menu = menu
+        let item = MenuBarItem.make(on: SystemStatusBar()).item
+        item.menu = menu
+        statusItem = item
         redraw()
     }
 

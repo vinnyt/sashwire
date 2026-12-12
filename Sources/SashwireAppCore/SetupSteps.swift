@@ -252,6 +252,7 @@ enum SetupSteps {
             detail: detail(for: step, facts: facts),
             commands: step == .done
                 ? SetupText.connectCommands(facts.host, tool: facts.commandLineTool) : [],
+            iconNote: step == .done ? SetupText.iconNote : nil,
             buttons: actions.map { action in
                 SetupButton(
                     title: SetupText.label(of: action),

@@ -83,6 +83,7 @@ extension SetupStepsTests {
                         message: SetupText.message(of: .commandLineTool),
                         detail: nil,
                         commands: [],
+                        iconNote: nil,
                         buttons: [
                             SetupButton(
                                 title: "Install…", action: .installTool, emphasis: .prominent),
@@ -140,6 +141,7 @@ extension SetupStepsTests {
                         message: ToolInstallText.unavailable(problem).body,
                         detail: nil,
                         commands: [],
+                        iconNote: nil,
                         buttons: [SetupButton(title: "Skip", action: .skip, emphasis: .link)],
                         readyMark: nil
                     )
@@ -167,6 +169,7 @@ extension SetupStepsTests {
                         message: ToolInstallText.unavailable(problem).title,
                         detail: ToolInstallText.unavailable(problem).body,
                         commands: [],
+                        iconNote: SetupText.iconNote,
                         buttons: [SetupButton(title: "Done", action: .done, emphasis: .prominent)],
                         readyMark: .warning
                     )

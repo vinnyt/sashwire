@@ -437,6 +437,29 @@ Decisions (2026-12-10):
 macOS also shows its own screen-recording indicator while capturing;
 that can't be hidden.
 
+The icon itself can be (issue 46; see
+`docs/research/2026-12-12-menu-bar-icon.md`). macOS puts a new item
+where it chooses and hides those that don't fit, which on a notched Mac
+can be the app's; on macOS 26 the person can also turn it off in System
+Settings › Menu Bar. Apple documents no way to choose the place or to
+learn that the item is hidden, so the app doesn't try:
+
+- It makes the item through a protocol of its own (`MenuBarItem`,
+  `StatusItemMaking`) and sets only its `autosaveName`, at once, to
+  `Item-0`, AppKit's own name for an app's first item, so a place the
+  person chose by ⌘-dragging is kept under one fixed name. Its
+  `behavior` stays empty, so ⌘-dragging can't remove the icon.
+- Nothing reads or writes AppKit's `NSStatusItem …` defaults, calls
+  `removeStatusItem`, or judges visibility from occlusion, window frames
+  or the window list.
+- Setup's Ready step says where the icon is and how to make it visible:
+  make room, then ⌘-drag it toward the clock; on macOS 26, check Allow
+  in the Menu Bar.
+- Opening the app again while it runs (Finder, Spotlight, `open`) brings
+  the setup window to the front, without focus: the app can't tell the
+  person's open from the CLI's background `open -g`, which can reopen a
+  running copy too.
+
 ## Distribution and updates
 
 - **License: GPL-3.0.** The owner doesn't want anyone selling it as

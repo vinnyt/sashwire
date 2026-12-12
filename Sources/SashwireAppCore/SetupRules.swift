@@ -133,6 +133,10 @@ enum SetupTrigger: Equatable {
     // The person chose "Set Up Sashwire…" or a ✗ in the menu.
     case menu
 
+    // Sashwire was opened again while it runs: from Finder, Spotlight or
+    // `open`, which may be the CLI's `open -g` when it can't connect.
+    case openedAgain
+
     // The menu found a granted permission missing.
     case revoked
 
@@ -159,7 +163,9 @@ enum SetupRules {
     private static let keptByMenu: Set<DeferrableStep> = [.commandLineTool]
 
     // How the window opens for this trigger, or nil to leave it closed.
-    // Only the menu takes focus.
+    // Only the menu takes focus. Opening Sashwire again can't tell the
+    // person's Finder or Spotlight from the CLI's background `open -g`, so
+    // it only brings the window to the front, whatever setup asks.
     static func focus(
         for trigger: SetupTrigger,
         permissions: PermissionSnapshot,
@@ -170,7 +176,7 @@ enum SetupRules {
         switch trigger {
         case .menu:
             return .focused
-        case .revoked, .granted, .request(.screenRecording):
+        case .openedAgain, .revoked, .granted, .request(.screenRecording):
             return .front
         case .request(.accessibility):
             return input == .available ? .front : nil
@@ -192,7 +198,7 @@ enum SetupRules {
             updated.deferred.formIntersection(keptByMenu)
         case .request(.accessibility) where input == .available:
             updated.deferred.remove(.accessibility)
-        case .launch, .revoked, .granted, .request:
+        case .launch, .openedAgain, .revoked, .granted, .request:
             break
         }
 

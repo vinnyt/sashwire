@@ -186,7 +186,8 @@ enum StepCard {
     private static let buttonSpacing: CGFloat = 14
 
     // Ready's card: a large check or warning over the message, then the
-    // detail, the commands and the buttons at the trailing edge.
+    // detail, the commands, the menu bar icon's note and the buttons at
+    // the trailing edge.
     private static let readyInsets = NSEdgeInsets(top: 18, left: 16, bottom: 16, right: 16)
     private static let readyWidth = SetupPageView.cardWidth - readyInsets.left - readyInsets.right
     private static let heroSide: CGFloat = 44
@@ -195,6 +196,7 @@ enum StepCard {
     private static let afterHero: CGFloat = 14
     private static let afterDetail: CGFloat = 8
     private static let commandGap: CGFloat = 6
+    private static let beforeNote: CGFloat = 12
     private static let beforeButtons: CGFloat = 16
 
     // A command's box: the command, selectable and wrapping at any
@@ -237,6 +239,7 @@ enum StepCard {
 
         let lead = panel.detail.map { detail in leadText(detail, under: mark) }
         let commands = panel.commands.map(commandBox)
+        let note = panel.iconNote.map(noteText)
         let trailing = NSStackView()
         trailing.spacing = buttonSpacing
         for button in buttons {
@@ -244,12 +247,17 @@ enum StepCard {
         }
         SetupViews.fix(trailing, width: readyWidth)
 
-        let above: [NSView] = [hero] + [lead].compactMap(\.self) + commands
+        let body: [NSView] = [hero] + [lead].compactMap(\.self) + commands
+        let above = body + [note].compactMap(\.self)
         let column = SetupViews.stack(
             above + [trailing], .vertical, spacing: commandGap, alignment: .leading)
         column.setCustomSpacing(afterHero, after: hero)
         if let lead {
             column.setCustomSpacing(afterDetail, after: lead)
+        }
+        // The note stands apart from the commands, or the warning, above.
+        if note != nil, let last = body.last {
+            column.setCustomSpacing(beforeNote, after: last)
         }
         if let last = above.last {
             column.setCustomSpacing(beforeButtons, after: last)
@@ -282,6 +290,12 @@ enum StepCard {
         case .warning:
             SetupViews.wrapping(text, width: readyWidth, size: SetupPageView.bodySize)
         }
+    }
+
+    // The menu bar icon's note, quiet and wrapping across the card.
+    private static func noteText(_ text: String) -> NSTextField {
+        SetupViews.wrapping(
+            text, width: readyWidth, size: SetupPageView.smallSize, color: .secondaryLabelColor)
     }
 
     private static func heroTitle(_ text: String) -> NSTextField {

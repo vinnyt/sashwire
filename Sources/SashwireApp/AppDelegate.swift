@@ -41,9 +41,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         })
 
     // Built on first use, which comes only after the socket claim: from
-    // `claimed(_:)`, the menu, or a session's refusal. A second copy that
-    // quits at once never builds the window or the drag helper. Its
-    // command-line tool step uses the menu item's installer.
+    // `claimed(_:)`, the menu, a session's refusal, or opening Sashwire
+    // again. A second copy that quits at once never builds the window or
+    // the drag helper. Its command-line tool step uses the menu item's
+    // installer.
     private lazy var setup = SetupCoordinator(
         dependencies: Self.setupDependencies(installer: toolInstaller))
 
@@ -120,6 +121,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     // once, having started nothing that needs stopping.
     private var quitsAtOnce = false
 
+    // Set once the claim let this copy stay and the menu bar item is in:
+    // only then may opening Sashwire again build setup.
+    private var stays = false
+
     // Checks where this copy runs from before anything else starts: a
     // copy macOS translocated, or one on a disk image, asks to be moved to
     // Applications and quits. Only then does `start()` run.
@@ -169,6 +174,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         return .terminateLater
     }
 
+    // Opening Sashwire again while it runs (Finder, Spotlight, `open -a
+    // Sashwire`) brings the setup window forward: its Ready step says
+    // where the menu bar icon is, which the notch or a full menu bar can
+    // hide. Before the claim, or in a copy that quits at once, it does
+    // nothing. AppKit does nothing more either way.
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool)
+        -> Bool
+    {
+        if stays {
+            Task { await setup.openedAgain() }
+        }
+
+        return false
+    }
+
     // Acts on what claiming the socket found.
     private func claimed(_ claim: SocketClaim) {
         if case .anotherSashwireRunning = claim {
@@ -178,6 +198,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
 
         menu.install()
+        stays = true
 
         // Past the second copy's quit: only the copy that stays registers
         // and checks for updates. About reads the login item's offer and
