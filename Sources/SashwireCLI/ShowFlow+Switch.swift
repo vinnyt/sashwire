@@ -80,7 +80,7 @@ extension ShowFlow {
         }
 
         state.launcher = nil
-        await state.inbox.showFrames(of: windowID)
+        await state.inbox.showFrames(of: [windowID])
         let forwarder = InputForwarder(windowID: windowID, keyboard: state.modes.keyboard)
         var shown = ShownWindow(window: window, origin: origin, forwarder: forwarder, pane: pane)
         shown.follow = followNotice.map { .followed(notice: $0, ticks: 0) }
@@ -363,7 +363,7 @@ extension ShowFlow {
         async throws(ShowEnd)
     {
         await send(.hide(windowID: shown.window.window.id), &state)
-        await state.inbox.showFrames(of: nil)
+        await state.inbox.showFrames(of: [])
         let clearing = state.focusedPane.clearing(on: state.canvas(in: state.terminal))
         state.shown = nil
         try await write(clearing.command)

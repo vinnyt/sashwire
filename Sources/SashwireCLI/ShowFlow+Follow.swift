@@ -55,7 +55,7 @@ extension ShowFlow {
         var closed = shown
         closed.follow = .waiting(ticks: 0)
         state.shown = closed
-        await state.inbox.showFrames(of: nil)
+        await state.inbox.showFrames(of: [])
         if !state.helpOpen {
             try await write(closed.titleRow(on: state.canvas(in: state.terminal)))
         }

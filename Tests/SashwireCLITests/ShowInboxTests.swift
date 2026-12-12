@@ -217,7 +217,7 @@ struct ShowInboxTests {
     @Test("frames of other windows are dropped")
     func dropsOtherWindowsFrames() async {
         let inbox = ShowInbox(stopwatch: FakeStopwatch())
-        await inbox.showFrames(of: 42)
+        await inbox.showFrames(of: [42])
 
         await inbox.post(Self.frame(1, windowID: 41))
         await inbox.post(Self.frame(2))
@@ -232,7 +232,7 @@ struct ShowInboxTests {
     @Test("a frame of another window doesn't wake a waiting next()")
     func otherWindowDoesNotWake() async {
         let inbox = ShowInbox(stopwatch: FakeStopwatch())
-        await inbox.showFrames(of: 42)
+        await inbox.showFrames(of: [42])
         let waiting = await Self.waitingNext(on: inbox)
 
         await inbox.post(Self.frame(1, windowID: 41))
@@ -244,10 +244,10 @@ struct ShowInboxTests {
     @Test("switching windows discards a waiting frame of the old one")
     func switchDiscards() async {
         let inbox = ShowInbox(stopwatch: FakeStopwatch())
-        await inbox.showFrames(of: 41)
+        await inbox.showFrames(of: [41])
         await inbox.post(Self.frame(1, windowID: 41))
 
-        await inbox.showFrames(of: 42)
+        await inbox.showFrames(of: [42])
 
         #expect(await Self.readyEvent(in: inbox) == nil)
     }
@@ -257,7 +257,7 @@ struct ShowInboxTests {
         let inbox = ShowInbox(stopwatch: FakeStopwatch())
         await inbox.post(Self.frame(1))
 
-        await inbox.showFrames(of: nil)
+        await inbox.showFrames(of: [])
         await inbox.post(Self.frame(2))
 
         #expect(await Self.readyEvent(in: inbox) == nil)
@@ -268,7 +268,7 @@ struct ShowInboxTests {
         let inbox = ShowInbox(stopwatch: FakeStopwatch())
         await inbox.post(Self.frame(1))
 
-        await inbox.showFrames(of: 42)
+        await inbox.showFrames(of: [42])
 
         #expect(await inbox.next() == Self.frame(1))
     }

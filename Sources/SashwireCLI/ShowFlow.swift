@@ -257,7 +257,7 @@ struct ShowFlow {
         let shown = ShownWindow(window: window, origin: .command, forwarder: forwarder, pane: pane)
         try await write(shown.titleRow(on: state.canvas(in: size)))
         state.shown = shown
-        await state.inbox.showFrames(of: window.window.id)
+        await state.inbox.showFrames(of: [window.window.id])
         await link.send(.clientInfo(client))
         await link.send(.show(pane))
         state.terminal = size
