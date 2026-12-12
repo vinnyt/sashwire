@@ -64,15 +64,21 @@ extension InputInjectorTests {
             #expect(rig.poster.posted.isEmpty)
         }
 
-        // Posting nothing, a raise doesn't make a refusal reportable again.
+        // Posting nothing, a raise doesn't make a refusal reportable again,
+        // nor use up the report a fresh injector holds.
         @Test("a raise leaves refusal reporting as it was")
         func reportStaysQuiet() async {
             let rig = InjectorRig()
+            let fresh = InjectorRig()
             _ = await rig.injector.shouldReport()
 
             _ = await rig.injector.raise()
+            _ = await fresh.injector.raise()
 
             #expect(await !rig.injector.shouldReport())
+            #expect(await fresh.injector.shouldReport())
+            #expect(rig.poster.posted.isEmpty)
+            #expect(fresh.poster.posted.isEmpty)
         }
     }
 }

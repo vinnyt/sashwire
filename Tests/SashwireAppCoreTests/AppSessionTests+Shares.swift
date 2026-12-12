@@ -41,6 +41,17 @@ extension AppSessionTests {
                 catalog: FakeCatalog([Fixtures.w42, notes]), resizing: resizing)
         }
 
+        // The left button going `action` at the middle of window 43's
+        // picture.
+        static func click(_ action: MouseAction) -> Message {
+            .input(
+                .mouse(
+                    MouseEvent(
+                        windowID: 43, x: Input.middlePixel.x, y: Input.middlePixel.y,
+                        button: .left, action: action, scrollX: 0, scrollY: 0, modifiers: [],
+                        isPastEdge: false)))
+        }
+
         // The capture of window `windowID`, once it started.
         static func start(of windowID: UInt32, in rig: Rig) throws -> FakeCapture.Start {
             try #require(rig.capture.started.first { $0.windowID == windowID })
@@ -147,10 +158,37 @@ extension AppSessionTests {
             await served
         }
 
+        // MARK: - Input
+
+        // Notes's window 43 (process 200) is the window the window server
+        // finds under the click. Only an injector for Notes's window posts
+        // a press there: one for Safari's window 42 (process 100) drops
+        // it, as another app's window would take it. One focus check is
+        // taken, so Safari's share takes no step.
+        @Test("input naming one share is posted into its app only")
+        func inputGoesToItsShare() async {
+            let underClick = ScreenWindow(
+                windowID: 43, frame: FakeFocus.anywhere, ownerPID: 200, layer: 0)
+            let focus = FakeFocus(states: [], windows: [underClick])
+            let rig = Rig(
+                [.show(Rig.pane), .show(Self.second), Self.click(.down), Self.click(.up)],
+                catalog: FakeCatalog([Fixtures.w42, Self.notes]), focus: focus)
+
+            await rig.session.run()
+
+            #expect(
+                rig.poster.posted == [
+                    Fixtures.postedMove(to: Input.middle),
+                    Fixtures.postedMouse(.down, .left, at: Input.middle, clickCount: 1),
+                    Fixtures.postedMouse(.up, .left, at: Input.middle, clickCount: 1),
+                ])
+            #expect(focus.calls == [.state])
+        }
+
         // MARK: - Stopping every share
 
         // Review Focus 5. Each window is fitted before the stop, so each
-        // has a frame to be put back to.
+        // has a frame to be put back to, and is put back once.
         @Test("Stop all sharing sends each share its keyed error")
         func stopAllKeysEach() async throws {
             let safari = FakeResizer(window: Fit.original)
@@ -172,6 +210,8 @@ extension AppSessionTests {
             #expect(await rig.registry.current().isEmpty)
             #expect(safari.frame == Fit.original)
             #expect(notes.frame == Self.notes.frame)
+            #expect(safari.sets == [Fit.fitted, Fit.original])
+            #expect(notes.sets == [Fit.fitted, Self.notes.frame])
             rig.connection.hangUp()
             await served
             #expect(rig.capture.started.map(\.stream.stopCount) == [1, 1])
@@ -186,6 +226,8 @@ extension AppSessionTests {
             async let served: Void = rig.session.run()
             await safari.waitForSets(1)
             await notes.waitForSets(1)
+            #expect(safari.sets == [Fit.fitted])
+            #expect(notes.sets == [Fit.fitted])
 
             rig.connection.hangUp()
             await served
