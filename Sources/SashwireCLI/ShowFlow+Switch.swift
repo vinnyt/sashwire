@@ -207,7 +207,7 @@ extension ShowFlow {
     /// Acts on the app's refusal `reply` of a list request while a window
     /// is shown: the hint's, the follow's, or the picker's from before
     /// Enter. Before the window's first frame only the picker's can be out
-    /// (`handleTick(_:_:)`), and it is dropped. After it, a missing
+    /// (`tickAsk(_:)`), and it is dropped. After it, a missing
     /// permission means setup at the Mac isn't finished: the window leaves
     /// the pane and the picker opens with the app's message; Esc there
     /// quits. While the session waits for the app's new window, the list

@@ -24,23 +24,21 @@ import SashwireCore
 // Every request goes through `ask(_:_:)`: one list request is out at a
 // time, whether or not a launch waits.
 extension ShowFlow {
-    /// Acts on a tick when `token` is the running ticker's: while the
-    /// session waits for the app's new window, the follow's tick;
-    /// otherwise the follow notice's end, when due, then the picker's or
-    /// the hint's tick (`handleTick(_:_:)`). A tick of an earlier ticker is
-    /// ignored.
+    /// Acts on a tick when `token` is the running ticker's: acts on each
+    /// pane it is due for (`TickSchedule.tick()`), in order, and runs that
+    /// pane's tick (`paneTick(_:)`). A due pane's tick runs even when an
+    /// earlier pane's started a ticker, which moves the token on. A tick of
+    /// an earlier ticker is ignored.
     func tick(_ token: UInt64, _ state: inout ShowState) async throws(ShowEnd) {
         guard token == state.tickToken else {
             return
         }
 
-        if let shown = state.shown, case .waiting(let ticks)? = shown.follow {
-            try await waitTick(ticks + 1, after: shown, &state)
-            return
+        // `act(on:)` makes each due pane current; one the set lacks is
+        // skipped.
+        for pane in state.schedule.tick() where state.panes.act(on: pane) {
+            try await paneTick(&state)
         }
-
-        try await ageNotice(&state)
-        await handleTick(token, &state)
     }
 
     /// Starts the wait for the app's new window once `shown` closed after
@@ -91,6 +89,19 @@ extension ShowFlow {
         default:
             throw .failed(.server(reply))
         }
+    }
+
+    // The current pane's tick: while it waits for the app's new window,
+    // the follow's tick; otherwise the follow notice's end, when due, then
+    // the picker's or the hint's tick (`tickAsk(_:)`).
+    private func paneTick(_ state: inout ShowState) async throws(ShowEnd) {
+        if let shown = state.shown, case .waiting(let ticks)? = shown.follow {
+            try await waitTick(ticks + 1, after: shown, &state)
+            return
+        }
+
+        try await ageNotice(&state)
+        await tickAsk(&state)
     }
 
     // The follow ticker's `ticks`-th tick since `closed` closed. Once the

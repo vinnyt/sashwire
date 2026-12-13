@@ -87,7 +87,7 @@ extension ShowFlow {
     /// list's rows with the app's message, unless none is up or an app
     /// starts in it. Refused for setup (`.permissionMissing`), the list
     /// asks again on a ticker, as the window list does, until the apps
-    /// come (`handleTick(_:_:)`). A failed launch, a setup refusal among
+    /// come (`tickAsk(_:)`). A failed launch, a setup refusal among
     /// them, shows the message in the header and the list stays, when the
     /// launch list is starting the bundle that launch named; otherwise it
     /// is dropped. A list request's refusal isn't this list's: nothing.
@@ -101,9 +101,11 @@ extension ShowFlow {
             }
 
             state.launcher?.refused(reply.message)
-            // Launch… stopped the window list's ticker: one running is
-            // this list's, started by an earlier refusal.
-            if reply.code == .permissionMissing, state.ticker == nil {
+            // Launch… dropped the window list's need of ticks: a need the
+            // pane has is this list's, set by an earlier refusal. Other
+            // panes' needs don't count.
+            let pane = state.panes.current.id
+            if reply.code == .permissionMissing, state.schedule.need(of: pane) == nil {
                 startTicker(every: WindowPicker.refreshInterval, &state)
             }
         case .launch(let target):

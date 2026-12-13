@@ -109,6 +109,8 @@ struct PickerFlowTests {
         let fake = FakeLink([], then: .staysOpen, sending: .heldAfter(0))
         let (flow, start) = Rig.steps(over: fake)
         var state = start
+        // The picker's ticker, whose ticks these are.
+        flow.startTicker(every: WindowPicker.refreshInterval, &state)
 
         await state.inbox.post(.tick(state.tickToken))
         await state.inbox.post(.tick(state.tickToken))
@@ -118,6 +120,7 @@ struct PickerFlowTests {
         await fake.waitForAttempted { !$0.isEmpty }
         #expect(fake.attempted == [.listRequest(1)])
         #expect(await state.sender.waitingCount == 0)
+        flow.stopTicker(&state)
         await fake.close()
     }
 

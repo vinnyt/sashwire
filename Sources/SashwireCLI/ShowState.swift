@@ -88,9 +88,14 @@ struct ShowState {
     /// The requests that wait for the app's answer, by id.
     var requests = PickerRequests()
 
-    /// Posts `.tick(tickToken)` every `WindowPicker.refreshInterval` while
-    /// the window list is up, and every `ShownWindow.hintInterval` while a
-    /// window is shown; nil while none runs.
+    /// How often each pane needs a tick, and which panes each tick is due
+    /// for: every `WindowPicker.refreshInterval` while its window list is
+    /// up, every `ShownWindow.hintInterval` while it shows a window, every
+    /// `WindowFollow.interval` while it waits for the app's new one.
+    var schedule = TickSchedule()
+
+    /// Posts `.tick(tickToken)` every `schedule.interval`, the fastest
+    /// need of any pane; nil while no pane needs ticks.
     var ticker: Task<Void, Never>?
 
     /// The running ticker's number: a tick of an earlier one is ignored.
