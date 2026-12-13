@@ -30,7 +30,8 @@ extension ShowFlow {
         let leftover = state.pendingInput
         state.pendingInput = []
         state.eventPostedAt = stopwatch.now()
-        try await take(leftover, &state)
+        // The probe judged the leftover for the picker (`.menu`).
+        try await take(leftover, judged: .menu, &state)
         while true {
             guard let timed = await state.inbox.nextTimed() else {
                 throw .ended
