@@ -191,24 +191,33 @@ extension AppSessionTests {
             #expect(focus.calls == [.state])
         }
 
-        // Pin: the pane's keys reach only its own share's app. A key for
-        // Notes's window 43 (process 200) is checked against that window
-        // alone, then posted; Safari's share takes no step. Only the key
-        // going down takes a focus check.
+        // Pin: the pane's keys reach only its own share's app. The CLI's
+        // key down and key up for Notes's window 43 (process 200) are each
+        // posted while the session runs. Only window 43 is checked, as only
+        // the down takes a focus check, and Safari's share takes no step.
+        // What was posted is read once the list request sent after the keys
+        // is answered, before the session ends, so the teardown's release
+        // of the held key can't stand in for the CLI's up.
         @Test("a key naming one share is checked against its window only")
         func keyGoesToItsShare() async {
             let focus = FakeFocus(states: [])
+            let keys = [Self.key(.down, typing: "a"), Self.key(.up)]
             let rig = Rig(
-                [.show(Rig.pane), .show(Self.second), Self.key(.down, typing: "a"), Self.key(.up)],
-                catalog: FakeCatalog([Fixtures.w42, Self.notes]), focus: focus)
+                [.show(Rig.pane), .show(Self.second)] + keys + [.listRequest(1)],
+                then: .staysOpen, catalog: FakeCatalog([Fixtures.w42, Self.notes]), focus: focus)
+            async let served: Void = rig.session.run()
 
-            await rig.session.run()
+            // Requests are handled in order, so the list's reply, after the
+            // hello, comes once both keys were.
+            await rig.connection.waitForSent { $0.count == 2 }
 
             #expect(focus.checkedTargets == [FocusTarget(pid: 200, windowID: 43)])
             #expect(
                 rig.poster.posted == [
                     Fixtures.postedKey(.down, 0, "a"), Fixtures.postedKey(.up, 0),
                 ])
+            rig.connection.hangUp()
+            await served
         }
 
         // MARK: - Stopping every share
