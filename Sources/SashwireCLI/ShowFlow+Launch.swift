@@ -8,7 +8,8 @@ import SashwireCore
 //         refused for setup (permissionMissing) -> a ticker asks again
 //         every WindowPicker.refreshInterval until the apps come
 //     Enter -> launch; the banner and the row read Starting…, but no
-//              launch while that app's launch waits: its answer serves
+//              launch while this pane's launch of that app waits: its
+//              answer serves; another pane's doesn't hold it
 //         launchReply -> the first window, shown (ShowFlow+Switch)
 //         error -> the message in the header; the list stays
 //     Esc -> the window list, even while an app starts: that launch's
@@ -33,8 +34,9 @@ extension ShowFlow {
     /// Does what the launch list's `outcome` of a command says. Esc drops
     /// the list, even while an app starts, and enters the window list;
     /// Enter on an app sends its launch, while another app's waits too,
-    /// but not while its own waits: that launch's answer shows its window
-    /// (`ask(_:_:)`); prefix `?` opens the help over the list
+    /// or the same app's from another pane, but not while this pane's
+    /// launch of it waits: that launch's answer shows its window
+    /// (`ask(_:by:_:)`); prefix `?` opens the help over the list
     /// (`openHelp(_:)`).
     func launchStep(_ outcome: LaunchOutcome, _ state: inout ShowState)
         async throws(ShowEnd) -> PickStep
@@ -140,9 +142,9 @@ extension ShowFlow {
     }
 
     /// Sends `message` to the app. Every message the running session
-    /// sends goes through here; requests come through `ask(_:_:)`. Queued,
-    /// so a send stuck on an app that stopped reading never holds the
-    /// session: Esc and Ctrl-C never wait on the link.
+    /// sends goes through here; requests come through `ask(_:by:_:)`.
+    /// Queued, so a send stuck on an app that stopped reading never holds
+    /// the session: Esc and Ctrl-C never wait on the link.
     func send(_ message: Message, _ state: inout ShowState) async {
         await state.sender.queue(message)
     }

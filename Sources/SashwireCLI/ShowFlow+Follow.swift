@@ -21,8 +21,8 @@ import SashwireCore
 //     followed window --hint tick--> the notice ends at the first tick at
 //         least WindowFollow.noticeTime after the window's first frame
 //
-// Every request goes through `ask(_:_:)`: one list request is out at a
-// time, whether or not a launch waits.
+// Every request goes through `ask(_:by:_:)`: one list request is out at
+// a time, whether or not a launch waits.
 extension ShowFlow {
     /// Acts on a tick when `token` is the running ticker's: acts on each
     /// pane it is due for (`TickSchedule.tick()`), in order, and runs that

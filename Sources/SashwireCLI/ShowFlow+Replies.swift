@@ -16,8 +16,9 @@ import SashwireCore
 //     error(.request(id)) --refuses a list request--> its pane only:
 //                     shown: listRefused (ShowFlow+Switch); picker: the
 //                     refusal in the rows
-//                     --refuses an apps request--> every launch list not
-//                     starting an app: launchRefused (ShowFlow+Launch)
+//                     --refuses an apps request--> every launch list
+//                     still without its apps: launchRefused
+//                     (ShowFlow+Launch)
 //                     --refuses a launch--> its pane: launchRefused
 //     error(.window(w)), w shown by a pane --> that pane, focused or not:
 //                     handleServerError (ShowFlow+Switch)
@@ -95,7 +96,8 @@ extension ShowFlow {
 
     // Acts on the app's refusal `reply` of the request `answer` names,
     // taken off already. An apps request's refusal goes to every launch
-    // list not starting an app (`launchRefused(_:answering:_:)`). A
+    // list still without its apps (`unlisted(_:)`, then
+    // `launchRefused(_:answering:_:)`); one that has them keeps them. A
     // launch's or a list request's goes to the pane that sent it, if that
     // pane is still there, and to no other: a launch's to its launch
     // list; a list refused while the pane shows a window is the window's
@@ -105,7 +107,7 @@ extension ShowFlow {
         _ reply: ErrorReply, answering answer: PickerRequests.Answer, _ state: inout ShowState
     ) async throws(ShowEnd) {
         guard answer.kind != .apps else {
-            for pane in Self.launchLists(state) where state.panes.act(on: pane) {
+            for pane in Self.unlisted(state) where state.panes.act(on: pane) {
                 try await launchRefused(reply, answering: .apps, &state)
             }
             return
@@ -158,6 +160,21 @@ extension ShowFlow {
             }
 
             return launcher.startingTarget == nil
+        }
+    }
+
+    // The panes, in the layout's order, whose launch list is up without
+    // its apps: still reading, or refused them. An apps request's refusal
+    // is for those only: a list that has its apps, filtered or not, or is
+    // starting one, keeps its rows and its pace.
+    private static func unlisted(_ state: ShowState) -> [PaneID] {
+        state.layout.panes.filter { id in
+            switch state.panes.pane(id)?.launcher?.status {
+            case .reading?, .refused?:
+                true
+            case .listed?, .starting?, nil:
+                false
+            }
         }
     }
 

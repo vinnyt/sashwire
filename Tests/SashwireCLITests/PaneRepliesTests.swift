@@ -123,6 +123,42 @@ struct PaneRepliesTests {
         #expect(zip(writes, panes).allSatisfy { $0.lie(in: $1) })
     }
 
+    // A list that has its apps keeps them, and its pace, when the apps
+    // are refused for another pane: the refusal is for lists without them.
+    @Test("an apps refusal changes only launch lists still without their apps")
+    func appsRefusalToListsReading() async throws {
+        let terminal = FakeTerminal(.size(ShowRig.fullSize))
+        let (flow, start) = PickerRig.steps(in: terminal)
+        var state = PaneRig.split(start)
+        // Pane 1's launch list asks for the apps, request 1, and lists them.
+        try await flow.openLaunchList(&state)
+        try await flow.handleServerMessage(.appsReply(1, [Self.safari]), &state)
+        // Pane 2: Launch… asks, request 2; Esc, then Launch… again, whose
+        // request is held back while request 2 waits.
+        _ = state.panes.act(on: Self.two)
+        try await flow.openLaunchList(&state)
+        _ = try await flow.launchStep(.back, &state)
+        try await flow.openLaunchList(&state)
+        _ = state.panes.act(on: state.layout.focused)
+        let before = terminal.written.count
+
+        try await flow.handleServerMessage(.error(ShowRig.refusal.keyed(.request(2))), &state)
+
+        var listed = LaunchPicker()
+        listed.listed([Self.safari])
+        let first = try #require(state.panes.pane(Self.one)?.launcher)
+        let second = try #require(state.panes.pane(Self.two)?.launcher)
+        let output = terminal.written.dropFirst(before).reduce(Data(), +)
+        let drawn = DrawnCells(output, in: PickerRig.fullTerminal)
+        #expect(Launch.screen(first) == Launch.screen(listed))
+        #expect(first.status == .listed)
+        #expect(state.schedule.need(of: Self.one) == nil)
+        #expect(second.status == .refused(ShowRig.refusal.message))
+        #expect(state.schedule.need(of: Self.two) == WindowPicker.refreshInterval)
+        #expect(!drawn.cells.isEmpty && drawn.lie(in: Self.right))
+        PaneTicksTests.stopTicks(flow, &state)
+    }
+
     // Owner question 3.
     @Test("a list refusal changes only the pane that asked", arguments: Asker.allCases)
     func listRefusalToAsker(_ asker: Asker) async throws {
