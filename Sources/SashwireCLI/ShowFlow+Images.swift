@@ -9,6 +9,9 @@ import SashwireCore
 //             (`PaneSet.framedWindows`), and those only
 //     a pane leaves its window --> its tiles on screen deleted
 //         (`ShowPane.clearing(on:)`); nothing written when it has none
+//     where delete by id fails (`ImageDeletes.wholeTerminal`) --> every
+//         image deleted instead, and every other pane's last frame
+//         drawn again (`paneClearing(_:)`)
 extension ShowFlow {
     /// Tells the inbox to keep only the frames of the windows the panes
     /// have (`PaneSet.framedWindows`), and of `windowID`, a window about to
@@ -25,16 +28,33 @@ extension ShowFlow {
     }
 
     /// Deletes the current pane's images as it clears them
-    /// (`ShowPane.clearing(on:)`), and from then on it has none on screen.
-    /// A clear of no images, as of a pane beside another that drew none,
+    /// (`paneClearing(_:)`), and from then on it has none on screen. A
+    /// clear of no images, as of a pane beside another that drew none,
     /// writes nothing.
     func clearPaneImages(_ state: inout ShowState) async throws(ShowEnd) {
-        let command = state.panes.current.clearing(on: state.canvas(in: state.terminal)).command
+        let command = try await paneClearing(&state).command
         state.panes.current.placedTiles = 0
         guard !command.isEmpty else {
             return
         }
 
         try await write(command)
+    }
+
+    /// How the current pane deletes its images before it draws a frame
+    /// whole or as it leaves its window (`ShowPane.clearing(on:)`). Where
+    /// delete by id fails (`ShowState.deletes` is `.wholeTerminal`), a
+    /// pane beside another with tiles on screen deletes every image
+    /// instead and draws every other pane's last frame again
+    /// (`clearAllImages(_:)`); none of its own is left then, so its
+    /// clearing deletes nothing.
+    func paneClearing(_ state: inout ShowState) async throws(ShowEnd) -> ImageClearing {
+        let canvas = state.canvas(in: state.terminal)
+        if state.deletes == .wholeTerminal, !canvas.fillsTerminal,
+            state.panes.current.placedTiles > 0
+        {
+            try await clearAllImages(&state)
+        }
+        return state.panes.current.clearing(on: canvas)
     }
 }

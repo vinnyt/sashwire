@@ -81,6 +81,9 @@ struct ShowState {
     /// the only pane, which draws with the lowest image ids, as 1.1 does.
     var panes = PaneSet()
 
+    /// How a pane beside another deletes its images (`ImageDeletes`).
+    var deletes = ImageDeletes.chosen
+
     /// Turns what the terminal sends while the picker is up into picker
     /// commands. The session makes it for the input modes the probe found.
     var keys = PickerKeys(modes: InputModes(keyboard: .legacy, mouse: .cells))

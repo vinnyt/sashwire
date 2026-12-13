@@ -110,12 +110,13 @@ extension ShowFlow {
     // Draws `frame` of the shown window letterboxed in the pane's content
     // with the pane's image ids (`ShowPane.images`), sending only the
     // tiles that changed since the frame drawn before, or else the whole
-    // frame after clearing the pane's images (`ShowPane.clearing(on:)`),
-    // and maps the mouse over it from then on. A whole frame's tiles are
-    // the pane's on screen from then on (`ShowPane.placedTiles`). A frame
-    // is skipped while no window is shown, while the help covers the
-    // pane, while the pane is too small to use, when no tile changed, or
-    // when it can't be encoded.
+    // frame after clearing the pane's images (`paneClearing(_:)`, which
+    // may draw the other panes' images again first), and maps the mouse
+    // over it from then on. A whole frame's tiles are the pane's on
+    // screen from then on (`ShowPane.placedTiles`). A frame is skipped
+    // while no window is shown, while the help covers the pane, while the
+    // pane is too small to use, when no tile changed, or when it can't be
+    // encoded.
     // `arrivedAt` is when the frame reached the inbox, which decides the
     // keys it answers.
     // The write goes on while the loop handles what comes next (see
@@ -135,8 +136,12 @@ extension ShowFlow {
 
         let drawnAt = stopwatch.now()
         let band = state.panes.current.images
-        let clearing = state.panes.current.clearing(on: state.canvas(in: state.terminal))
         let isWhole = Self.drawsWhole(frame, at: placement, over: shown.sent)
+        // Only a whole draw deletes images; changed tiles replace theirs.
+        var clearing = ImageClearing.ids(band.ids(tiles: 0))
+        if isWhole {
+            clearing = try await paneClearing(&state)
+        }
         guard
             let bytes = Self.drawing(
                 frame, at: placement, over: shown.sent, band: band, clearing: clearing)
@@ -191,6 +196,38 @@ extension ShowFlow {
         -> Bool
     {
         sent?.base(for: frame, at: placement) == nil
+    }
+
+    /// Deletes every image in place of a pane's delete by id, where that
+    /// fails (`ImageDeletes.wholeTerminal`), and draws every other pane's
+    /// images again; text stays. First every pane forgets its images: its
+    /// tiles on screen (`ShowPane.placedTiles`), the frame it drew and the
+    /// mouse's mapping over it. Then each other pane with a last frame, in
+    /// the layout's reading order, draws it whole again in its own
+    /// content, with none of its images left to delete, so none of these
+    /// draws comes back here. It ends acting on the pane it started on,
+    /// which has nothing on screen until it draws again.
+    ///
+    /// Reached only with the help closed: under the help no pane has tiles
+    /// on screen (`openHelp(_:)`), so no clear needs it. Called there, it
+    /// would draw nothing, as `draw` skips frames under the help, and
+    /// leave every pane with no tiles on screen and no frame drawn, as
+    /// opening the help does.
+    func clearAllImages(_ state: inout ShowState) async throws(ShowEnd) {
+        let acting = state.panes.current.id
+        try await write(FrameDrawing.deleteImages)
+        for id in state.panes.ids where state.panes.act(on: id) {
+            state.panes.current.placedTiles = 0
+            state.shown?.sent = nil
+            state.shown?.pointer = nil
+        }
+
+        for id in state.layout.panes where id != acting && state.panes.act(on: id) {
+            if let shown = state.shown, let frame = shown.lastFrame {
+                try await draw(frame, arrivedAt: shown.lastFrameArrivedAt, &state)
+            }
+        }
+        _ = state.panes.act(on: acting)
     }
 
     /// Draws every pane again over the whole terminal, at the size last

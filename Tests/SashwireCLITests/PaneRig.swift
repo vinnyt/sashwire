@@ -17,9 +17,13 @@ enum PaneRig {
     private static let added = PaneID(2)
 
     // `start`'s layout split right in `PickerRig.fullTerminal`, pane 2
-    // added, showing nothing, and focus back on pane 1.
+    // added, showing nothing, and focus back on pane 1. Its panes delete
+    // their images by id (`ImageDeletes.byID`), whatever
+    // `ImageDeletes.chosen` is, so the tests that assert ids deleted one
+    // by one hold.
     static func split(_ start: ShowState) -> ShowState {
         var state = start
+        state.deletes = .byID
         let split = state.layout.split(.right, newPane: added, in: PickerRig.fullTerminal)
         let isAdded = state.panes.add(added)
         let focused = state.layout.focus(ShowPane.firstID)

@@ -32,6 +32,9 @@ struct PaneBoundsFlowTests {
         let terminal = FakeTerminal(.size(ShowRig.fullSize))
         let (flow, start) = PickerRig.steps(in: terminal)
         var split = start
+        // It deletes by id, as `PaneRig.split` does, whatever
+        // `ImageDeletes.chosen` is.
+        split.deletes = .byID
         let outcome = split.layout.split(.right, newPane: PaneID(2), in: PickerRig.fullTerminal)
         let focused = split.layout.focus(ShowPane.firstID)
         var state = await HelpTests.showing(split, origin: .picker, frame: nil)
