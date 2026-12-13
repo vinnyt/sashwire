@@ -65,9 +65,10 @@ extension ShowFlow {
     /// Draws the page of the list that is up, the launch list or the
     /// window list, on the pane's canvas (`ShowState.canvas(in:)`),
     /// scrolled to show the selection. `PickerText` fits every string it
-    /// draws. While the help is open nothing is drawn: closing it draws
-    /// the page.
-    func drawPicker(_ state: inout ShowState) async throws(ShowEnd) {
+    /// draws. `before` goes at the front of the page's write
+    /// (`drawPane(_:before:)`). While the help is open nothing is drawn:
+    /// closing it draws the page.
+    func drawPicker(_ state: inout ShowState, before: String = "") async throws(ShowEnd) {
         guard !state.helpOpen else {
             return
         }
@@ -79,7 +80,7 @@ extension ShowFlow {
         } else {
             page = state.picker.page(terminalRows: canvas.rows)
         }
-        try await write(PickerText.screen(page, on: canvas))
+        try await write(before + PickerText.screen(page, on: canvas))
     }
 
     /// Carries out the picker commands `inputs` make, in order, each in the

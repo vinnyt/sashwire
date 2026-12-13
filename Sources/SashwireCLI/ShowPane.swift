@@ -28,8 +28,10 @@ struct ShowPane {
 
     /// How many of its band's tiles the pane has on screen, from tile 0:
     /// a whole draw sets it (`ShowFlow+Loop`), and a clear zeroes it
-    /// (`ShowFlow.clearPaneImages(_:)`). Kept apart from `shown`, so the
-    /// clear after a window leaves the pane still knows them.
+    /// (`ShowFlow.clearPaneImages(_:)`), as does deleting every image
+    /// (`ShowFlow.openHelp(_:)`, `ShowFlow.redrawPanes(_:)`). Kept apart
+    /// from `shown`, so the clear after a window leaves the pane still
+    /// knows them.
     var placedTiles = 0
 
     /// How the pane deletes its images on `canvas`, its own, before it
