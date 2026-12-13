@@ -664,25 +664,54 @@ steps 5 to 9 and check:
 
 ## 8. What the owner must decide
 
+The owner decided all nine on 2026-12-13.
+
 1. The rule: question pairs (3.4), the key-gap fallback (3.3), or no
    hint until there are numbers.
+
+   Decided: question pairs with a random lead (3.4).
 2. A dev build that logs the pairs' gaps, before thresholds are fixed;
    and, after step 11, whether one-read pairs count.
+
+   Decided: first a dev build that logs the pairs' gaps, numbers only;
+   thresholds after steps 11 to 13. One-read pairs don't count unless
+   step 11 shows they never happen with the setting off.
 3. The thresholds: 8 to show and 4 to hide (proposed), against a faster
    hint with more false shows; and the held band's lower edge (16 ms,
    or 17.5 ms to leave 60 Hz terminals out).
+
+   Decided: 8 held pairs to show, 4 passed to hide, the held band from
+   16 ms; step 13 decides whether the edge moves to 17.5 ms.
 4. Frames between the questions: hold them for up to 10 ms once a
    second while typing, or discard such pairs and accept a later hint.
+
+   Decided: never hold frames; discard pairs spoiled by a frame write.
 5. Stamping reads when `read` returns, in the reader, instead of when
    they reach the loop.
+
+   Decided: stamp each read in the reader when `read` returns, and
+   carry the stamp with the bytes.
 6. The title text: the neutral `keys held ~20 ms, prefix ?` with the
    help's lines, or `SSH holds keys, see README`, which is wrong when
    something else batches the keys.
+
+   Decided: the neutral `  keys held ~20 ms, prefix ?`, with the help's
+   lines.
 7. Narrow titles: which hint goes first, and the title's minimum cells
    (8 proposed).
+
+   Decided: the window hint goes first. Add the hold hint only if the
+   title keeps at least 8 cells after both hints; otherwise leave it
+   out.
 8. Lifetime: until 4 passed pairs only, or also hidden once the help has
    been opened.
+
+   Decided: hidden after 4 passed pairs, and also for the rest of the
+   run once the help has been opened; the help keeps its lines.
 9. The README corrections in section 6.
+
+   Decided: all four, in a small docs pull request now, independent of
+   the hint code.
 
 ## Appendix: the model
 
