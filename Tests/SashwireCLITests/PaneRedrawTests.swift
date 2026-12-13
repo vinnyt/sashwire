@@ -115,8 +115,9 @@ struct PaneRedrawTests {
         #expect(state.panes.current.id == Self.one)
     }
 
-    // Under the help no pane is drawn (Task 4): its close draws what each
-    // pane shows by then.
+    // Under the help no pane is drawn, not even a list that comes then
+    // (`drawPicker(_:before:)`): its close draws what each pane shows by
+    // then.
     @Test("closing the help draws a list that came while it was open")
     func closingDrawsListUnderHelp() async throws {
         let terminal = FakeTerminal(.size(ShowRig.fullSize))
@@ -149,7 +150,7 @@ struct PaneRedrawTests {
         #expect(state.panes.current.id == Self.one)
     }
 
-    // Pin: 1.1 writes these bytes; this fails only to compile until PaneRig exists.
+    // Pin: 1.1 writes these bytes.
     @Test("with one pane, a resize writes what 1.1 writes")
     func onePaneResize() async throws {
         let fake = FakeLink([], then: .staysOpen)
@@ -204,8 +205,9 @@ struct PaneRedrawTests {
         #expect(state.panes.ids.allSatisfy { (state.panes.pane($0)?.placedTiles ?? 0) > 0 })
     }
 
-    // A pane's leave deletes only its own ids (Task 3), so this holds
-    // already; it guards against a whole-terminal redraw there.
+    // Pin: a pane leaving its window deletes only its own tiles
+    // (`ShowPane.clearing(on:)`), so this holds already; it guards
+    // against a whole-terminal redraw there.
     @Test("leaving a window in one pane never clears the screen")
     func leavingKeepsScreen() async throws {
         let terminal = FakeTerminal(.size(ShowRig.fullSize))

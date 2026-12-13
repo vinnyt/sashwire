@@ -33,6 +33,8 @@ struct ImageDeletesTests {
             dirtyRects: [], pixels: Data(repeating: 2, count: 800))
     }
 
+    // Pin: a pane beside another already deleted only its own tiles as it
+    // left its window (`ShowPane.clearing(on:)`); by id, it still does.
     @Test("by id: leaving pane 2's window deletes only its ids")
     func byIDLeaves() async throws {
         let terminal = FakeTerminal(.size(ShowRig.fullSize))
@@ -162,9 +164,9 @@ struct ImageDeletesTests {
         flow.stopTicker(&state)
     }
 
-    // Pin: opening the help zeroes every pane's tiles on screen (Task 6),
-    // so no clear under it deletes every image; this fails only to
-    // compile until ImageDeletes exists.
+    // Pin: opening the help zeroes every pane's tiles on screen
+    // (`openHelp(_:)`), so no clear under it deletes every image; this
+    // fails only to compile until ImageDeletes exists.
     @Test("whole terminal: a pane leaving its window under the help writes nothing")
     func underHelp() async throws {
         let terminal = FakeTerminal(.size(ShowRig.fullSize))

@@ -159,6 +159,35 @@ struct PaneRepliesTests {
         PaneTicksTests.stopTicks(flow, &state)
     }
 
+    // Pin: a launch list whose own apps request was held back, while
+    // another pane's waited, takes that request's refusal too, and asks
+    // again on its own ticks. Were the refusal the asker's only, the list
+    // would read for good, with no ticks.
+    @Test("an apps refusal reaches a launch list whose own request was held back")
+    func appsRefusalToHeldBackList() async throws {
+        let fake = FakeLink([], then: .staysOpen)
+        let (flow, start) = PickerRig.steps(over: fake)
+        var state = PaneRig.split(start)
+        // Pane 1's Launch… asks for the apps, request 1; pane 2's Launch…
+        // asks nothing while request 1 waits.
+        try await flow.openLaunchList(&state)
+        _ = state.panes.act(on: Self.two)
+        try await flow.openLaunchList(&state)
+        _ = state.panes.act(on: state.layout.focused)
+        let sent = await Launch.sent(fake, state)
+
+        try await flow.handleServerMessage(.error(ShowRig.refusal.keyed(.request(1))), &state)
+
+        let first = try #require(state.panes.pane(Self.one)?.launcher)
+        let second = try #require(state.panes.pane(Self.two)?.launcher)
+        #expect(sent == [.appsRequest(1)])
+        #expect(first.status == .refused(ShowRig.refusal.message))
+        #expect(second.status == .refused(ShowRig.refusal.message))
+        #expect(state.schedule.need(of: Self.one) == WindowPicker.refreshInterval)
+        #expect(state.schedule.need(of: Self.two) == WindowPicker.refreshInterval)
+        PaneTicksTests.stopTicks(flow, &state)
+    }
+
     // Owner question 3.
     @Test("a list refusal changes only the pane that asked", arguments: Asker.allCases)
     func listRefusalToAsker(_ asker: Asker) async throws {

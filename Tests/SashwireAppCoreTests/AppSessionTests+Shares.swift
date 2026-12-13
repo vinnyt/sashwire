@@ -193,8 +193,9 @@ extension AppSessionTests {
 
         // Pin: the pane's keys reach only its own share's app. The CLI's
         // key down and key up for Notes's window 43 (process 200) are each
-        // posted while the session runs. Only window 43 is checked, as only
-        // the down takes a focus check, and Safari's share takes no step.
+        // posted while the session runs. Only window 43 is checked, as both
+        // keys name it, and only the down takes a focus check; Safari's
+        // share takes no step.
         // What was posted is read once the list request sent after the keys
         // is answered, before the session ends, so the teardown's release
         // of the held key can't stand in for the CLI's up.
