@@ -14,8 +14,8 @@ extension ShowFlow {
     /// Undoes what `state` says was set up:
     ///
     ///     stop the ticker, watching signals, the idle timer and sending
-    ///     -> hide the shown window (if there is one, the link is open and
-    ///        no send is under way), waiting at most `hideTimeout`
+    ///     -> hide every pane's window (if any is shown, the link is open
+    ///        and no send is under way), waiting at most `hideTimeout`
     ///     -> close the link (unless a terminate signal already did)
     ///     -> wait for the frame and questions being written, if any
     ///     -> log the timings' last summary (if anything happened)
@@ -28,13 +28,16 @@ extension ShowFlow {
     /// they are watched, SIGTERM and SIGHUP are ignored, so a write stuck
     /// on a stalled SSH terminal would leave nothing able to end the CLI.
     /// Stopping the sender drops what waits to be sent. A send still under
-    /// way means the app may have stopped reading, and the hide would wait
-    /// behind it, so it isn't sent: closing the link ends the session, and
+    /// way means the app may have stopped reading, and the hides would wait
+    /// behind it, so none is sent: closing the link ends the session, and
     /// the app stops sharing then. Even with no send under way, an app
-    /// that stopped reading can leave the socket full, so the hide is
-    /// given up after `hideTimeout`: quitting never waits on the socket,
-    /// and closing the link ends the stuck write. A launch waiting changes
-    /// nothing here: the shown window's `show` went out all the same.
+    /// that stopped reading can leave the socket full, so the hides are
+    /// given up after one `hideTimeout` in all: quitting never waits on
+    /// the socket, and closing the link ends the stuck write. A pane that
+    /// waits for its window's follow still has it hidden, and a window two
+    /// panes hold is hidden once (`shownWindows(_:)`). A launch waiting
+    /// changes nothing here: the shown window's `show` went out all the
+    /// same.
     /// The frame being written, and any status question after it, are
     /// waited for only once signals end the CLI again and the app has
     /// stopped sharing, so a frame stuck on a
@@ -52,8 +55,8 @@ extension ShowFlow {
         state.idleTimer?.cancel()
 
         let sending = await state.sender.stop()
-        if let shown = state.shown, !sending {
-            await hide(shown.window.window.id)
+        if !sending {
+            await hide(Self.shownWindows(state))
         }
         await link.close()
 
@@ -109,21 +112,30 @@ extension ShowFlow {
         }
     }
 
-    // Sends `.hide` for `windowID`, waiting until it is written or
-    // `hideTimeout` has passed, whichever is first. The send runs on a
-    // task of its own, so a write stuck on a full socket can't hold the
-    // cleanup: the link's close, next, shuts the socket down, which ends
-    // the write with EPIPE.
-    private func hide(_ windowID: UInt32) async {
+    // Sends `.hide` for each of `windowIDs` in order, waiting until all
+    // are written or `hideTimeout` has passed, whichever is first: one
+    // timer for them all, so more panes never make quitting wait longer.
+    // The sends run on a task of their own, so a write stuck on a full
+    // socket can't hold the cleanup: the link's close, next, shuts the
+    // socket down, which ends the write with EPIPE, and the closed link
+    // sends none of the rest. With none to hide, nothing is sent or
+    // waited for.
+    private func hide(_ windowIDs: [UInt32]) async {
+        guard !windowIDs.isEmpty else {
+            return
+        }
+
         let (over, finish) = AsyncStream<Void>.makeStream()
         let link = link
         let sleeper = sleeper
         Task {
-            await link.send(.hide(windowID: windowID))
+            for windowID in windowIDs {
+                await link.send(.hide(windowID: windowID))
+            }
             finish.finish()
         }
         let timer = Task {
-            // Cancelled once the hide is written; finishing again does
+            // Cancelled once the hides are written; finishing again does
             // nothing.
             try? await sleeper.sleep(for: Self.hideTimeout)
             finish.finish()
@@ -131,6 +143,17 @@ extension ShowFlow {
 
         for await _ in over {}
         timer.cancel()
+    }
+
+    // The windows the panes show, waiting for their follow or not, each
+    // once, in the layout's reading order: a window two panes hold is
+    // hidden once. A pane the layout lacks, which a split or close never
+    // leaves, comes last rather than keeping its window.
+    private static func shownWindows(_ state: ShowState) -> [UInt32] {
+        var listed: Set<UInt32> = []
+        let order = state.layout.panes + state.panes.ids
+        return order.compactMap { state.panes.pane($0)?.shown?.window.window.id }
+            .filter { listed.insert($0).inserted }
     }
 
     // Turns the modes off in reverse, popping the Kitty keyboard flags
