@@ -429,11 +429,13 @@ shell-integration-features = ssh-terminfo
 OpenSSH 9.5 and later send what you type on a 20 ms clock while little
 else is being sent, with decoy keystrokes for a while after the last
 real one, so someone watching the network can't learn your typing
-rhythm (`ObscureKeystrokeTiming`, on by default). Each key can wait up
-to 20 ms for that clock, about 10 ms on average: small next to drawing
-a frame, so check the [timings](#timings) before turning it off.
-Compare the terminal round trips with the setting on and off, while
-typing the same way; the difference is what it costs you.
+rhythm (`ObscureKeystrokeTiming`, on by default). Each key, except the
+first after a pause of 1 to 3 seconds, can wait up to about 22 ms for
+that clock, about 10 ms on average: small next to drawing a frame, so
+check the [timings](#timings) before turning it off. Compare the average
+terminal round trip with the setting on and off, typing the same way:
+the difference usually comes out near a key's 10 ms average wait, but on
+a quiet, steady link it can be anything from 0 to about 20 ms.
 
 To turn it off for connections to the Mac only, add this to
 `~/.ssh/config` on the machine you sit at, under the name you give
@@ -448,6 +450,13 @@ Host my-mac
 The trade-off: in those sessions, someone watching the network can again
 see when you type, passwords included. Sashwire never changes SSH
 settings.
+
+If you share connections with `ControlMaster`, a changed setting applies
+once the shared connection has closed. And since OpenSSH 10.1, keys
+don't wait for the clock while a forwarded connection, even an idle one,
+is open over the same SSH connection, or while an `sftp` session shares
+it through `ControlMaster`; 10.1 to 10.3 may differ. Both are inferred
+from OpenSSH's code, not tested.
 
 ### Keeping the Mac awake
 
