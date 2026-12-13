@@ -107,7 +107,8 @@ extension ShowFlow {
     /// inputs after it, for the help to read. A pane key, which neither
     /// list sees, draws the page first if the read changed it, then moves
     /// focus (`paneCommand(_:_:)`), and returns the inputs after it, for
-    /// the pane focused then. Otherwise none.
+    /// the pane focused then. Otherwise none. The mouse outside the pane
+    /// does nothing, and a click counts rows from the pane's top.
     func pick(_ inputs: [TerminalInput], _ state: inout ShowState)
         async throws(ShowEnd) -> [TerminalInput]
     {
@@ -236,11 +237,12 @@ extension ShowFlow {
     // list up when it comes, as `pick(_:_:)` describes. `changed` says
     // whether the page needs drawing once the read is done: a command
     // that changed it sets it, one that drew it clears it. A pane key is
-    // caught ahead of either list, and left for `pick` to carry out.
+    // caught ahead of either list, and left for `pick` to carry out. The
+    // mouse stays in the pane (`paneCommands(for:_:)`).
     private func pickInput(
         _ input: TerminalInput, changed: inout Bool, _ state: inout ShowState
     ) async throws(ShowEnd) -> PickRead {
-        for command in state.keys.commands(for: input, cell: state.cell) {
+        for command in Self.paneCommands(for: input, &state) {
             if case .pane(let paneCommand) = command {
                 return .pane(paneCommand)
             }
@@ -254,6 +256,32 @@ extension ShowFlow {
             }
         }
         return .goesOn
+    }
+
+    // The picker commands `input` makes in the current pane, whose cells
+    // hold the mouse: a report outside them makes none, and a click's row
+    // is counted from the pane's top, as its page is drawn. A pane that
+    // fills the terminal takes every report, as 1.1's one pane does, even
+    // one past the terminal's cells, as a pixel report from its padding
+    // can be.
+    private static func paneCommands(for input: TerminalInput, _ state: inout ShowState)
+        -> [PickerCommand]
+    {
+        let canvas = state.canvas(in: state.terminal)
+        let cells = canvas.cells
+        if case .mouse(let report) = input, !canvas.fillsTerminal,
+            !PaneMouse.lies(report, in: cells, encoding: state.modes.mouse, cell: state.cell)
+        {
+            return []
+        }
+
+        return state.keys.commands(for: input, cell: state.cell).map { command in
+            guard case .click(let row) = command else {
+                return command
+            }
+
+            return .click(row: row - cells.row)
+        }
     }
 
     // Carries out `command` in the list up when it comes: the launch list,

@@ -5,7 +5,8 @@ import Testing
 
 // Sessions of two panes, for tests of a pane beside another: the
 // terminal, `PickerRig.fullTerminal`, split right, with pane 1 on the
-// left and pane 2 on the right, as `PaneFixtures` draws them.
+// left and pane 2 on the right, as `PaneFixtures` draws them, unless a
+// test splits it below.
 enum PaneRig {
     // Window 7, "Groceries", the one window of
     // `AppFixtures.notes(7, "Groceries")`.
@@ -16,15 +17,15 @@ enum PaneRig {
 
     private static let added = PaneID(2)
 
-    // `start`'s layout split right in `PickerRig.fullTerminal`, pane 2
+    // `start`'s layout split `axis` in `PickerRig.fullTerminal`, pane 2
     // added, showing nothing, and focus back on pane 1. Its panes delete
     // their images by id (`ImageDeletes.byID`), whatever
     // `ImageDeletes.chosen` is, so the tests that assert ids deleted one
     // by one hold.
-    static func split(_ start: ShowState) -> ShowState {
+    static func split(_ start: ShowState, _ axis: SplitAxis = .right) -> ShowState {
         var state = start
         state.deletes = .byID
-        let split = state.layout.split(.right, newPane: added, in: PickerRig.fullTerminal)
+        let split = state.layout.split(axis, newPane: added, in: PickerRig.fullTerminal)
         let isAdded = state.panes.add(added)
         let focused = state.layout.focus(ShowPane.firstID)
         #expect(split == .split)

@@ -181,29 +181,20 @@ struct PickerKeys {
         return typed(press.text)
     }
 
-    /// A left press clicks the row under it; the wheel moves a row.
+    /// A left press clicks the screen row under it (`PaneMouse`); the
+    /// wheel moves a row.
     private func pointer(_ report: MouseReport, cell: CellSize) -> PickerCommand? {
         switch report.action {
         case .press(.left):
-            return row(atY: report.y, cell: cell).map { .click(row: $0) }
+            return PaneMouse.row(atY: report.y, encoding: mouse, cell: cell).map {
+                .click(row: $0)
+            }
         case .wheel(.up):
             return Self.rowUp
         case .wheel(.down):
             return Self.rowDown
         case .press, .release, .motion, .wheel:
             return nil
-        }
-    }
-
-    /// The 0-based screen row of a report at `y`. Cell reports are
-    /// 1-based, and 0, which a terminal shouldn't send, counts as 1; pixel
-    /// reports are 0-based, `nil` when the cell has no height.
-    private func row(atY y: Int, cell: CellSize) -> Int? {
-        switch mouse {
-        case .cells:
-            return max(y - 1, 0)
-        case .pixels:
-            return cell.height > 0 ? y / cell.height : nil
         }
     }
 
