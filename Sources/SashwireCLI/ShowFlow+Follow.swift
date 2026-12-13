@@ -12,7 +12,8 @@ import SashwireCore
 //     wait --tick--> limit passed: picker, "<title> closed", Esc quits
 //                    else: ask for the list, unless a list request is out
 //     wait --Esc, prefix w--> the same picker (ShowFlow+Input)
-//     wait --Ctrl-C, prefix q--> quit; all else typed or clicked dropped
+//     wait --Ctrl-C--> the pane closes, or in the last pane the run ends
+//     wait --prefix q--> quit; all else typed or clicked dropped
 //     wait --its list refused for setup--> picker, the app's message, Esc
 //         quits (ShowFlow+Switch)
 //     wait --its list refused otherwise--> the same picker

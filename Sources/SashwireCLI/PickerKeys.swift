@@ -32,11 +32,14 @@ enum PickerCommand: Equatable, Sendable {
     /// A click on 0-based screen row `row`.
     case click(row: Int)
 
-    /// Esc: back to what was there before, or quit.
+    /// Esc: back to what was there before, or out of the pane.
     case back
 
-    /// Ends the session.
+    /// Prefix `q`: ends the session.
     case quit
+
+    /// Ctrl-C: out of the pane, whatever waits.
+    case interrupt
 
     /// Opens the key help.
     case help
@@ -49,7 +52,7 @@ enum PickerCommand: Equatable, Sendable {
 /// commands:
 ///
 /// ```
-/// Ctrl-C ------------------------------> quit, whatever waits
+/// Ctrl-C ------------------------------> interrupt, whatever waits
 /// Kitty tap a stall left behind (KittyTaps) --> nothing
 /// key --prefix (PrefixKeys)--> q quit, ? help, with splits on a pane key
 ///                               pane, any other prefix key nothing
@@ -80,7 +83,7 @@ struct PickerKeys {
         .escape: .back,
     ]
 
-    /// What each character does with Control alone; Ctrl-C quits apart.
+    /// What each character does with Control alone; Ctrl-C is apart.
     private static let controlCommands: [Unicode.Scalar: PickerCommand] = [
         "u": .clearQuery, "p": rowUp, "n": rowDown,
     ]
@@ -116,7 +119,7 @@ struct PickerKeys {
     /// The command `input` makes, if any.
     private mutating func command(for input: TerminalInput, cell: CellSize) -> PickerCommand? {
         if ShowFlow.isInterrupt(input) {
-            return .quit
+            return .interrupt
         }
 
         switch input {

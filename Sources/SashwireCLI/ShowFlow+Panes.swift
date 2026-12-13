@@ -25,6 +25,8 @@ import SashwireCore
 //                  its sibling takes its space and focus, every image is
 //                  deleted once, every pane drawn again, and the pane
 //                  focused raises its window
+//     Esc, Ctrl-C where 1.1 ends the run with them --> as prefix x
+//                  (ShowFlow+Picker, +Launch, +Input, +Help)
 extension ShowFlow {
     /// Carries out the pane key `command`, read in the focused pane: an
     /// arrow moves focus to the pane bordering it that way
@@ -113,8 +115,10 @@ extension ShowFlow {
         await refreshWindowList(&state)
     }
 
-    /// Prefix `x`: closes the focused pane, the current one. In the last
-    /// pane the run ends (`.quit`), and the cleanup puts its window back.
+    /// Prefix `x`, and Esc or Ctrl-C where 1.1 ends the run with them:
+    /// closes the focused pane, the current one, with the help closed. In
+    /// the last pane the run ends (`.quit`), and the cleanup puts its
+    /// window back.
     /// Otherwise, in this order: the pane lets go of what it holds
     /// (`releaseHeld(_:)`), so its keys and buttons are up before its
     /// window is hidden; its window, if it shows one, is hidden; its need

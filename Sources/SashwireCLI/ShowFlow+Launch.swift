@@ -16,6 +16,8 @@ import SashwireCore
 //     Esc -> the window list, even while an app starts: that launch's
 //            answer is dropped when it comes, unless a fresh launch
 //            list is starting the app again
+//     Ctrl-C -> the pane closes, or in the last pane the run ends
+//            (ShowFlow+Panes); a launch's answer then finds no pane
 //
 // Each answer names the request it answers by id (`PickerRequests`,
 // ShowFlow+Replies), so nothing waits on a launch: while one starts, the
@@ -38,7 +40,8 @@ extension ShowFlow {
     /// or the same app's from another pane, but not while this pane's
     /// launch of it waits: that launch's answer shows its window
     /// (`ask(_:by:_:)`); prefix `?` opens the help over the list
-    /// (`openHelp(_:)`).
+    /// (`openHelp(_:)`); Ctrl-C closes the pane (`closePane(_:)`), which
+    /// in the last pane throws `.quit`.
     func launchStep(_ outcome: LaunchOutcome, _ state: inout ShowState)
         async throws(ShowEnd) -> PickStep
     {
@@ -47,6 +50,9 @@ extension ShowFlow {
             return .changed
         case .quit:
             throw .quit
+        case .leave:
+            try await closePane(&state)
+            return .closed
         case .help:
             try await openHelp(&state)
             return .drawn

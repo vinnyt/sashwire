@@ -12,13 +12,15 @@ import SashwireCore
 //         frame came and no list request is out: ShowFlow+Switch)
 //     listReply -> list the windows, draw      error -> refusal, draw
 //     input --PickerKeys--> commands --WindowPicker--> redraw | quit
+//         | leave: the pane closes, or in the last pane the run ends
+//           (ShowFlow+Panes)
 //         | show: the window in the pane (ShowFlow+Switch)
 //         | Launch…: the launch list in its place (ShowFlow+Launch)
 //         | help: the help covers the page (ShowFlow+Help)
 //         | a pane key: the page drawn, then the key acts (ShowFlow+Panes)
 //
 // Nothing here waits for the app: requests go through the sender, so Esc
-// and Ctrl-C quit whatever waits.
+// and Ctrl-C act whatever waits.
 
 /// What carrying out one picker command did to the pane.
 enum PickStep: Equatable, Sendable {
@@ -30,6 +32,10 @@ enum PickStep: Equatable, Sendable {
 
     /// A window took the pane: the read's later commands are dropped.
     case left
+
+    /// The pane closed (`closePane(_:)`): the read's later inputs go to
+    /// the pane focused then.
+    case closed
 }
 
 // What one input's picker commands did to the read (`pick(_:_:)`).
@@ -39,6 +45,10 @@ private enum PickRead: Equatable {
 
     /// A window took the pane: the read's later inputs are dropped.
     case left
+
+    /// The pane closed: the read's later inputs go to the pane focused
+    /// then.
+    case closed
 
     /// A pane key came, not yet carried out: the page is drawn first.
     case pane(PaneCommand)
@@ -104,10 +114,13 @@ extension ShowFlow {
 
     /// Carries out the picker commands `inputs` make, in order, each in the
     /// list up when it comes, then draws the page once if any changed it.
-    /// Quitting throws `.quit` at once. Enter on a window, or Esc back to
-    /// one, shows it in the pane (`showWindow(_:origin:_:)`), dropping the
-    /// commands after it; when it has no room the picker stays, drawn
-    /// with the notice. Launch… puts the launch list up
+    /// Quitting throws `.quit` at once. Esc with no window to go back to,
+    /// and Ctrl-C, close the pane (`closePane(_:)`), which in the last
+    /// pane throws `.quit`, and return the inputs after the key, for the
+    /// pane focused then. Enter on a window, or Esc back to one, shows it
+    /// in the pane (`showWindow(_:origin:_:)`), dropping the commands
+    /// after it; when it has no room the picker stays, drawn with the
+    /// notice. Launch… puts the launch list up
     /// (`openLaunchList(_:)`), where the commands after it go. Prefix `?`
     /// opens the help over either list (`openHelp(_:)`) and returns the
     /// inputs after it, for the help to read. A pane key, which neither
@@ -125,6 +138,8 @@ extension ShowFlow {
                 break
             case .left:
                 return []
+            case .closed:
+                return Array(inputs.dropFirst(index + 1))
             case .pane(let command):
                 try await drawPicker(if: changed, &state)
                 try await paneCommand(command, &state)
@@ -259,6 +274,8 @@ extension ShowFlow {
                 changed = false
             case .left:
                 return .left
+            case .closed:
+                return .closed
             }
         }
         return .goesOn
@@ -316,6 +333,9 @@ extension ShowFlow {
             return .changed
         case .quit:
             throw .quit
+        case .leave:
+            try await closePane(&state)
+            return .closed
         case .show(let window):
             try await showWindow(window, origin: .picker, &state)
             // No room: the page was drawn with the notice.

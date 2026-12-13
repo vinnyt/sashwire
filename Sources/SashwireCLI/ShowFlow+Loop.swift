@@ -233,6 +233,7 @@ extension ShowFlow {
     /// layout's reading order, is drawn on its blank cells
     /// (`drawPane(_:before:)`), with none of its tiles on screen until its
     /// frame is drawn whole again. It ends acting on the focused pane.
+    /// Called with the help closed.
     func redrawPanes(_ state: inout ShowState) async throws(ShowEnd) {
         guard state.layout.panes.count > 1 else {
             try await drawContent(&state)

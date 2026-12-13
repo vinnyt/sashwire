@@ -6,7 +6,8 @@ import SashwireCore
 //     prefix ? --> open: with any pane showing a window, every image
 //         deleted; the help drawn
 //     while open, each input:
-//         Ctrl-C where it quits without the help --> quit
+//         Ctrl-C where it leaves the pane without the help --> close the
+//             help, then the pane; in the last pane, quit
 //             (the picker, a window before its first frame, the wait for
 //             the app's new window)
 //         a key going down, a modifier alone aside --> close: every pane
@@ -23,7 +24,7 @@ import SashwireCore
 extension ShowFlow {
     // What an input does while the help is open.
     private enum HelpInput {
-        case quit
+        case leave
         case close
         case closeArming
         case release
@@ -73,19 +74,25 @@ extension ShowFlow {
     /// returned too, first: what reads it next, the picker's keys or the
     /// window's forwarder, arms on it and sends nothing.
     ///
-    /// Ctrl-C quits where it would without the help: in the picker, over a
-    /// window chosen there before its first frame, and while the session
-    /// waits for the app's new window. Elsewhere it is a key like any
-    /// other. A Kitty-mode tap a stall left behind is no key
-    /// (`KittyTaps`).
+    /// Ctrl-C leaves the pane where it would without the help: in the
+    /// picker, over a window chosen there before its first frame, and
+    /// while the session waits for the app's new window. The help closes
+    /// first, then the pane (`closePane(_:)`), which in the last pane
+    /// throws `.quit`; the inputs after it are returned, for the pane
+    /// focused then. Elsewhere it is a key like any other. A Kitty-mode
+    /// tap a stall left behind is no key (`KittyTaps`).
     func readHelp(_ inputs: [TerminalInput], _ state: inout ShowState)
         async throws(ShowEnd) -> [TerminalInput]
     {
         for (index, input) in inputs.enumerated() {
             let action = Self.helpInput(input, state)
             switch action {
-            case .quit:
-                throw .quit
+            case .leave:
+                // The help first: closing the pane draws every pane left,
+                // which is done with the help closed (`redrawPanes(_:)`).
+                state.helpOpen = false
+                try await closePane(&state)
+                return Array(inputs.dropFirst(index + 1))
             case .close, .closeArming:
                 state.helpOpen = false
                 try await redrawPanes(&state)
@@ -105,7 +112,7 @@ extension ShowFlow {
     // What `input` does while the help is open over what `state` shows.
     private static func helpInput(_ input: TerminalInput, _ state: ShowState) -> HelpInput {
         if isInterrupt(input) {
-            return interruptQuits(state) ? .quit : .close
+            return interruptQuits(state) ? .leave : .close
         }
 
         switch input {
@@ -150,9 +157,10 @@ extension ShowFlow {
         return prefix.isArmed
     }
 
-    // Whether Ctrl-C quits where the help is: in the picker, over a
-    // window chosen there before its first frame, and while the session
-    // waits for the app's new window (`forward(_:_:)`).
+    // Whether Ctrl-C leaves the pane where the help is, as 1.1's quits:
+    // in the picker, over a window chosen there before its first frame,
+    // and while the session waits for the app's new window
+    // (`forward(_:_:)`).
     private static func interruptQuits(_ state: ShowState) -> Bool {
         guard let shown = state.shown else {
             return true

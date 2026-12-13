@@ -17,8 +17,13 @@ enum PickerOutcome: Equatable, Sendable {
     /// Draws the picker again.
     case redraw
 
-    /// Ends the session.
+    /// Ends the session: prefix `q`.
     case quit
+
+    /// Leaves the pane: Esc with no window to go back to, or Ctrl-C. The
+    /// session closes the pane, and in the last pane ends
+    /// (`ShowFlow.closePane(_:)`).
+    case leave
 
     /// Opens the key help.
     case help
@@ -211,7 +216,7 @@ struct WindowPicker {
             list.clearQuery()
         case .move, .pageUp, .pageDown, .first, .last:
             move(command, terminalRows: terminalRows)
-        case .choose, .click, .back, .quit, .help, .pane:
+        case .choose, .click, .back, .quit, .interrupt, .help, .pane:
             return
         }
     }
@@ -224,9 +229,11 @@ struct WindowPicker {
         case .click(let row):
             return clicked(row, terminalRows: terminalRows)
         case .back:
-            return returnWindow.map(PickerOutcome.show) ?? .quit
+            return returnWindow.map(PickerOutcome.show) ?? .leave
         case .quit:
             return .quit
+        case .interrupt:
+            return .leave
         case .help:
             return .help
         case .type, .deleteBackward, .clearQuery, .move, .pageUp, .pageDown, .first, .last,

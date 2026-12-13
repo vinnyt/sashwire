@@ -14,8 +14,9 @@ enum SessionStart: Equatable, Sendable {
 /// steps throw it to end the session; the cleanup then runs once.
 enum ShowEnd: Error, Equatable {
     /// The person pressed the prefix, then `q` or `Q`; or Ctrl-C while
-    /// the terminal was probed; or Esc or Ctrl-C in the picker; or Ctrl-C
-    /// before the first frame of a window chosen there.
+    /// the terminal was probed; or, in the last pane, Esc or Ctrl-C in the
+    /// picker, Ctrl-C before the first frame of a window chosen there, or
+    /// prefix `x` (`ShowFlow.closePane(_:)`).
     case quit
 
     /// The session went away: a terminate signal, or the terminal's input

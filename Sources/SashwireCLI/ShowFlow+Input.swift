@@ -20,12 +20,16 @@ import SashwireCore
 // to the one it left, whichever reader read it.
 //
 // Before the first frame of a window chosen in the picker, Esc and Ctrl-C
-// are taken ahead of the forwarder: Esc -> the picker, Ctrl-C -> quit.
+// are taken ahead of the forwarder: Esc -> the picker, Ctrl-C -> the pane
+// closes (ShowFlow+Panes), or in the last pane the run ends.
 //
 // While the session waits for the app's new window (ShowFlow+Follow)
 // there is no window to send to: Esc and prefix w -> the picker with the
-// closed notice; Ctrl-C and prefix q -> quit; a pane key -> it acts;
-// the rest is dropped.
+// closed notice; Ctrl-C -> the pane closes, or in the last pane the run
+// ends; prefix q -> quit; a pane key -> it acts; the rest is dropped.
+//
+// Closing the pane hands the read's later inputs to the pane focused
+// then, as a pane key does.
 //
 // How a read reaches these readers, past the paste guard, and its idle
 // timer: ShowFlow+InputReads.
@@ -47,11 +51,13 @@ extension ShowFlow {
     ///
     /// Before the first frame of a window chosen in the picker, nothing of
     /// it is on screen, so Esc goes back to the picker (`cancelShow(_:_:)`)
-    /// and Ctrl-C quits, even after the prefix. The inputs before the key
-    /// are forwarded first; those after it are dropped. When those before
+    /// and Ctrl-C closes the pane (`closePane(_:)`), even after the prefix;
+    /// in the last pane that throws `.quit`. The inputs before the key are
+    /// forwarded first; those after Esc are dropped, and those after Ctrl-C
+    /// returned, for the pane focused then. When those before
     /// it open the help, the help reads the key and what follows; when
     /// they hold a pane key, the pane focused then reads what follows it,
-    /// the key included, so it never ends the run or cancels this pane.
+    /// the key included, so it never closes or cancels this pane.
     ///
     /// While the session waits for the app's new window, nothing is sent
     /// (`whileWaiting(_:after:_:)`).
@@ -83,7 +89,8 @@ extension ShowFlow {
             return []
         }
         if Self.isInterrupt(inputs[index]) {
-            throw .quit
+            try await closePane(&state)
+            return Array(inputs.dropFirst(index + 1))
         }
 
         try await cancelShow(shown, &state)
@@ -106,21 +113,24 @@ extension ShowFlow {
     }
 
     // Reads `inputs` while the session waits for the app's new window,
-    // after `closed` closed. Ctrl-C quits and Esc going down opens the
-    // picker with the closed notice, ahead of the prefix. The forwarder
+    // after `closed` closed. Ctrl-C closes the pane (`closePane(_:)`), or
+    // in the last pane quits, and Esc going down opens the picker with
+    // the closed notice, ahead of the prefix. The forwarder
     // reads the rest for the prefix alone: q quits, w opens that picker,
     // a pane key acts. Nothing reaches the app: the new window may
     // already be raised under the pane. A release of a key or button
     // pressed before the close is dropped too, as the app let go of the
     // share's keys and buttons when the share stopped. Returns the inputs
-    // after a pane key, for the pane focused then; none otherwise.
+    // after a pane key or the Ctrl-C that closed the pane, for the pane
+    // focused then; none otherwise.
     private func whileWaiting(
         _ inputs: [TerminalInput], after closed: ShownWindow, _ state: inout ShowState
     ) async throws(ShowEnd) -> [TerminalInput] {
         let keyboard = state.modes.keyboard
         for (index, input) in inputs.enumerated() {
             if Self.isInterrupt(input) {
-                throw .quit
+                try await closePane(&state)
+                return Array(inputs.dropFirst(index + 1))
             }
             let actions = state.shown?.forwarder.forward(input, pointer: nil) ?? []
             if actions.contains(.quit) {
