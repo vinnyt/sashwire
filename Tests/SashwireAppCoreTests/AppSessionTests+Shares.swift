@@ -52,6 +52,12 @@ extension AppSessionTests {
                         isPastEdge: false)))
         }
 
+        // Key 0 going `phase` in window 43, typing `text`.
+        static func key(_ phase: KeyPhase, typing text: String = "") -> Message {
+            .input(
+                .key(KeyEvent(windowID: 43, keyCode: 0, text: text, modifiers: [], phase: phase)))
+        }
+
         // The capture of window `windowID`, once it started.
         static func start(of windowID: UInt32, in rig: Rig) throws -> FakeCapture.Start {
             try #require(rig.capture.started.first { $0.windowID == windowID })
@@ -183,6 +189,26 @@ extension AppSessionTests {
                     Fixtures.postedMouse(.up, .left, at: Input.middle, clickCount: 1),
                 ])
             #expect(focus.calls == [.state])
+        }
+
+        // Pin: the pane's keys reach only its own share's app. A key for
+        // Notes's window 43 (process 200) is checked against that window
+        // alone, then posted; Safari's share takes no step. Only the key
+        // going down takes a focus check.
+        @Test("a key naming one share is checked against its window only")
+        func keyGoesToItsShare() async {
+            let focus = FakeFocus(states: [])
+            let rig = Rig(
+                [.show(Rig.pane), .show(Self.second), Self.key(.down, typing: "a"), Self.key(.up)],
+                catalog: FakeCatalog([Fixtures.w42, Self.notes]), focus: focus)
+
+            await rig.session.run()
+
+            #expect(focus.checkedTargets == [FocusTarget(pid: 200, windowID: 43)])
+            #expect(
+                rig.poster.posted == [
+                    Fixtures.postedKey(.down, 0, "a"), Fixtures.postedKey(.up, 0),
+                ])
         }
 
         // MARK: - Stopping every share

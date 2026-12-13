@@ -48,6 +48,7 @@ public final class FakeFocus: WindowFocusing {
     private let element: ElementHit?
     private let windowReads = Mutex(0)
     private let checked = Mutex<FocusTarget?>(nil)
+    private let checkedList = Mutex<[FocusTarget]>([])
     private let elementReads = Mutex(0)
     private let clock: FakeInputClock?
     private let callTime: Duration
@@ -109,6 +110,11 @@ public final class FakeFocus: WindowFocusing {
         callList.elements
     }
 
+    /// Every target `state(of:)` was asked about, in order.
+    public var checkedTargets: [FocusTarget] {
+        checkedList.withLock { $0 }
+    }
+
     /// How many times the window server was asked for a window at a
     /// point.
     public var windowReadCount: Int {
@@ -125,6 +131,7 @@ public final class FakeFocus: WindowFocusing {
     public func state(of target: FocusTarget) async -> FocusReport {
         callList.append(.state)
         checked.withLock { $0 = target }
+        checkedList.withLock { $0.append(target) }
         clock?.advance(by: callTime)
         let state = states.withLock { states in
             states.isEmpty ? then : states.removeFirst()
