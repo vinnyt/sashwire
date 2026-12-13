@@ -15,12 +15,13 @@ import SashwireCore
 //                     (ShowFlow+Switch); picker: the refusal in the rows
 //                     --refuses an apps request or a launch-->
 //                     launchRefused (ShowFlow+Launch)
-//     error(.window(w)), w shown --> handleServerError (ShowFlow+Switch)
+//     error(.window(w)), w shown by a pane --> that pane, focused or not:
+//                     handleServerError (ShowFlow+Switch)
 //     error with neither id --> the run ends with its message
 //
 // A reply that answers a request of another kind takes it off all the
 // same; one whose id names no waiting request, or an error about a
-// window not shown, changes nothing: its pane moved on meanwhile.
+// window no pane shows, changes nothing: its pane moved on meanwhile.
 extension ShowFlow {
     /// Acts on `message` from the app, as the table above says. A reply
     /// takes off the request its id names (`PickerRequests.answered(_:)`);
@@ -59,8 +60,10 @@ extension ShowFlow {
     }
 
     // Acts on the app's error `reply` by its key: a refused request that
-    // waits goes to what asked for it; an error about the shown window,
-    // to `handleServerError(_:_:)`. An unkeyed error ends the run.
+    // waits goes to what asked for it; an error about a window, to
+    // `handleServerError(_:_:)` acting on the pane that shows it
+    // (`PaneSet.showing(_:)`), even one that waits for the app's new
+    // window since it closed. An unkeyed error ends the run.
     private func routeError(_ reply: ErrorReply, _ state: inout ShowState)
         async throws(ShowEnd)
     {
@@ -72,7 +75,7 @@ extension ShowFlow {
 
             try await requestRefused(reply, answering: kind, &state)
         case .window(let windowID)?:
-            guard state.shown?.window.window.id == windowID else {
+            guard let id = state.panes.showing(windowID), state.panes.act(on: id) else {
                 return
             }
 

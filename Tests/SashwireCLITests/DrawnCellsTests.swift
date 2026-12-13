@@ -16,11 +16,12 @@ struct DrawnCellsTests {
         Cell(column: 40, row: 3), Cell(column: 41, row: 3), Cell(column: 42, row: 3),
     ]
 
-    // A 3 × 2-cell image at (40, 2) whose compressed pixels are `payload`.
-    private static func drawing(_ payload: Data) -> Data {
+    // A 3 × 2-cell image `imageID` at (40, 2) whose compressed pixels are
+    // `payload`.
+    private static func drawing(_ payload: Data, imageID: UInt32 = 32) -> Data {
         let image = KittyImage(
-            imageID: 32, placementID: 1, pixelWidth: 30, pixelHeight: 40, columns: 3, rows: 2,
-            payload: payload)
+            imageID: imageID, placementID: 1, pixelWidth: 30, pixelHeight: 40, columns: 3,
+            rows: 2, payload: payload)
         let cursor = TerminalControl.moveCursor(row: 2, column: 40)
         return Data(cursor.utf8) + KittyGraphics.transmitAndPlace(image)
     }
@@ -216,6 +217,16 @@ struct DrawnCellsTests {
 
         #expect(drawn.deletesEveryImage)
         #expect(drawn.deletedIDs.isEmpty)
+    }
+
+    @Test("live ids: placed and not yet deleted")
+    func liveIDs() {
+        let placed = Self.drawing(Data([1]), imageID: 32) + Self.drawing(Data([2]), imageID: 33)
+        let deleted = placed + Data(KittyGraphics.delete(imageID: 32).utf8)
+        let cleared = deleted + Data(KittyGraphics.deleteAll.utf8)
+
+        #expect(DrawnCells(deleted, in: PaneFixtures.terminal).liveIDs == [33])
+        #expect(DrawnCells(cleared, in: PaneFixtures.terminal).liveIDs.isEmpty)
     }
 
     @Test(

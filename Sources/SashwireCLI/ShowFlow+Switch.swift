@@ -47,9 +47,10 @@ extension ShowFlow {
     /// nil) the picker stays, with `WindowPicker.tooSmall` in its header:
     /// the launch list's start, whose app's window it was, ends with it.
     ///
-    /// Otherwise the launch list goes, the inbox keeps only the window's
-    /// frames, the pane is cleared under its title row (once the help
-    /// closes, when a launch's answer comes under it), and the app is
+    /// Otherwise the launch list goes, the inbox keeps the window's frames
+    /// as well as every other pane's (`admitFrames(_:plus:)`), the pane is
+    /// cleared under its title row (once the help closes, when a launch's
+    /// answer comes under it), and the app is
     /// asked to share it at the pane's size through `send(_:_:)`, so
     /// nothing waits for the app, a launch that waits included. Picker
     /// requests already sent keep waiting: their answers are taken off by
@@ -76,7 +77,7 @@ extension ShowFlow {
         }
 
         state.launcher = nil
-        await state.inbox.showFrames(of: [windowID])
+        await admitFrames(state, plus: windowID)
         let forwarder = InputForwarder(windowID: windowID, keyboard: state.modes.keyboard)
         var shown = ShownWindow(window: window, origin: origin, forwarder: forwarder, pane: pane)
         shown.follow = followNotice.map { .followed(notice: $0, ticks: 0) }
@@ -252,19 +253,19 @@ extension ShowFlow {
         try await openPicker(notice: notice, returnTo: nil, &state)
     }
 
-    // Takes `shown` off the pane: asks the app to stop sharing it, keeps
-    // none of its frames from then on, a late one included, forgets it so
-    // the cleanup doesn't hide it again, and deletes its images as the
-    // pane clears them (`ShowPane.clearing(on:)`). `hide` gets no answer,
+    // Takes `shown` off the pane: asks the app to stop sharing it, forgets
+    // it so the cleanup doesn't hide it again, keeps none of its frames
+    // from then on, a late one included, while other panes' windows keep
+    // theirs (`admitFrames(_:plus:)`, once it is forgotten), and deletes
+    // the pane's images (`clearPaneImages(_:)`). `hide` gets no answer,
     // so it can't be taken for a request's. After an error the app has
     // usually stopped sharing already, and the hide then does nothing.
     private func leaveWindow(_ shown: ShownWindow, _ state: inout ShowState)
         async throws(ShowEnd)
     {
         await send(.hide(windowID: shown.window.window.id), &state)
-        await state.inbox.showFrames(of: [])
-        let clearing = state.panes.current.clearing(on: state.canvas(in: state.terminal))
         state.shown = nil
-        try await write(clearing.command)
+        await admitFrames(state)
+        try await clearPaneImages(&state)
     }
 }

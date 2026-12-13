@@ -37,6 +37,11 @@ struct DrawnCells {
     // Whether the output deleted every image (`a=d,d=A`).
     let deletesEveryImage: Bool
 
+    // The ids of images placed (`a=T`) and not deleted since: a delete by
+    // id (`a=d,d=I`) takes off its one, and deleting every image
+    // (`a=d,d=A`) all of them.
+    let liveIDs: Set<UInt32>
+
     // Reads `output` on a terminal of `terminal`'s columns and rows.
     init(_ output: String, in terminal: TerminalSize) {
         var screen = DrawnScreen(terminal: terminal)
@@ -44,6 +49,7 @@ struct DrawnCells {
         cells = screen.touched
         deletedIDs = screen.deletedIDs
         deletesEveryImage = screen.deletesEveryImage
+        liveIDs = screen.liveIDs
     }
 
     // Reads `output` as UTF-8. Output that isn't is an issue, read as

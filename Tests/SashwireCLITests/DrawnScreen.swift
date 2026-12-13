@@ -45,6 +45,7 @@ struct DrawnScreen {
     private(set) var touched: Set<DrawnCells.Cell> = []
     private(set) var deletedIDs: [UInt32] = []
     private(set) var deletesEveryImage = false
+    private(set) var liveIDs: Set<UInt32> = []
     private var cursor = DrawnCells.Cell(column: 0, row: 0)
 
     // An image is being sent in chunks: its last command had `m=1`.
@@ -178,8 +179,9 @@ struct DrawnScreen {
     }
 
     // `a=T`: an image over `c` × `r` cells from the cursor, which stays
-    // where it is (`C=1`). It carries only `placeKeys`: any other, such as
-    // an offset or a parent placement, would put it elsewhere.
+    // where it is (`C=1`), and live from then on by its id `i`. It
+    // carries only `placeKeys`: any other, such as an offset or a parent
+    // placement, would put it elsewhere.
     private mutating func place(_ keys: Keys) {
         guard Set(keys.keys).isSubset(of: Self.placeKeys) else {
             Issue.record("an image with a key the CLI doesn't send: \(keys)")
@@ -195,6 +197,9 @@ struct DrawnScreen {
             columns: cursor.column..<(cursor.column + columns),
             rows: cursor.row..<(cursor.row + rows))
         chunksFollow = keys["m"] == "1"
+        if let id = keys["i"].flatMap({ UInt32($0) }) {
+            liveIDs.insert(id)
+        }
     }
 
     // A later chunk of the image being sent, which carries only `m` and
@@ -213,8 +218,10 @@ struct DrawnScreen {
         switch (keys["d"], keys["i"].flatMap { UInt32($0) }) {
         case ("A"?, _):
             deletesEveryImage = true
+            liveIDs.removeAll()
         case ("I"?, let id?):
             deletedIDs.append(id)
+            liveIDs.remove(id)
         default:
             Issue.record("a delete the reader doesn't know: \(keys)")
         }

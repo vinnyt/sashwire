@@ -42,7 +42,8 @@ extension ShowFlow {
     }
 
     /// Starts the wait for the app's new window once `shown` closed after
-    /// its first frame. The inbox keeps none of its frames; the last stays
+    /// its first frame. The inbox keeps none of its frames, while other
+    /// panes' windows keep theirs (`admitFrames(_:plus:)`); the last stays
     /// on screen under the closed notice, drawn now, or once the help
     /// closes while it is open. The list is asked for, unless a list
     /// request is out already, whose answer comes first, and the follow's
@@ -53,7 +54,7 @@ extension ShowFlow {
         var closed = shown
         closed.follow = .waiting(ticks: 0)
         state.shown = closed
-        await state.inbox.showFrames(of: [])
+        await admitFrames(state)
         if !state.helpOpen {
             try await write(closed.titleRow(on: state.canvas(in: state.terminal)))
         }

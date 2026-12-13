@@ -112,7 +112,7 @@ struct PaneCleanupTests {
     static func twoPanes(
         _ start: ShowState, showing window: ResolvedWindow = notes, follow: FollowStage? = nil
     ) async throws -> ShowState {
-        var state = try Ticks.split(await HelpTests.showing(start))
+        var state = PaneRig.split(await HelpTests.showing(start))
         try Self.show(window, in: Ticks.two, follow: follow, &state)
         return state
     }

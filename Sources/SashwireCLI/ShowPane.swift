@@ -26,17 +26,23 @@ struct ShowPane {
     /// list; nil otherwise. A fresh one each time Launch… is chosen.
     var launcher: LaunchPicker?
 
+    /// How many of its band's tiles the pane has on screen, from tile 0:
+    /// a whole draw sets it (`ShowFlow+Loop`), and a clear zeroes it
+    /// (`ShowFlow.clearPaneImages(_:)`). Kept apart from `shown`, so the
+    /// clear after a window leaves the pane still knows them.
+    var placedTiles = 0
+
     /// How the pane deletes its images on `canvas`, its own, before it
     /// draws a frame whole or as it leaves its window: every image while
-    /// it fills the terminal, as 1.1 does; else only the ids of the frame
-    /// it drew last, none when it drew none, so other panes' images stay.
-    /// Read it before `shown.sent` changes.
+    /// it fills the terminal, as 1.1 does; else only the ids of the tiles
+    /// it has on screen (`placedTiles`), none when it has none, so other
+    /// panes' images stay.
     func clearing(on canvas: PaneCanvas) -> ImageClearing {
         guard !canvas.fillsTerminal else {
             return .all
         }
 
-        return .ids(images.ids(tiles: shown?.sent?.tileCount ?? 0))
+        return .ids(images.ids(tiles: placedTiles))
     }
 }
 

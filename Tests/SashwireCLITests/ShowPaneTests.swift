@@ -151,7 +151,7 @@ struct ShowPaneTests {
     func clearsOwnIDs() throws {
         let band = try #require(ImageBand(index: 1))
         var pane = ShowPane(id: PaneID(2), images: band)
-        pane.shown = Self.shown(sent: ShowFlowLoopTests.frame(1), at: Self.rightPlacement)
+        pane.placedTiles = 20
         let right = PaneCanvas(PaneFixtures.right, in: PaneFixtures.terminal)
 
         #expect(pane.clearing(on: right) == .ids(65_568..<65_588))

@@ -19,7 +19,7 @@ struct PaneTicksTests {
     func ownPaces() async throws {
         let fake = FakeLink([], then: .staysOpen)
         let (flow, start) = PickerRig.steps(over: fake)
-        var state = try Self.split(await HelpTests.showing(start))
+        var state = PaneRig.split(await HelpTests.showing(start))
         // Pane 1 shows 42, past its first frame, on the hint's 3 s.
         flow.startTicker(every: ShownWindow.hintInterval, &state)
         // Pane 2's picker, on its 2 s, with its first list answered.
@@ -104,19 +104,6 @@ struct PaneTicksTests {
         flow.stopTicker(&state)
     }
 
-    // `start` split right, pane 2 added showing nothing, focus back on
-    // pane 1.
-    static func split(_ start: ShowState) throws -> ShowState {
-        var state = start
-        let split = state.layout.split(.right, newPane: Self.two, in: state.terminal)
-        let added = state.panes.add(Self.two)
-        let focused = state.layout.focus(Self.one)
-        try #require(split == .split)
-        try #require(added)
-        try #require(focused)
-        return state
-    }
-
     // Pane 1's window 42 closed after its first frame: the follow waits on
     // its 250 ms, with list request 1 out. Pane 2's launch list had its
     // apps refused for setup (request 2), and asks again on its 2 s. Focus
@@ -124,7 +111,7 @@ struct PaneTicksTests {
     static func followBesideLaunch(_ flow: ShowFlow, _ start: ShowState) async throws
         -> ShowState
     {
-        var state = try Self.split(await HelpTests.showing(start))
+        var state = PaneRig.split(await HelpTests.showing(start))
         try await Follow.close(flow, &state)
         _ = state.panes.act(on: Self.two)
         try await flow.openLaunchList(&state)

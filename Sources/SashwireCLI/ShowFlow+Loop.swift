@@ -11,8 +11,10 @@ extension ShowFlow {
     /// prefix `q` quits (see `forward(_:_:)`), or the picker (see
     /// `pick(_:_:)`), or the key help while it is open (see
     /// `readHelp(_:_:)`); the terminal's replies are read and dropped. A
-    /// frame is drawn letterboxed in the content, or skipped while it
-    /// can't be; under the help it is kept, to draw once the help closes.
+    /// frame goes to the pane that has its window's frames, focused or not
+    /// (`frameArrived(_:_:)`), and is drawn letterboxed in its content, or
+    /// skipped while it can't be; under the help it is kept, to draw once
+    /// the help closes.
     /// A resize measures the terminal again and redraws what changed.
     /// The ticker's ticks ask for the list (`tick(_:_:)`): the picker's,
     /// or while a window is shown the hint's, or while the session waits
@@ -75,12 +77,7 @@ extension ShowFlow {
         case .inputIdle(let token):
             try await handleIdle(token, &state)
         case .frame(let frame):
-            // Read first: `shown` forwards to the current pane, so writing
-            // through it holds all of `state`, which can't be read then.
-            let arrivedAt = state.eventPostedAt
-            state.shown?.lastFrame = frame
-            state.shown?.lastFrameArrivedAt = arrivedAt
-            try await draw(frame, arrivedAt: arrivedAt, &state)
+            try await frameArrived(frame, &state)
         case .signal(.resize):
             try await resize(&state)
         case .tick(let token):
@@ -92,13 +89,33 @@ extension ShowFlow {
         }
     }
 
+    // Acts on `frame` in the pane that has its window's frames
+    // (`PaneSet.framing(_:)`), wherever focus is: it becomes the window's
+    // last frame and is drawn. A frame no pane has, such as a late one of
+    // a window that left its pane or closed and waits for the app's new
+    // one, is dropped.
+    private func frameArrived(_ frame: Frame, _ state: inout ShowState) async throws(ShowEnd) {
+        guard let id = state.panes.framing(frame.windowID), state.panes.act(on: id) else {
+            return
+        }
+
+        // Read first: `shown` forwards to the current pane, so writing
+        // through it holds all of `state`, which can't be read then.
+        let arrivedAt = state.eventPostedAt
+        state.shown?.lastFrame = frame
+        state.shown?.lastFrameArrivedAt = arrivedAt
+        try await draw(frame, arrivedAt: arrivedAt, &state)
+    }
+
     // Draws `frame` of the shown window letterboxed in the pane's content
     // with the pane's image ids (`ShowPane.images`), sending only the
     // tiles that changed since the frame drawn before, or else the whole
     // frame after clearing the pane's images (`ShowPane.clearing(on:)`),
-    // and maps the mouse over it from then on. A frame is skipped while no
-    // window is shown, while the help covers the pane, while the pane is
-    // too small to use, when no tile changed, or when it can't be encoded.
+    // and maps the mouse over it from then on. A whole frame's tiles are
+    // the pane's on screen from then on (`ShowPane.placedTiles`). A frame
+    // is skipped while no window is shown, while the help covers the
+    // pane, while the pane is too small to use, when no tile changed, or
+    // when it can't be encoded.
     // `arrivedAt` is when the frame reached the inbox, which decides the
     // keys it answers.
     // The write goes on while the loop handles what comes next (see
@@ -119,6 +136,7 @@ extension ShowFlow {
         let drawnAt = stopwatch.now()
         let band = state.panes.current.images
         let clearing = state.panes.current.clearing(on: state.canvas(in: state.terminal))
+        let isWhole = Self.drawsWhole(frame, at: placement, over: shown.sent)
         guard
             let bytes = Self.drawing(
                 frame, at: placement, over: shown.sent, band: band, clearing: clearing)
@@ -130,33 +148,49 @@ extension ShowFlow {
             width: Int(frame.width), height: Int(frame.height), arrivedAt: arrivedAt,
             drawnAt: drawnAt)
         await output.start(bytes, drawing: drawing, holding: state.inbox)
-        shown.sent = SentFrame(frame: frame, placement: placement)
+        let sent = SentFrame(frame: frame, placement: placement)
+        shown.sent = sent
         shown.pointer = PointerGeometry(
             placement: placement, cell: state.cell, frameWidth: Int(frame.width),
             frameHeight: Int(frame.height), encoding: state.modes.mouse)
         state.shown = shown
+        // Tiles drawn over the last frame replace its images in place.
+        if isWhole {
+            state.panes.current.placedTiles = sent.tileCount
+        }
     }
 
     // The bytes that draw `frame` at `placement` over `sent` with `band`'s
     // ids: the tiles that changed since, or the whole frame, after
-    // `clearing`, when there is nothing to compare with. Nil when no tile
-    // changed, or the frame can't be encoded.
+    // `clearing`, when there is nothing to compare with
+    // (`drawsWhole(_:at:over:)`). Nil when no tile changed, or the frame
+    // can't be encoded.
     private static func drawing(
         _ frame: Frame, at placement: Placement, over sent: SentFrame?, band: ImageBand,
         clearing: ImageClearing
     ) -> Data? {
-        guard let base = sent?.base(for: frame, at: placement) else {
+        guard !drawsWhole(frame, at: placement, over: sent), let sent else {
             return FrameDrawing.whole(frame, at: placement, band: band, clearing: clearing)
         }
 
         let tiles = TileGrid.tiles(
             frameWidth: Int(frame.width), frameHeight: Int(frame.height), placement: placement)
-        let changed = TileDiff.changed(tiles, in: frame, since: base)
+        let changed = TileDiff.changed(tiles, in: frame, since: sent.frame)
         guard !changed.isEmpty else {
             return nil
         }
 
         return FrameDrawing.tiles(changed, of: frame, band: band)
+    }
+
+    // Whether `frame` at `placement` is drawn whole: with nothing on
+    // screen to compare it with (`sent` nil, as before the first frame or
+    // after the images were deleted), or when `sent` was another size or
+    // placed elsewhere (`SentFrame.base(for:at:)`).
+    private static func drawsWhole(_ frame: Frame, at placement: Placement, over sent: SentFrame?)
+        -> Bool
+    {
+        sent?.base(for: frame, at: placement) == nil
     }
 
     /// Draws what the pane shows again over the whole terminal, at the

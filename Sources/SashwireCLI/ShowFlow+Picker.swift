@@ -46,7 +46,7 @@ extension ShowFlow {
 
         state.stage = .session
         state.terminal = size
-        await state.inbox.showFrames(of: [])
+        await admitFrames(state)
         try await write(TerminalControl.enterSession + TerminalControl.enableInput(state.modes))
         await send(.clientInfo(client), &state)
         try await enterWindowList(&state)
