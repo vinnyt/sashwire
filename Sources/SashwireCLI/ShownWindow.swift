@@ -62,7 +62,9 @@ struct ShownWindow {
 
     /// A note of the CLI's own that the title row shows in place of the
     /// title, such as `PaneText.noRoom`, until the hint tick at which
-    /// `WindowFollow.noticeEnds(atTick:)` holds; nil for none.
+    /// `WindowFollow.noticeEnds(atTick:)` holds; while the session waits
+    /// for the app's new window, in place of the closed notice until the
+    /// wait ends. Nil for none.
     var note: TitleNote?
 
     /// Where the show stands with following the app's new window: waiting

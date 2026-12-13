@@ -9,9 +9,9 @@ private typealias Launch = LaunchListFlowTests
 
 // No room to split over a pane waiting for the app's new window, with
 // splits on: one pane, 12 columns wide, showed window 42 with frame 1
-// drawn whole, and 42 closed (`waiting(_:_:)`). While the note lasts it
-// wins over the closed notice; it ends on the pane's ticks, as over a
-// window shown, and the closed notice comes back.
+// drawn whole, and 42 closed (`waiting(_:_:)`). The note wins over the
+// closed notice, and the follow's ticks don't age it: it lasts until the
+// wait ends.
 extension PaneSplitTests {
     // 24 rows by 12 columns: too narrow to split, and too narrow for the
     // note, which is fitted.
@@ -41,28 +41,38 @@ extension PaneSplitTests {
         PaneTicksTests.stopTicks(flow, &state)
     }
 
-    @Test("while the pane waits, the note ends on its ticks and the closed notice comes back")
-    func noteEndsWhileWaiting() async throws {
+    @Test("while the pane waits, the note stays until the wait ends; then the picker opens")
+    func noteLastsTheWait() async throws {
         let fake = FakeLink([], then: .staysOpen)
         let terminal = FakeTerminal(.size(ShowRig.fullSize))
         let (flow, start) = PickerRig.steps(over: fake, in: terminal)
         var state = try await Self.waiting(flow, start)
-        let closedRow = try #require(terminal.written.last)
+        let canvas = PaneCanvas.whole(columns: Self.tight.columns, rows: Self.tight.rows)
+        let last = try #require((1...).first { WindowFollow.waitEnds(atTick: $0) })
         try await flow.read(Data(Self.splitRight.utf8), &state)
         let noted = terminal.written.count
 
-        // The first tick may come at once: the note ends at the second
-        // (`WindowFollow.noticeEnds(atTick:)`).
-        try await flow.tick(state.tickToken, &state)
-        let firstTick = terminal.written.count
+        // Every follow tick short of the wait's end.
+        for _ in 1..<last {
+            try await flow.tick(state.tickToken, &state)
+        }
+        let row = try #require(state.shown).titleRow(on: canvas)
+        let fitted = TerminalText.fitted(PaneText.noRoom, toCells: Self.tight.columns)
+        #expect(last > 2)
+        #expect(terminal.written.count == noted)
+        #expect(row == TerminalControl.titleRow(fitted, columns: Self.tight.columns))
+        #expect(state.shown?.note != nil)
         try await flow.tick(state.tickToken, &state)
 
-        #expect(firstTick == noted)
-        #expect(Array(terminal.written.dropFirst(firstTick)) == [closedRow])
-        #expect(state.shown?.note == nil)
-        #expect(state.shown?.waitsForFollow == true)
-        let inputs = ShowRig.inputs(await Launch.sent(fake, state))
-        #expect(inputs.isEmpty)
+        // The wait is over: the picker, with the closed notice, as 1.1's
+        // follow opens it; the note went with the window.
+        let notice = WindowPicker.closedNotice(ShowRig.window.title)
+        var picker = state.picker
+        let page = PickerText.screen(picker.page(terminalRows: canvas.rows), on: canvas)
+        #expect(state.shown == nil)
+        #expect(state.picker.notice == notice)
+        #expect(terminal.written.last == Data(page.utf8))
+        #expect(ShowRig.inputs(await Launch.sent(fake, state)).isEmpty)
         PaneTicksTests.stopTicks(flow, &state)
     }
 }
