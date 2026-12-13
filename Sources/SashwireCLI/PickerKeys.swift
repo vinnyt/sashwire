@@ -40,6 +40,9 @@ enum PickerCommand: Equatable, Sendable {
 
     /// Opens the key help.
     case help
+
+    /// With splits on, a pane key: prefix `o` or an arrow.
+    case pane(PaneCommand)
 }
 
 /// Turns what the terminal sends while a picker is up into picker
@@ -48,7 +51,8 @@ enum PickerCommand: Equatable, Sendable {
 /// ```
 /// Ctrl-C ------------------------------> quit, whatever waits
 /// Kitty tap a stall left behind (KittyTaps) --> nothing
-/// key --prefix (PrefixKeys)--> q quit, ? help, any other prefix key nothing
+/// key --prefix (PrefixKeys)--> q quit, ? help, with splits on a pane key
+///                               pane, any other prefix key nothing
 ///     --not the prefix's-----> named keys, Ctrl-U, Ctrl-P, Ctrl-N, text
 /// left press ---------------------------> click(row:)
 /// wheel up, down -----------------------> move(-1), move(1)
@@ -88,11 +92,19 @@ struct PickerKeys {
     private let mouse: MouseEncoding
     private var prefix: PrefixKeys
 
-    /// Picker keys reading keys and mouse positions as `modes` report them.
-    init(modes: InputModes) {
+    /// Picker keys reading keys and mouse positions as `modes` report
+    /// them, with the pane keys acting only when `splits` is on.
+    init(modes: InputModes, splits: SplitsSwitch = .off) {
         keyboard = modes.keyboard
         mouse = modes.mouse
-        prefix = PrefixKeys(keyboard: modes.keyboard)
+        prefix = PrefixKeys(keyboard: modes.keyboard, splits: splits)
+    }
+
+    /// Forgets a prefix waiting for its key, as focus leaving the pane
+    /// does: the pickers share these keys, so a prefix armed in one
+    /// mustn't act in another.
+    mutating func disarm() {
+        prefix.disarm()
     }
 
     /// The commands `input` makes. `cell` turns pixel mouse positions into
@@ -144,6 +156,8 @@ struct PickerKeys {
             return .quit
         case .help:
             return .help
+        case .pane(let command):
+            return .pane(command)
         case .swallow, .windows, .sendPrefix, .sendWithCommand:
             return nil
         }

@@ -96,10 +96,13 @@ struct ShowFlow {
     }
 
     // Runs the session from `opening`, telling the app it comes from
-    // `client`, until it ends. The link is closed and the terminal
-    // restored before it returns.
-    private func run(_ opening: Opening, client: ClientInfo) async -> CLIOutcome {
+    // `client`, with splits as `splits` says, until it ends. The link is
+    // closed and the terminal restored before it returns.
+    private func run(_ opening: Opening, client: ClientInfo, splits: SplitsSwitch) async
+        -> CLIOutcome
+    {
         var state = ShowState(sender: LinkSender(link), stopwatch: stopwatch)
+        state.splits = splits
         let end: ShowEnd
         do throws(ShowEnd) {
             try await session(opening, client: client, &state)
@@ -183,7 +186,7 @@ struct ShowFlow {
         let size = try enterRawMode(&state)
         startReaders(&state)
         (state.cell, state.modes) = try await detect(size, &state)
-        state.keys = PickerKeys(modes: state.modes)
+        state.keys = PickerKeys(modes: state.modes, splits: state.splits)
         switch opening {
         case .picker:
             try await startPicker(client: client, &state)
@@ -253,7 +256,8 @@ struct ShowFlow {
 
         state.stage = .session
         try await write(TerminalControl.enterSession + TerminalControl.enableInput(state.modes))
-        let forwarder = InputForwarder(windowID: window.window.id, keyboard: state.modes.keyboard)
+        let forwarder = InputForwarder(
+            windowID: window.window.id, keyboard: state.modes.keyboard, splits: state.splits)
         let shown = ShownWindow(window: window, origin: .command, forwarder: forwarder, pane: pane)
         try await write(shown.titleRow(on: state.canvas(in: size)))
         state.shown = shown
@@ -341,7 +345,7 @@ extension ShowFlow {
             link: link, terminal: environment.terminal, sleeper: environment.sleeper,
             stopwatch: environment.stopwatch, timingLog: environment.timingLog)
         let client = ClientInfo(sshConnection: environment.sshConnection)
-        return await flow.run(opening, client: client)
+        return await flow.run(opening, client: client, splits: environment.splits)
     }
 
     // What the session opens with: the picker, or the window `target`

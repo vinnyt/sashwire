@@ -12,84 +12,32 @@ import SashwireCore
 //         .quit: the show ends
 //         .windows: the window is hidden, the picker opens
 //         .help: the help covers the window (ShowFlow+Help)
-//
-// The paste guard (`PasteGuard`) drops the mouse, and keys but text (and
-// Return and Tab, for the window only), from a paste's end until no read
-// came for its window, ahead of the help, the picker and the forwarder
-// alike, and of the probe (ShowFlow+Detection): a paste whose text holds
-// the end marker can't press shortcuts, the prefix or the mouse, or
-// choose in the picker. A read is judged by when it reached the inbox, a
-// flush by when its read did, and both for what reads them then
-// (`pasteReader(_:)`).
+//         .pane: focus moves (ShowFlow+Panes)
 //
 // Opening or closing the help hands the read's later inputs to what reads
-// them next: the help, then the window or the picker.
+// them next: the help, then the window or the picker. So does a pane key
+// (with splits on): the inputs after it go to the pane focused then, never
+// to the one it left, whichever reader read it.
 //
 // Before the first frame of a window chosen in the picker, Esc and Ctrl-C
 // are taken ahead of the forwarder: Esc -> the picker, Ctrl-C -> quit.
 //
 // While the session waits for the app's new window (ShowFlow+Follow)
 // there is no window to send to: Esc and prefix w -> the picker with the
-// closed notice; Ctrl-C and prefix q -> quit; the rest is dropped.
+// closed notice; Ctrl-C and prefix q -> quit; a pane key -> focus moves;
+// the rest is dropped.
 //
-// A read that leaves the parser waiting for more bytes (a lone ESC, half
-// a sequence, an open paste) starts an idle timer; once the wait is over
-// it posts `.inputIdle` with the read's number, and the parser's
-// `flush()` ends what waits.
+// How a read reaches these readers, past the paste guard, and its idle
+// timer: ShowFlow+InputReads.
 extension ShowFlow {
-    /// Forwards what one read of the terminal holds, past the paste guard
-    /// as read at `eventPostedAt`, then, while the parser waits for more
-    /// bytes, starts the idle timer for this read.
-    func read(_ bytes: Data, _ state: inout ShowState) async throws(ShowEnd) {
-        let inputs = state.parser.feed(bytes)
-        let reader = Self.pasteReader(state)
-        try await take(state.pasteGuard.read(inputs, at: state.eventPostedAt, for: reader), &state)
-    }
-
-    /// What the paste guard judges a read for: the help or the picker, as
-    /// `deliver(_:_:)` picks them, else the window. Judged once, before the
-    /// read: keys that open the help or the picker are dropped while
-    /// guarding, so only keys ahead of a paste's end in the same read can
-    /// change what reads.
-    static func pasteReader(_ state: ShowState) -> PasteGuard.Reader {
-        state.helpOpen || state.shown == nil ? .menu : .window
-    }
-
-    /// Hands `inputs`, parsed from one read and past the paste guard, to
-    /// what the pane shows: the read is counted in `idleToken`, then,
-    /// while the parser waits for more bytes, the old idle timer is
-    /// cancelled and a new one posts `.inputIdle(idleToken)` once the
-    /// parser's `flushDelay` has passed.
-    func take(_ inputs: [TerminalInput], _ state: inout ShowState) async throws(ShowEnd) {
-        state.idleToken += 1
-        try await deliver(inputs, &state)
-        guard let delay = state.parser.flushDelay else {
-            return
-        }
-
-        state.idleTimer?.cancel()
-        state.idleTimer = startIdleTimer(after: delay, posting: state.idleToken, to: state.inbox)
-    }
-
-    /// Ends the parser's wait and hands what it held to what the pane
-    /// shows, past the paste guard as of that read, when `token` is the
-    /// latest read's: an idle timer of an earlier read is stale, as more
-    /// bytes came since.
-    func handleIdle(_ token: UInt64, _ state: inout ShowState) async throws(ShowEnd) {
-        guard token == state.idleToken else {
-            return
-        }
-
-        let reader = Self.pasteReader(state)
-        try await deliver(state.pasteGuard.flushed(state.parser.flush(), for: reader), &state)
-    }
-
     /// Sends the input `inputs` make to the shown window, wheel steps
     /// summed, mapping the mouse over its `pointer`. Prefix `q` throws
     /// `.quit`; prefix `w` hides the window and opens the picker
     /// (`pickAnother(_:)`), dropping what the read held after it; prefix
-    /// `?` opens the help (`openHelp(_:)`). Returns the inputs after the
-    /// one that opened the help, for the help to read; none otherwise.
+    /// `?` opens the help (`openHelp(_:)`); a pane key moves focus
+    /// (`paneCommand(_:_:)`). Returns the inputs after the one that opened
+    /// the help, for the help to read, or after the pane key, for the pane
+    /// focused then; none otherwise.
     ///
     /// Until a frame of the window has arrived, input is dropped: the
     /// window isn't on screen yet, and the app can refuse input only once
@@ -101,7 +49,9 @@ extension ShowFlow {
     /// it is on screen, so Esc goes back to the picker (`cancelShow(_:_:)`)
     /// and Ctrl-C quits, even after the prefix. The inputs before the key
     /// are forwarded first; those after it are dropped. When those before
-    /// it open the help, the help reads the key and what follows.
+    /// it open the help, the help reads the key and what follows; when
+    /// they hold a pane key, the pane focused then reads what follows it,
+    /// the key included, so it never ends the run or cancels this pane.
     ///
     /// While the session waits for the app's new window, nothing is sent
     /// (`whileWaiting(_:after:_:)`).
@@ -109,8 +59,7 @@ extension ShowFlow {
         async throws(ShowEnd) -> [TerminalInput]
     {
         if let closed = state.shown, closed.waitsForFollow {
-            try await whileWaiting(inputs, after: closed, &state)
-            return []
+            return try await whileWaiting(inputs, after: closed, &state)
         }
 
         let keyboard = state.modes.keyboard
@@ -122,8 +71,11 @@ extension ShowFlow {
             return try await sendToWindow(inputs, &state)
         }
 
+        let acting = state.panes.current.id
         let rest = try await sendToWindow(Array(inputs[..<index]), &state)
-        if state.helpOpen {
+        // The help opened, or a pane key stopped the read: the help, or
+        // the pane focused then (this one, when focus stayed), reads on.
+        if state.helpOpen || state.panes.current.id != acting || !rest.isEmpty {
             return rest + inputs[index...]
         }
         guard state.shown != nil else {
@@ -156,16 +108,17 @@ extension ShowFlow {
     // Reads `inputs` while the session waits for the app's new window,
     // after `closed` closed. Ctrl-C quits and Esc going down opens the
     // picker with the closed notice, ahead of the prefix. The forwarder
-    // reads the rest for the prefix alone: q quits, w opens that picker.
-    // Nothing reaches the app: the new window may already be raised under
-    // the pane. A release of a key or button pressed before the close is
-    // dropped too, as the app let go of the share's keys and buttons when
-    // the share stopped.
+    // reads the rest for the prefix alone: q quits, w opens that picker,
+    // a pane key moves focus. Nothing reaches the app: the new window may
+    // already be raised under the pane. A release of a key or button
+    // pressed before the close is dropped too, as the app let go of the
+    // share's keys and buttons when the share stopped. Returns the inputs
+    // after a pane key, for the pane focused then; none otherwise.
     private func whileWaiting(
         _ inputs: [TerminalInput], after closed: ShownWindow, _ state: inout ShowState
-    ) async throws(ShowEnd) {
+    ) async throws(ShowEnd) -> [TerminalInput] {
         let keyboard = state.modes.keyboard
-        for input in inputs {
+        for (index, input) in inputs.enumerated() {
             if Self.isInterrupt(input) {
                 throw .quit
             }
@@ -175,14 +128,20 @@ extension ShowFlow {
             }
             if Self.isEscape(input, keyboard: keyboard) || actions.contains(.windows) {
                 try await pickAfterClose(closed, &state)
-                return
+                return []
+            }
+            if let command = actions.lazy.compactMap(\.paneCommand).first {
+                try await paneCommand(command, &state)
+                return Array(inputs.dropFirst(index + 1))
             }
         }
+        return []
     }
 
     // Hands `inputs` to the shown window's forwarder and acts on what it
     // makes, as `forward(_:_:)` describes. The forwarder stops at the
-    // input that opens the help: those after it are returned, unread.
+    // input that opens the help or makes a pane key: those after it are
+    // returned, unread.
     private func sendToWindow(_ inputs: [TerminalInput], _ state: inout ShowState)
         async throws(ShowEnd) -> [TerminalInput]
     {
@@ -192,7 +151,7 @@ extension ShowFlow {
         for (index, input) in inputs.enumerated() {
             let made = state.shown?.forwarder.forward(input, pointer: pointer) ?? []
             actions += made
-            if made.contains(.help) {
+            if made.contains(where: \.handsOn) {
                 rest = Array(inputs.dropFirst(index + 1))
                 break
             }
@@ -208,11 +167,35 @@ extension ShowFlow {
             case .help:
                 try await openHelp(&state)
                 return rest
+            case .pane(let command):
+                try await paneCommand(command, &state)
+                return rest
             case .send(let event):
                 await sendInput(event, &state)
             }
         }
         return []
+    }
+
+    /// Lets go of what the current pane holds as focus leaves it, so
+    /// nothing held there acts in the pane focused next: the shown
+    /// window's forwarder reads focus lost, which sends the ups of the
+    /// keys and buttons it sent down (`sendToWindow(_:_:)`) and disarms
+    /// its prefix, and the pickers' shared prefix is disarmed. A window
+    /// waiting for the app's new one only disarms: its share has ended,
+    /// and the app let go of its keys and buttons then, so the ups are
+    /// dropped, as `whileWaiting(_:after:_:)` drops releases.
+    func releaseHeld(_ state: inout ShowState) async throws(ShowEnd) {
+        state.keys.disarm()
+        guard let shown = state.shown else {
+            return
+        }
+        guard !shown.waitsForFollow else {
+            _ = state.shown?.forwarder.forward(.focus(.lost), pointer: nil)
+            return
+        }
+
+        _ = try await sendToWindow([.focus(.lost)], &state)
     }
 
     // Sends `event` to the shown window once its first frame has arrived,
@@ -230,42 +213,22 @@ extension ShowFlow {
         }
         await send(.input(event), &state)
     }
+}
 
-    // Hands `inputs` to the help while it is open, else to the focused
-    // pane's shown window's forwarder, or with no window shown to its
-    // picker's keys, once the status reports among them are timed.
-    // Opening or closing the help hands what is left to whichever reads
-    // it now; each pass starts on the focused pane again.
-    private func deliver(_ inputs: [TerminalInput], _ state: inout ShowState)
-        async throws(ShowEnd)
-    {
-        var rest = await takeStatusReports(inputs, &state)
-        while !rest.isEmpty {
-            _ = state.panes.act(on: state.layout.focused)
-            if state.helpOpen {
-                rest = try await readHelp(rest, &state)
-            } else if state.shown == nil {
-                rest = try await pick(rest, &state)
-            } else {
-                rest = try await forward(rest, &state)
-            }
-        }
+extension ForwardAction {
+    // Whether the forwarder's read stops at this action, handing the
+    // inputs after it on (`sendToWindow(_:_:)`): the help opening, or a
+    // pane key.
+    fileprivate var handsOn: Bool {
+        self == .help || paneCommand != nil
     }
 
-    // A task that posts `.inputIdle(token)` once `delay` has passed,
-    // unless it is cancelled first.
-    private func startIdleTimer(
-        after delay: Duration, posting token: UInt64, to inbox: ShowInbox
-    ) -> Task<Void, Never> {
-        let sleeper = sleeper
-        return Task {
-            do {
-                try await sleeper.sleep(for: delay)
-            } catch {
-                return
-            }
-
-            await inbox.post(.inputIdle(token))
+    // The pane key this action is, if it is one.
+    fileprivate var paneCommand: PaneCommand? {
+        guard case .pane(let command) = self else {
+            return nil
         }
+
+        return command
     }
 }

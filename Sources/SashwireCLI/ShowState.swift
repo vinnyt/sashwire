@@ -84,6 +84,10 @@ struct ShowState {
     /// How a pane beside another deletes its images (`ImageDeletes`).
     var deletes = ImageDeletes.chosen
 
+    /// Whether the run has splits, as its environment says
+    /// (`SplitsSwitch`): the pane keys act only with `.on`.
+    var splits = SplitsSwitch.off
+
     /// Turns what the terminal sends while the picker is up into picker
     /// commands. The session makes it for the input modes the probe found.
     var keys = PickerKeys(modes: InputModes(keyboard: .legacy, mouse: .cells))

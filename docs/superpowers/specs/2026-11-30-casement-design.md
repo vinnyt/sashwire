@@ -276,7 +276,10 @@ emphasis on individual windows rather than the desktop supports it.
   stop limit. `raise` raises a shared window and confirms its focus, as
   before a key, within 300 ms, posting nothing; it is ignored for a
   window the session doesn't share, while remote viewing is off, and
-  until setup is finished.
+  until setup is finished. The CLI sends it when focus moves to a pane
+  by keys, for the window that pane shows, once its first frame has
+  come and unless it closed and the pane waits for the app's new one;
+  a pane with its picker raises nothing.
 
 Wire format:
 
@@ -331,7 +334,14 @@ Limits (`WireLimits`): `maxControlBytes = 1 << 20`,
   (Cmd-C, Cmd-W…). When the terminal reports the Super modifier, forward
   it as Cmd. Fallback: prefix then a key sends Cmd+that key.
 - **Focus:** only the focused pane gets keys. Clicking a pane focuses it
-  and raises its window on the Mac.
+  and raises its window on the Mac. So does moving focus by keys: the
+  prefix, then an arrow for the pane that way or `o` for the next pane
+  (debug builds with splits on). Keys typed after one, in the same
+  read, go to the pane focused then. Leaving a pane releases what it
+  holds: its window gets the ups of every key and button it holds
+  before the new pane's window is raised, and a prefix armed there is
+  disarmed. A pane whose window closed and waits for the app's new one
+  sends no ups, as the app let go of them when that share ended.
 - **Without Accessibility** nothing is served, viewing included, until
   setup at the Mac is finished. Input that arrives once it is missing
   stops the share, and the CLI opens the picker with the message to

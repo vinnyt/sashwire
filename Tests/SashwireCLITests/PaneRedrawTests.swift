@@ -72,6 +72,29 @@ struct PaneRedrawTests {
         #expect(state.panes.current.id == Self.one)
     }
 
+    // Pin: `redrawPanes` zeroes each pane's tiles on screen before it
+    // draws the pane, so no frame's whole draw deletes every image again.
+    @Test("where delete by id fails, a resize deletes every image once and draws each pane once")
+    func wholeTerminalResize() async throws {
+        let terminal = FakeTerminal(.size(ShowRig.fullSize))
+        let (flow, start) = PickerRig.steps(in: terminal)
+        var state = try await Self.twoPanes(flow, start)
+        state.deletes = .wholeTerminal
+        let before = terminal.written.count
+
+        terminal.resize(to: .size(Self.wider))
+        await Self.handle(.signal(.resize), flow, &state)
+
+        let writes = Array(terminal.written.dropFirst(before))
+        let size = Self.widerSize
+        let deletesAll = writes.filter {
+            String(bytes: $0, encoding: .utf8)?.contains(FrameDrawing.deleteImages) == true
+        }
+        #expect(deletesAll.count == 1)
+        #expect(writes == (try Self.redrawn(state, in: size)))
+        #expect(try Self.placedLive(state, terminal, in: size))
+    }
+
     @Test("opening the help deletes every image once and forgets every pane's frame")
     func openingForgetsFrames() async throws {
         let terminal = FakeTerminal(.size(ShowRig.fullSize))

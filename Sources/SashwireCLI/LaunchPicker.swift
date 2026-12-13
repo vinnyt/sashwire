@@ -217,7 +217,7 @@ struct LaunchPicker {
             list.moveToFirst()
         case .last:
             list.moveToLast()
-        case .choose, .click, .back, .quit, .help:
+        case .choose, .click, .back, .quit, .help, .pane:
             return
         }
     }
@@ -235,7 +235,8 @@ struct LaunchPicker {
             return .quit
         case .help:
             return .help
-        case .type, .deleteBackward, .clearQuery, .move, .pageUp, .pageDown, .first, .last:
+        case .type, .deleteBackward, .clearQuery, .move, .pageUp, .pageDown, .first, .last,
+            .pane:
             return .redraw
         }
     }

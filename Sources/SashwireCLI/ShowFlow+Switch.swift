@@ -78,7 +78,8 @@ extension ShowFlow {
 
         state.launcher = nil
         await admitFrames(state, plus: windowID)
-        let forwarder = InputForwarder(windowID: windowID, keyboard: state.modes.keyboard)
+        let forwarder = InputForwarder(
+            windowID: windowID, keyboard: state.modes.keyboard, splits: state.splits)
         var shown = ShownWindow(window: window, origin: origin, forwarder: forwarder, pane: pane)
         shown.follow = followNotice.map { .followed(notice: $0, ticks: 0) }
         if !state.helpOpen {

@@ -15,6 +15,7 @@ import SashwireCore
 //         | show: the window in the pane (ShowFlow+Switch)
 //         | Launch…: the launch list in its place (ShowFlow+Launch)
 //         | help: the help covers the page (ShowFlow+Help)
+//         | a pane key: the page drawn, then focus moves (ShowFlow+Panes)
 //
 // Nothing here waits for the app: requests go through the sender, so Esc
 // and Ctrl-C quit whatever waits.
@@ -38,6 +39,9 @@ private enum PickRead: Equatable {
 
     /// A window took the pane: the read's later inputs are dropped.
     case left
+
+    /// A pane key came, not yet carried out: the page is drawn first.
+    case pane(PaneCommand)
 }
 
 extension ShowFlow {
@@ -100,23 +104,31 @@ extension ShowFlow {
     /// with the notice. Launch… puts the launch list up
     /// (`openLaunchList(_:)`), where the commands after it go. Prefix `?`
     /// opens the help over either list (`openHelp(_:)`) and returns the
-    /// inputs after it, for the help to read; otherwise none.
+    /// inputs after it, for the help to read. A pane key, which neither
+    /// list sees, draws the page first if the read changed it, then moves
+    /// focus (`paneCommand(_:_:)`), and returns the inputs after it, for
+    /// the pane focused then. Otherwise none.
     func pick(_ inputs: [TerminalInput], _ state: inout ShowState)
         async throws(ShowEnd) -> [TerminalInput]
     {
         var changed = false
         for (index, input) in inputs.enumerated() {
-            if try await pickInput(input, changed: &changed, &state) == .left {
+            switch try await pickInput(input, changed: &changed, &state) {
+            case .goesOn:
+                break
+            case .left:
                 return []
+            case .pane(let command):
+                try await drawPicker(if: changed, &state)
+                try await paneCommand(command, &state)
+                return Array(inputs.dropFirst(index + 1))
             }
             if state.helpOpen {
                 return Array(inputs.dropFirst(index + 1))
             }
         }
 
-        if changed {
-            try await drawPicker(&state)
-        }
+        try await drawPicker(if: changed, &state)
         return []
     }
 
@@ -213,14 +225,25 @@ extension ShowFlow {
         return shown.lastFrame != nil && !state.requests.waits(.list)
     }
 
+    // Draws the page of the list that is up when `changed`.
+    private func drawPicker(if changed: Bool, _ state: inout ShowState) async throws(ShowEnd) {
+        if changed {
+            try await drawPicker(&state)
+        }
+    }
+
     // Carries out the picker commands `input` makes, in order, each in the
     // list up when it comes, as `pick(_:_:)` describes. `changed` says
     // whether the page needs drawing once the read is done: a command
-    // that changed it sets it, one that drew it clears it.
+    // that changed it sets it, one that drew it clears it. A pane key is
+    // caught ahead of either list, and left for `pick` to carry out.
     private func pickInput(
         _ input: TerminalInput, changed: inout Bool, _ state: inout ShowState
     ) async throws(ShowEnd) -> PickRead {
         for command in state.keys.commands(for: input, cell: state.cell) {
+            if case .pane(let paneCommand) = command {
+                return .pane(paneCommand)
+            }
             switch try await pickStep(command, &state) {
             case .changed:
                 changed = true

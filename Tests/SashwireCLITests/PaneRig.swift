@@ -34,7 +34,7 @@ enum PaneRig {
     }
 
     // `state` with pane `pane` showing `window`, chosen in its picker, at
-    // its content's size and in `state`'s input modes, as
+    // its content's size, in `state`'s input modes and splits, as
     // `HelpTests.showing` does for window 42 in one pane. With `frame`
     // it is as if the flow had drawn the frame whole at the pane's
     // placement: the window's last and sent frame, and the pane's
@@ -48,7 +48,8 @@ enum PaneRig {
         let acting = state.panes.act(on: pane)
         #expect(acting)
         let windowID = window.window.id
-        let forwarder = InputForwarder(windowID: windowID, keyboard: state.modes.keyboard)
+        let forwarder = InputForwarder(
+            windowID: windowID, keyboard: state.modes.keyboard, splits: state.splits)
         var shown = ShownWindow(
             window: window, origin: .picker, forwarder: forwarder,
             pane: state.paneSize(windowID: windowID, in: state.terminal))
