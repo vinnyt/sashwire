@@ -2,20 +2,20 @@ import Foundation
 import SashwireCore
 
 // The window picker in the pane: its page, its keys, the list it asks the
-// app for, and the ticker that asks again.
+// app for, and the ticks on which it asks again.
 //
-//     enter: draw the page -> ask for the list -> start the ticker
+//     enter: draw the page -> ask for the list -> the pane needs ticks
 //     tick (no list request waiting) -> ask for the list; in the launch
 //         list refused for setup (no apps request waiting), for the apps
 //         (ShowFlow+Launch)
-//         (while a window is shown, the hint's ticker asks once its first
+//         (while a window is shown, the hint's tick asks once its first
 //         frame came and no list request is out: ShowFlow+Switch)
 //     listReply -> list the windows, draw      error -> refusal, draw
 //     input --PickerKeys--> commands --WindowPicker--> redraw | quit
 //         | show: the window in the pane (ShowFlow+Switch)
 //         | Launch…: the launch list in its place (ShowFlow+Launch)
 //         | help: the help covers the page (ShowFlow+Help)
-//         | a pane key: the page drawn, then focus moves (ShowFlow+Panes)
+//         | a pane key: the page drawn, then the key acts (ShowFlow+Panes)
 //
 // Nothing here waits for the app: requests go through the sender, so Esc
 // and Ctrl-C quit whatever waits.
@@ -65,12 +65,18 @@ extension ShowFlow {
         try await enterWindowList(&state)
     }
 
-    /// Puts the window list up: draws its page, asks the app for the list
-    /// and starts the ticker, which asks again every
-    /// `WindowPicker.refreshInterval` while the list is up. With a list
-    /// request already out, none is sent: that one's answer lists here.
+    /// Puts the window list up: draws its page, then asks for the list
+    /// (`refreshWindowList(_:)`).
     func enterWindowList(_ state: inout ShowState) async throws(ShowEnd) {
         try await drawPicker(&state)
+        await refreshWindowList(&state)
+    }
+
+    /// Asks the app for the window list, for the current pane, and sets
+    /// the pane's need of ticks, so the ticker asks again every
+    /// `WindowPicker.refreshInterval` while the list is up. With a list
+    /// request already out, none is sent: that one's answer lists here.
+    func refreshWindowList(_ state: inout ShowState) async {
         await ask(.list, &state)
         startTicker(every: WindowPicker.refreshInterval, &state)
     }
@@ -105,8 +111,8 @@ extension ShowFlow {
     /// (`openLaunchList(_:)`), where the commands after it go. Prefix `?`
     /// opens the help over either list (`openHelp(_:)`) and returns the
     /// inputs after it, for the help to read. A pane key, which neither
-    /// list sees, draws the page first if the read changed it, then moves
-    /// focus (`paneCommand(_:_:)`), and returns the inputs after it, for
+    /// list sees, draws the page first if the read changed it, then acts
+    /// (`paneCommand(_:_:)`), and returns the inputs after it, for
     /// the pane focused then. Otherwise none. The mouse outside the pane
     /// does nothing, and a click counts rows from the pane's top.
     func pick(_ inputs: [TerminalInput], _ state: inout ShowState)

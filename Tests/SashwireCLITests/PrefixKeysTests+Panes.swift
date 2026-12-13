@@ -69,21 +69,47 @@ extension PrefixKeysTests {
             #expect(!prefix.isArmed)
         }
 
-        // Task 12 gives | - x their commands.
         @Test(
-            "| - x and m stay reserved",
+            "| after the prefix splits right, and - below",
             arguments: [
-                tap(.character("|"), text: "|"),
-                press(.character("\\"), .shift, text: "|"),
-                press(.character("-"), text: "-"),
-                press(.character("x"), text: "x"),
-                press(.character("m"), text: "m"),
+                (KeyboardProtocol.legacy, tap(.character("|"), text: "|"), SplitAxis.right),
+                // Shift-\, as Kitty names a shifted key by its unshifted one.
+                (.kitty, press(.character("\\"), .shift, text: "|"), .right),
+                (.kitty, tap(.character("|"), text: "|"), .right),
+                (.kitty, press(.character("-"), text: "-"), .below),
+                (.legacy, tap(.character("-"), text: "-"), .below),
             ]
         )
-        func othersStayReserved(keyPress: KeyPress) {
+        func splitKeys(keyboard: KeyboardProtocol, keyPress: KeyPress, axis: SplitAxis) {
+            var prefix = Self.armed(keyboard)
+
+            #expect(prefix.decide(keyPress) == .pane(.split(axis)))
+            #expect(!prefix.isArmed)
+        }
+
+        @Test(
+            "x after the prefix closes the pane, in either case with legacy keys",
+            arguments: [
+                (KeyboardProtocol.kitty, press(.character("x"), text: "x")),
+                (.legacy, tap(.character("x"), text: "x")),
+                // Legacy keys can't tell Caps Lock from Shift: X is x.
+                (.legacy, tap(.character("X"), text: "X")),
+                // Caps Lock on: Kitty names the key x, its text Caps Lock's X.
+                (.kitty, press(.character("x"), .capsLock, text: "X")),
+            ]
+        )
+        func xCloses(keyboard: KeyboardProtocol, keyPress: KeyPress) {
+            var prefix = Self.armed(keyboard)
+
+            #expect(prefix.decide(keyPress) == .pane(.close))
+            #expect(!prefix.isArmed)
+        }
+
+        @Test("m stays reserved")
+        func mStaysReserved() {
             var prefix = Self.armed()
 
-            #expect(prefix.decide(keyPress) == .swallow)
+            #expect(prefix.decide(Self.press(.character("m"), text: "m")) == .swallow)
             #expect(!prefix.isArmed)
         }
 

@@ -14,7 +14,7 @@ enum ForwardAction: Equatable {
     /// Open the key help: prefix `?`.
     case help
 
-    /// With splits on, a pane key: prefix `o` or an arrow.
+    /// With splits on, a pane key: prefix `|`, `-`, `o`, `x` or an arrow.
     case pane(PaneCommand)
 
     /// `actions` with each run of adjacent scrolls for one window, at one

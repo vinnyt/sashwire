@@ -41,7 +41,7 @@ enum PickerCommand: Equatable, Sendable {
     /// Opens the key help.
     case help
 
-    /// With splits on, a pane key: prefix `o` or an arrow.
+    /// With splits on, a pane key: prefix `|`, `-`, `o`, `x` or an arrow.
     case pane(PaneCommand)
 }
 

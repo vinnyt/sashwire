@@ -8,7 +8,7 @@ import SashwireCore
 //         no room -> the picker stays: the window list's notice, or the
 //                    launch list's failure, which ends its start
 //         room -> window: title row, show (while a launch waits too),
-//                 the hint's ticker in place of the picker's
+//                 the hint's need of ticks in place of the picker's
 //     window --prefix w--> leave: hide, frames off --> picker, Esc back
 //     window from the picker, before its first frame --Esc--> leave -->
 //         picker, Esc quits
@@ -40,7 +40,7 @@ import SashwireCore
 //             anything else -> the run ends (ShowFlow+Follow)
 //
 // Every open of the picker is the window list's entry: draw, ask for the
-// list, start the ticker.
+// list, and the pane needs ticks.
 extension ShowFlow {
     /// Shows `window` in the pane in place of the picker; `origin` says
     /// where it came from. With no usable pane (`ShowState.paneSize`
@@ -56,8 +56,8 @@ extension ShowFlow {
     /// requests already sent keep waiting: their answers are taken off by
     /// id when they come
     /// (`handleServerMessage(_:_:)`). Input to the window waits for its
-    /// first frame, as at the start of `sashwire show`. The picker's ticker
-    /// gives way to the hint's, every `ShownWindow.hintInterval`; the
+    /// first frame, as at the start of `sashwire show`. The picker's need
+    /// of ticks gives way to the hint's, every `ShownWindow.hintInterval`; the
     /// hint's count starts at 0. A window followed to after the shown one
     /// closed has `followNotice` (`WindowFollow`) as its title row from
     /// the start, until the notice ends.
@@ -95,8 +95,8 @@ extension ShowFlow {
     /// until the next key (a setup notice also ends at the next list
     /// answer, `WindowPicker.notice`), and Esc going back to `returnTo`,
     /// or quitting when it is nil. The picker keeps what it listed, its
-    /// filter and its selection; it is drawn, asks for the list and starts
-    /// its ticker.
+    /// filter and its selection; it is drawn, asks for the list and needs
+    /// ticks again.
     func openPicker(notice: PickerNotice?, returnTo: ResolvedWindow?, _ state: inout ShowState)
         async throws(ShowEnd)
     {

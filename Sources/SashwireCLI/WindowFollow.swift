@@ -60,14 +60,14 @@ enum WindowFollow {
         }
     }
 
-    /// Whether the wait is over at the follow ticker's `ticks`-th tick.
+    /// Whether the wait is over at the follow's `ticks`-th tick.
     static func waitEnds(atTick ticks: Int) -> Bool {
         interval * ticks >= limit
     }
 
     /// Whether the follow notice ends at the `ticks`-th hint tick after the
-    /// followed window's first frame. The hint's ticker keeps its own pace,
-    /// so the first tick may come at once: by the n-th, at least n − 1
+    /// followed window's first frame. The pane's hint ticks keep their own
+    /// pace, so the first may come at once: by the n-th, at least n − 1
     /// hint intervals have passed.
     static func noticeEnds(atTick ticks: Int) -> Bool {
         ShownWindow.hintInterval * (ticks - 1) >= noticeTime
@@ -84,7 +84,7 @@ enum WindowFollow {
 /// (`WindowFollow`); a show with neither has none.
 enum FollowStage: Equatable, Sendable {
     /// The window closed after its first frame, and the session waits for
-    /// the app's new window. `ticks` counts the follow ticker's ticks since
+    /// the app's new window. `ticks` counts the follow's ticks since
     /// the close.
     case waiting(ticks: Int)
 

@@ -6,8 +6,9 @@ import SashwireCore
 ///
 /// The session's panes sit in `layout`, and what each shows in `panes`;
 /// `shown`, `picker` and `launcher` are the current pane's (see
-/// `ShowPane.swift`), the focused one as each event starts. A session has
-/// one pane, filling the terminal.
+/// `ShowPane.swift`), the focused one as each event starts. A session
+/// starts with one pane, filling the terminal; with splits on, pane keys
+/// split and close panes (ShowFlow+Panes).
 struct ShowState {
     /// How far setting up got, in order. The cleanup undoes every stage
     /// reached, newest first.

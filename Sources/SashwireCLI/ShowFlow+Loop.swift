@@ -201,9 +201,8 @@ extension ShowFlow {
 
     /// Deletes every image in place of a pane's delete by id, where that
     /// fails (`ImageDeletes.wholeTerminal`), and draws every other pane's
-    /// images again; text stays. First every pane forgets its images: its
-    /// tiles on screen (`ShowPane.placedTiles`), the frame it drew and the
-    /// mouse's mapping over it. Then each other pane with a last frame, in
+    /// images again; text stays. First every pane forgets its images
+    /// (`forgetAllImages(_:)`). Then each other pane with a last frame, in
     /// the layout's reading order, draws it whole again in its own
     /// content, with none of its images left to delete, so none of these
     /// draws comes back here. It ends acting on the pane it started on,
@@ -217,11 +216,7 @@ extension ShowFlow {
     func clearAllImages(_ state: inout ShowState) async throws(ShowEnd) {
         let acting = state.panes.current.id
         try await write(FrameDrawing.deleteImages)
-        for id in state.panes.ids where state.panes.act(on: id) {
-            state.panes.current.placedTiles = 0
-            state.shown?.sent = nil
-            state.shown?.pointer = nil
-        }
+        Self.forgetAllImages(&state)
 
         for id in state.layout.panes where id != acting && state.panes.act(on: id) {
             if let shown = state.shown, let frame = shown.lastFrame {
@@ -232,8 +227,8 @@ extension ShowFlow {
     }
 
     /// Draws every pane again over the whole terminal, at the size last
-    /// measured, as a resize and the help closing do. With one pane it is
-    /// `drawContent(_:)`, 1.1's redraw. Beside other panes, every image is
+    /// measured, as a resize, the help closing, a split and a close do.
+    /// With one pane it is `drawContent(_:)`, 1.1's redraw. Beside other panes, every image is
     /// deleted and the screen cleared in one write; then each pane, in the
     /// layout's reading order, is drawn on its blank cells
     /// (`drawPane(_:before:)`), with none of its tiles on screen until its

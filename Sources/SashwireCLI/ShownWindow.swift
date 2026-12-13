@@ -60,6 +60,11 @@ struct ShownWindow {
     /// latest list; never below 0. The title row's hint counts them.
     var extraWindows = 0
 
+    /// A note of the CLI's own that the title row shows in place of the
+    /// title, such as `PaneText.noRoom`, until the hint tick at which
+    /// `WindowFollow.noticeEnds(atTick:)` holds; nil for none.
+    var note: TitleNote?
+
     /// Where the show stands with following the app's new window: waiting
     /// for one since the window closed, or followed to with its notice;
     /// nil for neither.
@@ -77,9 +82,9 @@ struct ShownWindow {
 
     /// The title row, drawn on the first row of `canvas`, the pane's. It is
     /// the first of these there is: the closed notice while the session
-    /// waits for the app's new window, its `closed` never cut; the follow
-    /// notice; the window's title with the hint (`WindowTitle.row`). Each
-    /// is fitted to the canvas's columns.
+    /// waits for the app's new window, its `closed` never cut; the note
+    /// (`note`); the follow notice; the window's title with the hint
+    /// (`WindowTitle.row`). Each is fitted to the canvas's columns.
     func titleRow(on canvas: PaneCanvas) -> String {
         canvas.row(0, titleText(columns: canvas.columns))
     }
@@ -90,12 +95,25 @@ struct ShownWindow {
             return WindowTitle.row(
                 window.title, suffix: WindowPicker.closedSuffix, columns: columns)
         }
+        if let note {
+            return TerminalText.fitted(note.text, toCells: columns)
+        }
         if case .followed(let followNotice, _)? = follow {
             return TerminalText.fitted(followNotice, toCells: columns)
         }
 
         return WindowTitle.row(window.title, extra: extraWindows, columns: columns)
     }
+}
+
+/// A note of the CLI's own on a window's title row, and the hint ticks
+/// counted since it was set.
+struct TitleNote: Equatable {
+    /// What the title row says.
+    let text: String
+
+    /// The hint ticks since the note was set.
+    var ticks = 0
 }
 
 /// A frame handed to the terminal, and where it was placed.

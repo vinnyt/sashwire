@@ -140,6 +140,12 @@ struct LaunchPicker {
         status = .listed
     }
 
+    /// Shows `message`, the CLI's own words, in place of the header until
+    /// the next command; an app starting goes on starting.
+    mutating func note(_ message: String) {
+        notice = message
+    }
+
     /// Carries out `command` on a terminal of `terminalRows` rows. Every
     /// command first clears the notice, then edits the list if it is a
     /// filter edit or a move.

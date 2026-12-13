@@ -5,7 +5,7 @@ import SashwireCore
 //
 //     window, after its first frame --noSuchWindow--> wait: its frames
 //         dropped, the last kept under the closed row, ask for the list,
-//         the follow's ticker in place of the hint's
+//         the follow's need of ticks in place of the hint's
 //     wait --list with a new window of the app--> show it as Enter in the
 //         picker does, the follow notice its title row (ShowFlow+Switch)
 //     wait --list without one, or without the app--> the wait goes on
@@ -47,7 +47,7 @@ extension ShowFlow {
     /// on screen under the closed notice, drawn now, or once the help
     /// closes while it is open. The list is asked for, unless a list
     /// request is out already, whose answer comes first, and the follow's
-    /// ticker takes the hint's place.
+    /// need of ticks takes the hint's place.
     func waitForNewWindow(after shown: ShownWindow, _ state: inout ShowState)
         async throws(ShowEnd)
     {
@@ -93,8 +93,8 @@ extension ShowFlow {
     }
 
     // The current pane's tick: while it waits for the app's new window,
-    // the follow's tick; otherwise the follow notice's end, when due, then
-    // the picker's or the hint's tick (`tickAsk(_:)`).
+    // the follow's tick; otherwise the follow notice's end and the note's,
+    // when due, then the picker's or the hint's tick (`tickAsk(_:)`).
     private func paneTick(_ state: inout ShowState) async throws(ShowEnd) {
         if let shown = state.shown, case .waiting(let ticks)? = shown.follow {
             try await waitTick(ticks + 1, after: shown, &state)
@@ -102,10 +102,11 @@ extension ShowFlow {
         }
 
         try await ageNotice(&state)
+        try await ageNote(&state)
         await tickAsk(&state)
     }
 
-    // The follow ticker's `ticks`-th tick since `closed` closed. Once the
+    // The follow's `ticks`-th tick since `closed` closed. Once the
     // wait is over the picker opens with the closed notice; until then the
     // list is asked for again, unless a list request is out, as the
     // waiting pane's, which the tick acted on.
@@ -139,6 +140,29 @@ extension ShowFlow {
         shown.follow = nil
         state.shown = shown
         guard !state.helpOpen else {
+            return
+        }
+
+        try await write(shown.titleRow(on: state.canvas(in: state.terminal)))
+    }
+
+    // Counts a hint tick since the shown window's note was set
+    // (`ShownWindow.note`). At the tick it ends at, as the follow notice
+    // does (`WindowFollow.noticeEnds(atTick:)`), the title row is drawn
+    // without it: not under the help, whose closing draws it.
+    private func ageNote(_ state: inout ShowState) async throws(ShowEnd) {
+        guard let note = state.shown?.note else {
+            return
+        }
+
+        let ticks = note.ticks + 1
+        guard WindowFollow.noticeEnds(atTick: ticks) else {
+            state.shown?.note?.ticks = ticks
+            return
+        }
+
+        state.shown?.note = nil
+        guard !state.helpOpen, let shown = state.shown else {
             return
         }
 

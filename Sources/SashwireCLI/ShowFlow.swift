@@ -244,7 +244,7 @@ struct ShowFlow {
     // and draws `window`'s title row, then asks the app to share it at the
     // pane's size. The pane shows it from then on, its input read in the
     // keyboard protocol the probe found, and the inbox keeps only its
-    // frames; the hint's ticker starts, as for every show. A terminal too
+    // frames; the hint's ticks start, as for every show. A terminal too
     // small for a pane at the start is an error.
     private func startSession(
         _ window: ResolvedWindow, client: ClientInfo, _ state: inout ShowState

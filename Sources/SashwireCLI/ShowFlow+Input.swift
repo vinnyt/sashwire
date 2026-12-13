@@ -12,7 +12,7 @@ import SashwireCore
 //         .quit: the show ends
 //         .windows: the window is hidden, the picker opens
 //         .help: the help covers the window (ShowFlow+Help)
-//         .pane: focus moves (ShowFlow+Panes)
+//         .pane: focus moves, or a pane splits or closes (ShowFlow+Panes)
 //
 // Opening or closing the help hands the read's later inputs to what reads
 // them next: the help, then the window or the picker. So does a pane key
@@ -24,7 +24,7 @@ import SashwireCore
 //
 // While the session waits for the app's new window (ShowFlow+Follow)
 // there is no window to send to: Esc and prefix w -> the picker with the
-// closed notice; Ctrl-C and prefix q -> quit; a pane key -> focus moves;
+// closed notice; Ctrl-C and prefix q -> quit; a pane key -> it acts;
 // the rest is dropped.
 //
 // How a read reaches these readers, past the paste guard, and its idle
@@ -34,7 +34,7 @@ extension ShowFlow {
     /// summed, mapping the mouse over its `pointer`. Prefix `q` throws
     /// `.quit`; prefix `w` hides the window and opens the picker
     /// (`pickAnother(_:)`), dropping what the read held after it; prefix
-    /// `?` opens the help (`openHelp(_:)`); a pane key moves focus
+    /// `?` opens the help (`openHelp(_:)`); a pane key acts
     /// (`paneCommand(_:_:)`). Returns the inputs after the one that opened
     /// the help, for the help to read, or after the pane key, for the pane
     /// focused then; none otherwise.
@@ -109,7 +109,7 @@ extension ShowFlow {
     // after `closed` closed. Ctrl-C quits and Esc going down opens the
     // picker with the closed notice, ahead of the prefix. The forwarder
     // reads the rest for the prefix alone: q quits, w opens that picker,
-    // a pane key moves focus. Nothing reaches the app: the new window may
+    // a pane key acts. Nothing reaches the app: the new window may
     // already be raised under the pane. A release of a key or button
     // pressed before the close is dropped too, as the app let go of the
     // share's keys and buttons when the share stopped. Returns the inputs

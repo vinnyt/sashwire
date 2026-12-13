@@ -8,6 +8,13 @@ enum PaneCommand: Equatable, Sendable {
 
     /// `o`: focus moves to the next pane in reading order.
     case focusNext
+
+    /// `|` or `-`: the focused pane splits that way, right or below, and
+    /// the new pane takes focus, if there is room.
+    case split(SplitAxis)
+
+    /// `x`: the focused pane closes; in the last pane the run ends.
+    case close
 }
 
 /// What the prefix makes of a key.
@@ -52,6 +59,8 @@ enum PrefixDecision: Equatable {
 /// With splits on (`SplitsSwitch`):
 ///                        --arrow------------------> focus that way
 ///                        --o----------------------> focus the next pane
+///                        --| or - ----------------> split right or below
+///                        --x----------------------> close the pane
 ///
 /// With legacy keys a capital letter is matched as its lowercase: W as w.
 /// ```
@@ -69,8 +78,8 @@ struct PrefixKeys {
     /// prefix they do nothing until bound, so adding those bindings never
     /// changes what a key does. The arrows are kept too. With splits off,
     /// as in every release build, none acts, as in 1.0; with splits on,
-    /// `o` and the arrows move focus (`paneCharacters`, `arrows`), and
-    /// `|`, `-`, `x` and `m` still do nothing.
+    /// `|`, `-`, `o`, `x` and the arrows act (`paneCharacters`, `arrows`),
+    /// and `m` still does nothing.
     static let reserved: Set<Character> = ["|", "-", "o", "m", "x"]
 
     /// Ctrl-], which arms the prefix, as `.sendPrefix` sends it.
@@ -89,7 +98,9 @@ struct PrefixKeys {
 
     /// The reserved characters that act with splits on, and what each
     /// does after the prefix.
-    private static let paneCharacters: [Character: PaneCommand] = ["o": .focusNext]
+    private static let paneCharacters: [Character: PaneCommand] = [
+        "|": .split(.right), "-": .split(.below), "o": .focusNext, "x": .close,
+    ]
 
     /// The arrows and the way each moves focus after the prefix, without
     /// modifiers, with splits on; with splits off they do nothing.
