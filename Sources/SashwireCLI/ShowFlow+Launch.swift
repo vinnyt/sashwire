@@ -120,18 +120,22 @@ extension ShowFlow {
         try await drawLaunchList(&state)
     }
 
-    /// Asks the app for what `kind` names, through `send(_:_:)`; not at
-    /// all while a request of its kind waits, whose answer serves, a launch
-    /// of the same bundle included. Only a request that goes out takes the
-    /// link's next id, so ids count those sent; it waits for its answer
-    /// from then on.
-    func ask(_ kind: PickerRequests.Kind, _ state: inout ShowState) async {
-        guard state.requests.admits(kind) else {
+    /// Asks the app for what `kind` names, for pane `pane`, the current
+    /// one when nil, through `send(_:_:)`; not at all while a request of
+    /// its kind waits, whose answer serves, a launch of the same bundle
+    /// from that pane included (`PickerRequests.admits(_:by:)`). Only a
+    /// request that goes out takes the link's next id, so ids count those
+    /// sent; it waits for its answer from then on, as `pane`'s.
+    func ask(_ kind: PickerRequests.Kind, by pane: PaneID? = nil, _ state: inout ShowState)
+        async
+    {
+        let asker = pane ?? state.panes.current.id
+        guard state.requests.admits(kind, by: asker) else {
             return
         }
 
         let id = await link.nextRequestID()
-        state.requests.sent(id, as: kind)
+        state.requests.sent(id, as: kind, by: asker)
         await send(kind.message(id), &state)
     }
 

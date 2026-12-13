@@ -85,6 +85,46 @@ struct PaneTicksTests {
         Self.stopTicks(flow, &state)
     }
 
+    // Owner question 3: a list asked on a tick is the due pane's, which
+    // the tick acted on. Here that is the focused pane.
+    @Test("a list asked on a tick is the focused pane's")
+    func tickListFocused() async throws {
+        let (flow, start) = PickerRig.steps()
+        // Pane 2 shows window 7, past its first frame, on the hint's 3 s.
+        var state = await PaneRig.showing(
+            PaneRig.notes, in: Self.two, PaneRig.split(start),
+            frame: ShowFlowLoopTests.frame(1, windowID: 7))
+        _ = state.panes.act(on: Self.two)
+        flow.startTicker(every: ShownWindow.hintInterval, &state)
+        // Pane 1's picker, focused, on its 2 s.
+        _ = state.panes.act(on: Self.one)
+        try await Self.listAnswered(flow, &state)
+
+        // At 2 s only pane 1 is due; its tick asks, as request 2.
+        try await flow.tick(state.tickToken, &state)
+
+        #expect(state.requests.answer(2) == PickerRequests.Answer(kind: .list, pane: Self.one))
+        Self.stopTicks(flow, &state)
+    }
+
+    // Owner question 3, refined: an unfocused pane's tick asks for itself.
+    @Test("a list asked on an unfocused pane's tick is that pane's")
+    func tickListUnfocused() async throws {
+        let (flow, start) = PickerRig.steps()
+        // Pane 1, focused, shows 42, past its first frame, on the hint's 3 s.
+        var state = PaneRig.split(await HelpTests.showing(start))
+        flow.startTicker(every: ShownWindow.hintInterval, &state)
+        // Pane 2's picker, on its 2 s.
+        _ = state.panes.act(on: Self.two)
+        try await Self.listAnswered(flow, &state)
+
+        // At 2 s only pane 2 is due; its tick asks, as request 2.
+        try await flow.tick(state.tickToken, &state)
+
+        #expect(state.requests.answer(2) == PickerRequests.Answer(kind: .list, pane: Self.two))
+        Self.stopTicks(flow, &state)
+    }
+
     // Pin: 1.1's tests drive `handleTick(_:_:)`, which checks the token,
     // then asks as `tickAsk(_:)` does.
     @Test("handleTick ignores an earlier ticker's token and asks on the running one's")
@@ -118,6 +158,14 @@ struct PaneTicksTests {
         try await flow.handleServerMessage(.error(ShowRig.refusal.keyed(.request(2))), &state)
         _ = state.panes.act(on: Self.one)
         return state
+    }
+
+    // Puts the current pane's window list up, on its 2 s, and answers its
+    // list request, the run's first. The focused pane is current after.
+    static func listAnswered(_ flow: ShowFlow, _ state: inout ShowState) async throws {
+        try await flow.enterWindowList(&state)
+        try await flow.handleServerMessage(.listReply(1, PickerFlowTests.apps), &state)
+        _ = state.panes.act(on: state.layout.focused)
     }
 
     // Drops every pane's ticks, which stops the ticker.

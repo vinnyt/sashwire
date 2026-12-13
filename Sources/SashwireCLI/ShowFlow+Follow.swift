@@ -107,7 +107,8 @@ extension ShowFlow {
 
     // The follow ticker's `ticks`-th tick since `closed` closed. Once the
     // wait is over the picker opens with the closed notice; until then the
-    // list is asked for again, unless a list request is out.
+    // list is asked for again, unless a list request is out, as the
+    // waiting pane's, which the tick acted on.
     private func waitTick(_ ticks: Int, after closed: ShownWindow, _ state: inout ShowState)
         async throws(ShowEnd)
     {
@@ -117,7 +118,7 @@ extension ShowFlow {
         }
 
         state.shown?.follow = .waiting(ticks: ticks)
-        await ask(.list, &state)
+        await ask(.list, by: state.panes.current.id, &state)
     }
 
     // Counts a hint tick after the followed window's first frame. At the

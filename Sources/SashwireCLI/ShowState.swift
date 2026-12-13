@@ -88,6 +88,10 @@ struct ShowState {
     /// The requests that wait for the app's answer, by id.
     var requests = PickerRequests()
 
+    /// The apps the latest list reply listed, whichever pane asked; nil
+    /// until one comes.
+    var latestList: [AppEntry]?
+
     /// How often each pane needs a tick, and which panes each tick is due
     /// for: every `WindowPicker.refreshInterval` while its window list is
     /// up, every `ShownWindow.hintInterval` while it shows a window, every

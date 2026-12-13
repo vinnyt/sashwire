@@ -138,12 +138,15 @@ extension ShowFlow {
     /// refuse the `show`, and a list refused then is the picker's, from
     /// before Enter (`listRefused(_:_:)`). The tick's token was checked
     /// already (`tick(_:_:)`): an earlier pane's tick may have moved it.
+    /// The request is the current pane's, the due one the tick acted on,
+    /// focused or not: a refusal of it acts there only.
     func tickAsk(_ state: inout ShowState) async {
         guard Self.asksOnTick(state) else {
             return
         }
 
-        await ask(state.launcher == nil ? .list : .apps, &state)
+        let kind: PickerRequests.Kind = state.launcher == nil ? .list : .apps
+        await ask(kind, by: state.panes.current.id, &state)
     }
 
     /// Sets the current pane's need to a tick every `interval`, counted

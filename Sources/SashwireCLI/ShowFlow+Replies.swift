@@ -1,32 +1,38 @@
 import SashwireCore
 
-// The app's replies and errors, whatever the pane shows. A reply answers
+// The app's replies and errors, whatever the panes show. A reply answers
 // the request whose id it carries; an error, the request or the window
-// its key names:
+// its key names. Each request was sent for a pane (`PickerRequests`):
 //
-//     listReply(id)   --answers a list request-->   shown, waiting for
-//                     the app's new window: look for it (ShowFlow+Follow);
-//                     shown: count the app's new windows for the hint;
-//                     picker: list the windows
-//     appsReply(id)   --answers an apps request-->  the launch list's apps
-//     launchReply(id) --answers a launch-->         its first window
-//                                                   (ShowFlow+Launch)
-//     error(.request(id)) --refuses a list request--> shown: listRefused
-//                     (ShowFlow+Switch); picker: the refusal in the rows
-//                     --refuses an apps request or a launch-->
-//                     launchRefused (ShowFlow+Launch)
+//     listReply(id)   --answers a list request-->   every pane, in the
+//                     layout's order: shown, waiting for the app's new
+//                     window: look for it (ShowFlow+Follow); shown: count
+//                     the app's new windows for the hint; picker: list
+//                     the windows
+//     appsReply(id)   --answers an apps request-->  every launch list not
+//                     starting an app: its apps
+//     launchReply(id) --answers a launch-->         its pane: its first
+//                                                   window (ShowFlow+Launch)
+//     error(.request(id)) --refuses a list request--> its pane only:
+//                     shown: listRefused (ShowFlow+Switch); picker: the
+//                     refusal in the rows
+//                     --refuses an apps request--> every launch list not
+//                     starting an app: launchRefused (ShowFlow+Launch)
+//                     --refuses a launch--> its pane: launchRefused
 //     error(.window(w)), w shown by a pane --> that pane, focused or not:
 //                     handleServerError (ShowFlow+Switch)
 //     error with neither id --> the run ends with its message
 //
 // A reply that answers a request of another kind takes it off all the
-// same; one whose id names no waiting request, or an error about a
-// window no pane shows, changes nothing: its pane moved on meanwhile.
+// same; one whose id names no waiting request, or whose pane has closed,
+// or an error about a window no pane shows, changes nothing: its pane
+// moved on meanwhile. A refused list changes only the pane it was for,
+// focused or not; every other pane is untouched (owner question 3).
 extension ShowFlow {
     /// Acts on `message` from the app, as the table above says. A reply
-    /// takes off the request its id names (`PickerRequests.answered(_:)`);
-    /// it is then acted on when that request asked for what it brings, and
-    /// dropped otherwise.
+    /// takes off the request its id names (`PickerRequests.answer(_:)`);
+    /// it is then acted on, in the panes it is for, when that request
+    /// asked for what it brings, and dropped otherwise.
     /// After the handshake every error the app sends names a request or a
     /// window, so one with neither, from a broken app, ends the run: it is
     /// never taken as a window's. Other messages change nothing.
@@ -35,19 +41,21 @@ extension ShowFlow {
     {
         switch message {
         case .listReply(let id, let apps):
-            guard state.requests.answered(id) == .list else {
+            guard state.requests.answer(id)?.kind == .list else {
                 return
             }
 
-            try await windowsListed(apps, &state)
+            try await listedInEveryPane(apps, &state)
         case .appsReply(let id, let apps):
-            guard state.requests.answered(id) == .apps else {
+            guard state.requests.answer(id)?.kind == .apps else {
                 return
             }
 
-            try await appsListed(apps, &state)
+            try await listedInLaunchLists(apps, &state)
         case .launchReply(let id, let app):
-            guard case .launch(let target)? = state.requests.answered(id) else {
+            guard let answer = state.requests.answer(id), case .launch(let target) = answer.kind,
+                state.panes.act(on: answer.pane)
+            else {
                 return
             }
 
@@ -69,11 +77,11 @@ extension ShowFlow {
     {
         switch reply.key {
         case .request(let id)?:
-            guard let kind = state.requests.answered(id) else {
+            guard let answer = state.requests.answer(id) else {
                 return
             }
 
-            try await requestRefused(reply, answering: kind, &state)
+            try await requestRefused(reply, answering: answer, &state)
         case .window(let windowID)?:
             guard let id = state.panes.showing(windowID), state.panes.act(on: id) else {
                 return
@@ -85,16 +93,28 @@ extension ShowFlow {
         }
     }
 
-    // Acts on the app's refusal `reply` of a request of `kind`, taken off
-    // already. A list refused while a window is shown is the window's to
-    // act on (`listRefused(_:_:)`); in the picker the refusal replaces the
-    // window rows, drawn unless the launch list is up. The launch list's
-    // requests go to `launchRefused(_:answering:_:)`.
+    // Acts on the app's refusal `reply` of the request `answer` names,
+    // taken off already. An apps request's refusal goes to every launch
+    // list not starting an app (`launchRefused(_:answering:_:)`). A
+    // launch's or a list request's goes to the pane that sent it, if that
+    // pane is still there, and to no other: a launch's to its launch
+    // list; a list refused while the pane shows a window is the window's
+    // to act on (`listRefused(_:_:)`); in the pane's picker the refusal
+    // replaces the window rows, drawn unless the launch list is up.
     private func requestRefused(
-        _ reply: ErrorReply, answering kind: PickerRequests.Kind, _ state: inout ShowState
+        _ reply: ErrorReply, answering answer: PickerRequests.Answer, _ state: inout ShowState
     ) async throws(ShowEnd) {
-        guard kind == .list else {
-            try await launchRefused(reply, answering: kind, &state)
+        guard answer.kind != .apps else {
+            for pane in Self.launchLists(state) where state.panes.act(on: pane) {
+                try await launchRefused(reply, answering: .apps, &state)
+            }
+            return
+        }
+        guard state.panes.act(on: answer.pane) else {
+            return
+        }
+        guard answer.kind == .list else {
+            try await launchRefused(reply, answering: answer.kind, &state)
             return
         }
         guard state.shown == nil else {
@@ -106,11 +126,46 @@ extension ShowFlow {
         try await drawWindowList(&state)
     }
 
-    // Acts on `apps`, the app's list, answering a list request. While the
-    // session waits for the app's new window, it looks for it there
-    // (`followNewWindow(in:_:)`); while a window is shown otherwise, it
-    // counts the shown app's new windows for the hint. In the picker it is
-    // listed, and drawn unless the launch list is up.
+    // Acts on `apps`, the app's list answering a list request, in every
+    // pane, in the layout's order (`windowsListed(_:_:)`), and keeps it as
+    // the latest list.
+    private func listedInEveryPane(_ apps: [AppEntry], _ state: inout ShowState)
+        async throws(ShowEnd)
+    {
+        state.latestList = apps
+        for pane in state.layout.panes where state.panes.act(on: pane) {
+            try await windowsListed(apps, &state)
+        }
+    }
+
+    // Lists `apps`, the installed apps answering an apps request, in every
+    // launch list not starting an app (`appsListed(_:_:)`).
+    private func listedInLaunchLists(_ apps: [InstalledApp], _ state: inout ShowState)
+        async throws(ShowEnd)
+    {
+        for pane in Self.launchLists(state) where state.panes.act(on: pane) {
+            try await appsListed(apps, &state)
+        }
+    }
+
+    // The panes, in the layout's order, whose launch list is up and isn't
+    // starting an app: those an apps request's answer is for, whichever
+    // asked.
+    private static func launchLists(_ state: ShowState) -> [PaneID] {
+        state.layout.panes.filter { id in
+            guard let launcher = state.panes.pane(id)?.launcher else {
+                return false
+            }
+
+            return launcher.startingTarget == nil
+        }
+    }
+
+    // Acts on `apps`, the app's list, answering a list request, in the
+    // current pane. While it waits for the app's new window, it looks for
+    // it there (`followNewWindow(in:_:)`); while a window is shown
+    // otherwise, it counts the shown app's new windows for the hint. In
+    // the picker it is listed, and drawn unless the launch list is up.
     private func windowsListed(_ apps: [AppEntry], _ state: inout ShowState)
         async throws(ShowEnd)
     {

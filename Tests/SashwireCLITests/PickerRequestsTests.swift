@@ -19,6 +19,9 @@ struct PickerRequestsTests {
         PaneSize(windowID: 42, pixelWidth: 800, pixelHeight: 460))
     private static let hide = Message.hide(windowID: 42)
 
+    // A second pane, beside the first.
+    private static let two = PaneID(2)
+
     // Answers the requests `ids` name, in turn, returning the kind each
     // answered: nil where none waited.
     private static func answer(_ ids: [RequestID], _ requests: inout PickerRequests) -> [Kind?] {
@@ -99,8 +102,8 @@ struct PickerRequestsTests {
 
         requests.sent(3, as: .launch(Self.notes))
 
-        #expect(requests.admits(.list))
-        #expect(requests.admits(.apps))
+        #expect(requests.admits(.list, by: ShowPane.firstID))
+        #expect(requests.admits(.apps, by: ShowPane.firstID))
     }
 
     @Test("a request isn't admitted while one of its kind waits; a launch of another app is")
@@ -110,13 +113,48 @@ struct PickerRequestsTests {
         requests.sent(2, as: .apps)
         requests.sent(3, as: .launch(Self.notes))
         let kinds = [Kind.list, .apps, .launch(Self.notes), .launch(Self.xcode)]
-        let admitted = kinds.map(requests.admits)
+        let admitted = kinds.map { requests.admits($0, by: ShowPane.firstID) }
 
         let answered = Self.answer([1, 2, 3], &requests)
 
         #expect(admitted == [false, false, false, true])
         #expect(answered == [.list, .apps, .launch(Self.notes)])
-        #expect(kinds.allSatisfy(requests.admits))
+        #expect(kinds.allSatisfy { requests.admits($0, by: ShowPane.firstID) })
+    }
+
+    @Test("an answer gives the request's kind and the pane that sent it, once")
+    func answerNamesPane() {
+        var requests = PickerRequests()
+        requests.sent(1, as: .list, by: Self.two)
+        requests.sent(2, as: .launch(Self.notes))
+
+        let list = requests.answer(1)
+        let again = requests.answer(1)
+        let launch = requests.answer(2)
+
+        #expect(list == PickerRequests.Answer(kind: .list, pane: Self.two))
+        #expect(again == nil)
+        #expect(launch == PickerRequests.Answer(kind: .launch(Self.notes), pane: ShowPane.firstID))
+        #expect(requests.isEmpty)
+    }
+
+    @Test("a launch waits only for its own pane; a list or apps request for every pane")
+    func admitsByPane() {
+        var requests = PickerRequests()
+        let one = ShowPane.firstID
+        requests.sent(1, as: .launch(Self.notes), by: one)
+        requests.sent(2, as: .list, by: one)
+        requests.sent(3, as: .apps, by: one)
+
+        let byOne = [Kind.launch(Self.notes), .launch(Self.xcode)].map {
+            requests.admits($0, by: one)
+        }
+        let byTwo = [Kind.launch(Self.notes), .list, .apps].map {
+            requests.admits($0, by: Self.two)
+        }
+
+        #expect(byOne == [false, true])
+        #expect(byTwo == [true, false, false])
     }
 
     @Test("each request asks with its message")
