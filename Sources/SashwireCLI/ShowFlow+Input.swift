@@ -209,19 +209,26 @@ extension ShowFlow {
                 try await openHelp(&state)
                 return rest
             case .send(let event):
-                guard state.shown?.lastFrame != nil else {
-                    continue
-                }
-
-                if case .key(let key) = event, key.phase == .down {
-                    let now = stopwatch.now()
-                    state.timings.keySent(readAt: state.eventPostedAt, sentAt: now)
-                    state.roundTrip.keySent(at: now)
-                }
-                await send(.input(event), &state)
+                await sendInput(event, &state)
             }
         }
         return []
+    }
+
+    // Sends `event` to the shown window once its first frame has arrived,
+    // as `forward(_:_:)` describes; drops it before. A key going down is
+    // timed from the read.
+    private func sendInput(_ event: InputEvent, _ state: inout ShowState) async {
+        guard state.shown?.lastFrame != nil else {
+            return
+        }
+
+        if case .key(let key) = event, key.phase == .down {
+            let now = stopwatch.now()
+            state.timings.keySent(readAt: state.eventPostedAt, sentAt: now)
+            state.roundTrip.keySent(at: now)
+        }
+        await send(.input(event), &state)
     }
 
     // Hands `inputs` to the help while it is open, else to the focused

@@ -31,6 +31,15 @@ enum PickStep: Equatable, Sendable {
     case left
 }
 
+// What one input's picker commands did to the read (`pick(_:_:)`).
+private enum PickRead: Equatable {
+    /// The read goes on with the next input.
+    case goesOn
+
+    /// A window took the pane: the read's later inputs are dropped.
+    case left
+}
+
 extension ShowFlow {
     /// Enters the session, turning on the input modes in the same write,
     /// with the window picker in the pane, then tells the app who asks and
@@ -97,15 +106,8 @@ extension ShowFlow {
     {
         var changed = false
         for (index, input) in inputs.enumerated() {
-            for command in state.keys.commands(for: input, cell: state.cell) {
-                switch try await pickStep(command, &state) {
-                case .changed:
-                    changed = true
-                case .drawn:
-                    changed = false
-                case .left:
-                    return []
-                }
+            if try await pickInput(input, changed: &changed, &state) == .left {
+                return []
             }
             if state.helpOpen {
                 return Array(inputs.dropFirst(index + 1))
@@ -209,6 +211,26 @@ extension ShowFlow {
         }
 
         return shown.lastFrame != nil && !state.requests.waits(.list)
+    }
+
+    // Carries out the picker commands `input` makes, in order, each in the
+    // list up when it comes, as `pick(_:_:)` describes. `changed` says
+    // whether the page needs drawing once the read is done: a command
+    // that changed it sets it, one that drew it clears it.
+    private func pickInput(
+        _ input: TerminalInput, changed: inout Bool, _ state: inout ShowState
+    ) async throws(ShowEnd) -> PickRead {
+        for command in state.keys.commands(for: input, cell: state.cell) {
+            switch try await pickStep(command, &state) {
+            case .changed:
+                changed = true
+            case .drawn:
+                changed = false
+            case .left:
+                return .left
+            }
+        }
+        return .goesOn
     }
 
     // Carries out `command` in the list up when it comes: the launch list,

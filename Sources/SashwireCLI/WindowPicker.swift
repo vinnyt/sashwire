@@ -140,30 +140,12 @@ struct WindowPicker {
     }
 
     /// Carries out `command` on a terminal of `terminalRows` rows. Every
-    /// command first clears the notice.
+    /// command first clears the notice, then edits the list if it is a
+    /// filter edit or a move.
     mutating func handle(_ command: PickerCommand, terminalRows: Int) -> PickerOutcome {
         notice = nil
-        switch command {
-        case .choose:
-            return chosen
-        case .click(let row):
-            return clicked(row, terminalRows: terminalRows)
-        case .back:
-            return returnWindow.map(PickerOutcome.show) ?? .quit
-        case .quit:
-            return .quit
-        case .help:
-            return .help
-        case .type(let text):
-            list.type(text)
-        case .deleteBackward:
-            list.deleteBackward()
-        case .clearQuery:
-            list.clearQuery()
-        case .move, .pageUp, .pageDown, .first, .last:
-            move(command, terminalRows: terminalRows)
-        }
-        return .redraw
+        edit(command, terminalRows: terminalRows)
+        return outcome(command, terminalRows: terminalRows)
     }
 
     /// The page to draw on a terminal of `terminalRows` rows, scrolled to
@@ -215,6 +197,41 @@ struct WindowPicker {
         let windows = list.rows.compactMap(\.window)
         let apps = Set(windows.map(\.app.pid))
         return Self.counts(apps: apps.count, windows: windows.count)
+    }
+
+    /// Edits the filter or moves the selection; other commands leave the
+    /// list alone.
+    private mutating func edit(_ command: PickerCommand, terminalRows: Int) {
+        switch command {
+        case .type(let text):
+            list.type(text)
+        case .deleteBackward:
+            list.deleteBackward()
+        case .clearQuery:
+            list.clearQuery()
+        case .move, .pageUp, .pageDown, .first, .last:
+            move(command, terminalRows: terminalRows)
+        case .choose, .click, .back, .quit, .help:
+            return
+        }
+    }
+
+    /// What the session does after `command`; list edits redraw.
+    private mutating func outcome(_ command: PickerCommand, terminalRows: Int) -> PickerOutcome {
+        switch command {
+        case .choose:
+            return chosen
+        case .click(let row):
+            return clicked(row, terminalRows: terminalRows)
+        case .back:
+            return returnWindow.map(PickerOutcome.show) ?? .quit
+        case .quit:
+            return .quit
+        case .help:
+            return .help
+        case .type, .deleteBackward, .clearQuery, .move, .pageUp, .pageDown, .first, .last:
+            return .redraw
+        }
     }
 
     /// Enter: shows the selected window, or opens the launch list from the
