@@ -309,8 +309,8 @@ extension PaneSplitTests {
         _ = state.panes.act(on: two)
     }
 
-    // Maps the mouse over pane 2's frame, as drawing it does, and gives
-    // the terminal pixel at the middle of its picture.
+    // Maps the mouse over the current pane's frame, as drawing it does,
+    // and gives the terminal pixel at the middle of its picture.
     static func pointing(at state: inout ShowState) throws -> (column: Int, row: Int) {
         let placement = try #require(state.shown?.sent?.placement)
         let pointer = try #require(

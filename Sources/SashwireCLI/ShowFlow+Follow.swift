@@ -20,6 +20,10 @@ import SashwireCore
 //         refused, or a capture failure--> nothing
 //     followed window --hint tick--> the notice ends at the first tick at
 //         least WindowFollow.noticeTime after the window's first frame
+//     wait or window, with a note (no room to split, ShowFlow+Panes)
+//         --the pane's ticks--> the note ends as the follow notice does
+//         (WindowFollow.noticeEnds(atTick:)): the closed notice or the
+//         title row again
 //
 // Every request goes through `ask(_:by:_:)`: one list request is out at
 // a time, whether or not a launch waits.
@@ -93,11 +97,14 @@ extension ShowFlow {
     }
 
     // The current pane's tick: while it waits for the app's new window,
-    // the follow's tick; otherwise the follow notice's end and the note's,
-    // when due, then the picker's or the hint's tick (`tickAsk(_:)`).
+    // the follow's tick, then the note's end, when due, unless the wait
+    // ended; otherwise the follow notice's end and the note's, when due,
+    // then the picker's or the hint's tick (`tickAsk(_:)`). The wait's
+    // tick asks for the list itself, and has no follow notice to end.
     private func paneTick(_ state: inout ShowState) async throws(ShowEnd) {
         if let shown = state.shown, case .waiting(let ticks)? = shown.follow {
             try await waitTick(ticks + 1, after: shown, &state)
+            try await ageNote(&state)
             return
         }
 
@@ -146,10 +153,13 @@ extension ShowFlow {
         try await write(shown.titleRow(on: state.canvas(in: state.terminal)))
     }
 
-    // Counts a hint tick since the shown window's note was set
-    // (`ShownWindow.note`). At the tick it ends at, as the follow notice
-    // does (`WindowFollow.noticeEnds(atTick:)`), the title row is drawn
-    // without it: not under the help, whose closing draws it.
+    // Counts a tick of the pane since the shown window's note was set
+    // (`ShownWindow.note`): a hint tick, or the follow's while the pane
+    // waits for the app's new window. At the tick it ends at, as the
+    // follow notice does (`WindowFollow.noticeEnds(atTick:)`), the title
+    // row is drawn without it, the closed notice again while the pane
+    // waits: not under the help, whose closing draws it. With the wait
+    // over, the pane shows no window, or a new one with no note: nothing.
     private func ageNote(_ state: inout ShowState) async throws(ShowEnd) {
         guard let note = state.shown?.note else {
             return

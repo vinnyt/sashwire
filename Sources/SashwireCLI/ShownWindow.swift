@@ -81,22 +81,23 @@ struct ShownWindow {
     }
 
     /// The title row, drawn on the first row of `canvas`, the pane's. It is
-    /// the first of these there is: the closed notice while the session
-    /// waits for the app's new window, its `closed` never cut; the note
-    /// (`note`); the follow notice; the window's title with the hint
-    /// (`WindowTitle.row`). Each is fitted to the canvas's columns.
+    /// the first of these there is: the note (`note`), while the session
+    /// waits for the app's new window too; the closed notice while it
+    /// waits, its `closed` never cut; the follow notice; the window's title
+    /// with the hint (`WindowTitle.row`). Each is fitted to the canvas's
+    /// columns.
     func titleRow(on canvas: PaneCanvas) -> String {
         canvas.row(0, titleText(columns: canvas.columns))
     }
 
     /// The title row's text at `columns`, as `titleRow(on:)` says.
     private func titleText(columns: Int) -> String {
+        if let note {
+            return TerminalText.fitted(note.text, toCells: columns)
+        }
         if waitsForFollow {
             return WindowTitle.row(
                 window.title, suffix: WindowPicker.closedSuffix, columns: columns)
-        }
-        if let note {
-            return TerminalText.fitted(note.text, toCells: columns)
         }
         if case .followed(let followNotice, _)? = follow {
             return TerminalText.fitted(followNotice, toCells: columns)

@@ -148,10 +148,11 @@ extension ShowFlow {
         await raiseFocused(&state)
     }
 
-    // No room to split the focused pane: over a window its title row says
-    // so (`ShownWindow.note`) until the note ends on a hint tick; in a
-    // picker or launch list its header does, until the next key. The
-    // pane is drawn so.
+    // No room to split the focused pane: over a window, one waiting for
+    // the app's new window too, its title row says so (`ShownWindow.note`)
+    // until the note ends on the pane's ticks; in a picker or launch list
+    // its header does, until the next key. The pane is drawn so; nothing
+    // is sent.
     private func noteNoRoom(_ state: inout ShowState) async throws(ShowEnd) {
         guard var shown = state.shown else {
             if state.launcher == nil {
