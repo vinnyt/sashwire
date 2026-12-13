@@ -224,16 +224,17 @@ extension ShowFlow {
         return []
     }
 
-    // Hands `inputs` to the help while it is open, else to the shown
-    // window's forwarder, or with no window shown to the picker's keys,
-    // once the status reports among them are timed.
+    // Hands `inputs` to the help while it is open, else to the focused
+    // pane's shown window's forwarder, or with no window shown to its
+    // picker's keys, once the status reports among them are timed.
     // Opening or closing the help hands what is left to whichever reads
-    // it now.
+    // it now; each pass starts on the focused pane again.
     private func deliver(_ inputs: [TerminalInput], _ state: inout ShowState)
         async throws(ShowEnd)
     {
         var rest = await takeStatusReports(inputs, &state)
         while !rest.isEmpty {
+            _ = state.panes.act(on: state.layout.focused)
             if state.helpOpen {
                 rest = try await readHelp(rest, &state)
             } else if state.shown == nil {

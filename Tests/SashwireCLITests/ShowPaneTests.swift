@@ -1,3 +1,4 @@
+import Foundation
 import SashwireCore
 import SashwireTestSupport
 import Testing
@@ -23,11 +24,25 @@ struct ShowPaneTests {
         return shown
     }
 
+    // A picker session split right, with pane 1 focused again but pane 2
+    // acted on. No run acts on a pane but the focused one until increment
+    // 3; the tests do, so the event they post next must start on pane 1.
+    private static func actingOnUnfocused() -> (ShowFlow, ShowState) {
+        let (flow, start) = PickerRig.steps()
+        var state = start
+        let split = state.layout.split(.right, newPane: PaneID(2), in: PickerRig.fullTerminal)
+        _ = state.layout.focus(ShowPane.firstID)
+        _ = state.panes.add(PaneID(2))
+        _ = state.panes.act(on: PaneID(2))
+        #expect(split == .split)
+        return (flow, state)
+    }
+
     @Test("a session starts with one pane, which has focus")
     func onePane() {
         #expect(state.layout.panes == [ShowPane.firstID])
         #expect(state.layout.focused == ShowPane.firstID)
-        #expect(state.focusedPane.id == ShowPane.firstID)
+        #expect(state.panes.current.id == ShowPane.firstID)
     }
 
     @Test("what the session shows is its focused pane's")
@@ -39,9 +54,9 @@ struct ShowPaneTests {
         state.picker.returnWindow = ShowRig.window
         state.launcher = LaunchPicker()
 
-        #expect(state.focusedPane.shown?.window == ShowRig.window)
-        #expect(state.focusedPane.picker.returnWindow == ShowRig.window)
-        #expect(state.focusedPane.launcher != nil)
+        #expect(state.panes.current.shown?.window == ShowRig.window)
+        #expect(state.panes.current.picker.returnWindow == ShowRig.window)
+        #expect(state.panes.current.launcher != nil)
     }
 
     @Test("the one pane's frame fills the terminal")
@@ -56,14 +71,14 @@ struct ShowPaneTests {
 
     // No run splits its layout until increment 3; the test does, to show
     // the size follows the focused pane, not the terminal or the first
-    // pane. The split focuses the new pane; the session's focus moves too.
+    // pane. The split focuses the new pane; the session acts on it too.
     @Test("the pane size is the focused pane's content")
-    func paneSize() throws {
-        let band = try #require(ImageBand(index: 1))
+    func paneSize() {
         var state = state
         let whole = state.paneSize(windowID: 42, in: PaneFixtures.terminal)
         let split = state.layout.split(.right, newPane: PaneID(2), in: PaneFixtures.terminal)
-        state.focusedPane = ShowPane(id: PaneID(2), images: band)
+        _ = state.panes.add(PaneID(2))
+        _ = state.panes.act(on: PaneID(2))
 
         #expect(whole == ShowRig.pane)
         #expect(split == .split)
@@ -80,11 +95,11 @@ struct ShowPaneTests {
     // As for the pane size, the test splits the layout and focuses the new
     // pane.
     @Test("the canvas is the focused pane's")
-    func canvasFocused() throws {
-        let band = try #require(ImageBand(index: 1))
+    func canvasFocused() {
         var state = state
         let split = state.layout.split(.right, newPane: PaneID(2), in: PaneFixtures.terminal)
-        state.focusedPane = ShowPane(id: PaneID(2), images: band)
+        _ = state.panes.add(PaneID(2))
+        _ = state.panes.act(on: PaneID(2))
 
         #expect(split == .split)
         #expect(
@@ -95,7 +110,8 @@ struct ShowPaneTests {
     @Test("a focused pane the layout lacks has a canvas with no cells")
     func canvasMissing() {
         var state = state
-        state.focusedPane = ShowPane(id: PaneID(9), images: .lowest)
+        _ = state.panes.add(PaneID(9))
+        _ = state.panes.act(on: PaneID(9))
 
         let canvas = state.canvas(in: PaneFixtures.terminal)
 
@@ -106,7 +122,7 @@ struct ShowPaneTests {
 
     @Test("a session's pane draws with the lowest band")
     func lowestBand() {
-        #expect(state.focusedPane.images == .lowest)
+        #expect(state.panes.current.images == .lowest)
     }
 
     // With a frame on screen, whose ids it could have deleted one by one.
@@ -123,7 +139,7 @@ struct ShowPaneTests {
         let terminal = try flow.measure(&state)
         state.shown = Self.shown(
             sent: ShowFlowLoopTests.frame(1), at: ShowFlowLoopTests.fullPlacement)
-        let pane = state.focusedPane
+        let pane = state.panes.current
         let canvas = state.canvas(in: terminal)
 
         #expect(canvas.fillsTerminal)
@@ -152,5 +168,34 @@ struct ShowPaneTests {
 
         #expect(empty.command.isEmpty)
         #expect(pane.clearing(on: right).command.isEmpty)
+    }
+
+    // The key typed reaches pane 1's picker, not pane 2's.
+    @Test("every event starts on the focused pane", .timeLimit(.minutes(1)))
+    func startsOnFocused() async {
+        let (flow, start) = Self.actingOnUnfocused()
+        var state = start
+
+        await state.inbox.post(.input(Data("x".utf8)))
+        await HelpTests.loopUntilIdle(flow, &state)
+
+        #expect(state.panes.current.id == ShowPane.firstID)
+        #expect(state.panes.pane(ShowPane.firstID)?.picker.list.query == "x")
+        #expect(state.panes.pane(PaneID(2))?.picker.list.query.isEmpty == true)
+    }
+
+    // Events that don't go through input delivery: a frame no pane shows,
+    // and an idle timer of a read before the loop's first.
+    @Test(
+        "an event that isn't input starts on the focused pane too", .timeLimit(.minutes(1)),
+        arguments: [ShowEvent.frame(ShowFlowLoopTests.frame(1)), .inputIdle(0)])
+    func otherStartsOnFocused(event: ShowEvent) async {
+        let (flow, start) = Self.actingOnUnfocused()
+        var state = start
+
+        await state.inbox.post(event)
+        await HelpTests.loopUntilIdle(flow, &state)
+
+        #expect(state.panes.current.id == ShowPane.firstID)
     }
 }

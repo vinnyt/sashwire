@@ -263,7 +263,7 @@ extension ShowFlow {
     {
         await send(.hide(windowID: shown.window.window.id), &state)
         await state.inbox.showFrames(of: [])
-        let clearing = state.focusedPane.clearing(on: state.canvas(in: state.terminal))
+        let clearing = state.panes.current.clearing(on: state.canvas(in: state.terminal))
         state.shown = nil
         try await write(clearing.command)
     }

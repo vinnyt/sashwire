@@ -4,9 +4,10 @@ import SashwireCore
 /// picker or a window. Its steps update it; the cleanup reads it to undo
 /// exactly what was set up.
 ///
-/// The session's panes sit in `layout`; what the focused one shows is
-/// `focusedPane`'s, and `shown`, `picker` and `launcher` are its (see
-/// `ShowPane.swift`). A session has one pane, filling the terminal.
+/// The session's panes sit in `layout`, and what each shows in `panes`;
+/// `shown`, `picker` and `launcher` are the current pane's (see
+/// `ShowPane.swift`), the focused one as each event starts. A session has
+/// one pane, filling the terminal.
 struct ShowState {
     /// How far setting up got, in order. The cleanup undoes every stage
     /// reached, newest first.
@@ -76,9 +77,9 @@ struct ShowState {
     /// Where the session's panes are drawn, and which has focus.
     var layout = PaneLayout(pane: ShowPane.firstID)
 
-    /// The pane with focus, which keys go to: the only pane, which draws
-    /// with the lowest image ids, as 1.1 does.
-    var focusedPane = ShowPane(id: ShowPane.firstID, images: .lowest)
+    /// The session's panes by id, and the one the flow acts on: at first
+    /// the only pane, which draws with the lowest image ids, as 1.1 does.
+    var panes = PaneSet()
 
     /// Turns what the terminal sends while the picker is up into picker
     /// commands. The session makes it for the input modes the probe found.

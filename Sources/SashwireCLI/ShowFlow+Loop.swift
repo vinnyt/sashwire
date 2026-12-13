@@ -59,9 +59,11 @@ extension ShowFlow {
         }
     }
 
-    // Handles one event, whatever the pane shows. An event that ends the
-    // session because the terminal's input ended is noted for the cleanup.
+    // Handles one event, whatever the pane shows, starting on the focused
+    // pane (`PaneSet.act(on:)`). An event that ends the session because
+    // the terminal's input ended is noted for the cleanup.
     private func handle(_ event: ShowEvent, _ state: inout ShowState) async throws(ShowEnd) {
+        _ = state.panes.act(on: state.layout.focused)
         if let end = Self.end(for: event) {
             state.inputEnded = Self.endsInput(event)
             throw end
@@ -73,7 +75,7 @@ extension ShowFlow {
         case .inputIdle(let token):
             try await handleIdle(token, &state)
         case .frame(let frame):
-            // Read first: `shown` forwards to the focused pane, so writing
+            // Read first: `shown` forwards to the current pane, so writing
             // through it holds all of `state`, which can't be read then.
             let arrivedAt = state.eventPostedAt
             state.shown?.lastFrame = frame
@@ -115,8 +117,8 @@ extension ShowFlow {
         }
 
         let drawnAt = stopwatch.now()
-        let band = state.focusedPane.images
-        let clearing = state.focusedPane.clearing(on: state.canvas(in: state.terminal))
+        let band = state.panes.current.images
+        let clearing = state.panes.current.clearing(on: state.canvas(in: state.terminal))
         guard
             let bytes = Self.drawing(
                 frame, at: placement, over: shown.sent, band: band, clearing: clearing)
