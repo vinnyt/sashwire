@@ -25,9 +25,10 @@ import SashwireCore
 //                  the title row or the page's header; nothing let go
 //     prefix x --> the last pane: the run ends; else the pane lets go of
 //                  what it holds, its window is hidden, its ticks end;
-//                  its sibling takes its space and focus, every image is
-//                  deleted once, every pane drawn again, and the pane
-//                  focused raises its window
+//                  its sibling takes its space and focus, a question
+//                  about its window goes (ShowFlow+SameWindow), every
+//                  image is deleted once, every pane drawn again, and the
+//                  pane focused raises its window
 //     Esc, Ctrl-C where 1.1 ends the run with them --> as prefix x
 //                  (ShowFlow+Picker, +Launch, +Input, +Help)
 extension ShowFlow {
@@ -154,7 +155,9 @@ extension ShowFlow {
     /// ends (`stopTicker(_:)`), so the ticker runs at the other panes'
     /// pace. Its sibling takes its space and focus
     /// (`PaneLayout.closeFocused()`), the pane leaves the set and the inbox
-    /// keeps no frames of its window. Every image is deleted once and
+    /// keeps no frames of its window. A question another pane asked about
+    /// its window goes (`PaneSet.dropStaleQuestions()`), so that pane's
+    /// page is drawn below without it. Every image is deleted once and
     /// every pane forgets its own (`forgetAllImages(_:)`), so none of the
     /// closed pane's stays on screen; every pane is drawn again
     /// (`redrawPanes(_:)`), and the pane focused raises its window. An
@@ -175,6 +178,7 @@ extension ShowFlow {
         _ = state.layout.closeFocused()
         _ = state.panes.act(on: state.layout.focused)
         _ = state.panes.remove(closing)
+        _ = state.panes.dropStaleQuestions()
         await admitFrames(state)
         try await deleteAllImages(&state)
         try await redrawPanes(&state)

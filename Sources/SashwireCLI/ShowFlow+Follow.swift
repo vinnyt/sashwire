@@ -56,8 +56,9 @@ extension ShowFlow {
     /// wait ends (`ShownWindow.note`). The inbox keeps none of its
     /// frames, while other panes' windows keep theirs
     /// (`admitFrames(_:plus:)`); the last stays on screen under the closed
-    /// notice, drawn now, or once the help closes while it is open. The
-    /// list is asked for, unless a list request is out already, whose
+    /// notice, drawn now, or once the help closes while it is open. A
+    /// question another pane asked about it goes (`dropStaleQuestions(_:)`).
+    /// The list is asked for, unless a list request is out already, whose
     /// answer comes first, and the follow's need of ticks takes the hint's
     /// place.
     func waitForNewWindow(after shown: ShownWindow, _ state: inout ShowState)
@@ -72,6 +73,7 @@ extension ShowFlow {
             try await write(
                 closed.titleRow(on: state.canvas(in: state.terminal), mark: state.titleMark))
         }
+        try await dropStaleQuestions(&state)
         await ask(.list, &state)
         startTicker(every: WindowFollow.interval, &state)
     }

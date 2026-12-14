@@ -233,14 +233,19 @@ struct SameWindowTests {
         PaneTicksTests.stopTicks(flow, &state)
     }
 
-    @Test("y after the other pane let the window go shows it here as usual")
+    // Pin: the flow drops a question once its pane lets the window go
+    // (SameWindowTests+Stale); one left anyway, made here by hand, still
+    // shows the window as Enter does, and moves no share.
+    @Test("y, were a question left after its pane let the window go, shows it here as usual")
     func yesAfterLetGo() async throws {
         let fake = FakeLink([], then: .staysOpen)
         let (flow, start) = PickerRig.steps(over: fake)
         var state = try await Self.asked(flow, start)
-        let failure = ErrorReply(code: .internal, message: "Capture stopped.", key: .window(7))
-        try await flow.handleServerMessage(.error(failure), &state)
-        _ = state.panes.act(on: state.layout.focused)
+        let acting = state.panes.act(on: Self.one)
+        try #require(acting)
+        state.shown = nil
+        _ = state.panes.act(on: Self.two)
+        await flow.admitFrames(state)
         let before = await Launch.sent(fake, state).count
 
         try await flow.read(Data("y".utf8), &state)

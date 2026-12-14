@@ -275,9 +275,11 @@ extension ShowFlow {
     // cleanup doesn't hide it again, keeps none of its frames
     // from then on, a late one included, while other panes' windows keep
     // theirs (`admitFrames(_:plus:)`, once it is forgotten), and deletes
-    // the pane's images (`clearPaneImages(_:)`). `hide` gets no answer,
-    // so it can't be taken for a request's. After an error the app has
-    // usually stopped sharing already, and the hide then does nothing.
+    // the pane's images (`clearPaneImages(_:)`). A question another pane
+    // asked about it goes (`dropStaleQuestions(_:)`). `hide` gets no
+    // answer, so it can't be taken for a request's. After an error the
+    // app has usually stopped sharing already, and the hide then does
+    // nothing.
     private func leaveWindow(_ shown: ShownWindow, _ state: inout ShowState)
         async throws(ShowEnd)
     {
@@ -285,5 +287,6 @@ extension ShowFlow {
         state.shown = nil
         await admitFrames(state)
         try await clearPaneImages(&state)
+        try await dropStaleQuestions(&state)
     }
 }

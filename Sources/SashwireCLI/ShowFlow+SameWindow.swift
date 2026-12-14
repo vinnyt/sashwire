@@ -16,12 +16,15 @@ import SashwireCore
 //           picker opens, with nothing to go back to, so Esc there closes
 //           it; here the title row, one resize, the last frame; the app
 //           keeps its share
-//         the other pane let it go meanwhile --> shown here as Enter
-//           shows one
 //     n, Esc --> the question goes; the page as it was
 //     prefix q --> quit
 //     anything else --> nothing: Ctrl-C, other prefix keys, other text,
 //         a paste, the mouse
+//     the pane it names closes, lets the window go (as when y moves it
+//         to a third pane) or waits for the app's new window --> the
+//         question goes, focused or not; the page as it was, nothing sent.
+//         Chosen again, the window is shown without asking, unless
+//         another pane has it then
 //
 // Keys after the one that asks, in the same read, are read as its
 // answer, never by the list.
@@ -152,10 +155,12 @@ extension ShowFlow {
     ///    the new size and draws the last frame here.
     /// 3. The inbox keeps the window's frames, now this pane's, and the
     ///    hint's need of ticks starts.
+    /// 4. Any other pane's question about the window, which named the
+    ///    pane it left, goes (`dropStaleQuestions(_:)`).
     ///
-    /// When the other pane let the window go meanwhile, or this pane has
-    /// no room for it, it is shown as Enter shows one
-    /// (`showWindow(_:origin:followNotice:_:)`).
+    /// When this pane has no room for it, or the other pane no longer has
+    /// its frames (the flow drops such a question first), it is shown as
+    /// Enter shows one (`showWindow(_:origin:followNotice:_:)`).
     func moveHere(_ question: SameWindowQuestion, _ state: inout ShowState)
         async throws(ShowEnd)
     {
@@ -182,6 +187,23 @@ extension ShowFlow {
         try await drawPane(&state, before: picker)
         await admitFrames(state)
         startTicker(every: ShownWindow.hintInterval, &state)
+        try await dropStaleQuestions(&state)
+    }
+
+    /// Drops every question whose premise has gone, as the pane it names
+    /// closed, let the window go or waits for the app's new one
+    /// (`PaneSet.dropStaleQuestions()`), and draws each asking pane's page
+    /// again as it was, with its picker's own notice, if any; under the
+    /// help, once it closes. Nothing is sent, and the window isn't shown:
+    /// the person chooses it again. It ends acting on the pane it started
+    /// on. A pane closing drops them itself, before every pane is drawn
+    /// (`closePane(_:)`).
+    func dropStaleQuestions(_ state: inout ShowState) async throws(ShowEnd) {
+        let acting = state.panes.current.id
+        for id in state.panes.dropStaleQuestions() where state.panes.act(on: id) {
+            try await drawPicker(&state)
+        }
+        _ = state.panes.act(on: acting)
     }
 
     /// Asks the app to stop sharing window `windowID`, which the current
