@@ -100,8 +100,9 @@ struct WindowPicker {
     /// Lists the windows of `apps`, in order. The window to go back to is
     /// taken as `apps` list it now, its app's windows and its title with
     /// it, so going back counts new windows from this list. When it isn't
-    /// among them it has closed, so Esc quits from then on. A setup
-    /// notice ends: setup is done.
+    /// among them it has closed, so from then on Esc ends the run in one
+    /// pane and closes the pane beside others. A setup notice ends: setup
+    /// is done.
     mutating func listed(_ apps: [AppEntry]) {
         status = .listed
         list.setItems(WindowRow.rows(apps))

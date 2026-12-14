@@ -10,13 +10,15 @@ import SashwireCore
 //         shows--> show it as Enter in the picker does, the follow
 //         notice its title row (ShowFlow+Switch)
 //     wait --list without one, or without the app--> the wait goes on
-//     wait --tick--> limit passed: picker, "<title> closed", Esc quits
+//     wait --tick--> limit passed: picker, "<title> closed", where Esc
+//                    closes the pane, or in the last pane ends the run
 //                    else: ask for the list, unless a list request is out
 //     wait --Esc, prefix w--> the same picker (ShowFlow+Input)
 //     wait --Ctrl-C--> the pane closes, or in the last pane the run ends
 //     wait --prefix q--> quit; all else typed or clicked dropped
-//     wait --its list refused for setup--> picker, the app's message, Esc
-//         quits (ShowFlow+Switch)
+//     wait --its list refused for setup--> picker, the app's message,
+//         where Esc closes the pane, or in the last pane ends the run
+//         (ShowFlow+Switch)
 //     wait --its list refused otherwise--> the same picker
 //     wait --an error about the closed window: another close, its input
 //         refused, or a capture failure--> nothing

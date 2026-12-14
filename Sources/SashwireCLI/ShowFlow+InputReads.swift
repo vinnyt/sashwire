@@ -38,11 +38,11 @@ extension ShowFlow {
     }
 
     /// What the paste guard judges a read for: the help or the picker, as
-    /// `deliver(_:_:)` picks them, else the window. Judged once, before the
-    /// read: keys that open the help or the picker are dropped while
-    /// guarding, so only keys ahead of a paste's end in the same read can
-    /// change what reads. A pane key is one: what it hands on is judged
-    /// again for the pane it reaches (`deliver(_:judged:_:)`).
+    /// `deliver(_:judged:_:)` picks them, else the window. Judged once,
+    /// before the read: keys that open the help or the picker are dropped
+    /// while guarding, so only keys ahead of a paste's end in the same read
+    /// can change what reads. A pane key is one: what it hands on is judged
+    /// again for the pane it reaches.
     static func pasteReader(_ state: ShowState) -> PasteGuard.Reader {
         state.helpOpen || state.shown == nil ? .menu : .window
     }

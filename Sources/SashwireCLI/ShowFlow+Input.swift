@@ -57,7 +57,9 @@ extension ShowFlow {
     /// returned, for the pane focused then. When those before
     /// it open the help, the help reads the key and what follows; when
     /// they hold a pane key, the pane focused then reads what follows it,
-    /// the key included, so it never closes or cancels this pane.
+    /// the key included: when focus moved, another pane, so the key never
+    /// closes or cancels this one; when focus stayed, as after an arrow at
+    /// an edge or a split with no room, this pane, where the key acts.
     ///
     /// While the session waits for the app's new window, nothing is sent
     /// (`whileWaiting(_:after:_:)`).

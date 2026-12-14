@@ -29,7 +29,9 @@ enum PickerCommand: Equatable, Sendable {
     /// Chooses the selected row.
     case choose
 
-    /// A click on 0-based screen row `row`.
+    /// A click on 0-based row `row`: the terminal's row as the keys read
+    /// it; the pane's, counted from its top, once the flow hands it to
+    /// the picker (ShowFlow+Picker).
     case click(row: Int)
 
     /// Esc: back to what was there before, or out of the pane.
