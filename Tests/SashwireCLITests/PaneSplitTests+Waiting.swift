@@ -75,6 +75,32 @@ extension PaneSplitTests {
         #expect(ShowRig.inputs(await Launch.sent(fake, state)).isEmpty)
         PaneTicksTests.stopTicks(flow, &state)
     }
+
+    // A note set over a live window goes with it: the wait's title row,
+    // drawn now and on any redraw until the wait ends, is the closed
+    // notice.
+    @Test("a split refused over a window that then closes shows the closed notice")
+    func noteGoesWithClosedWindow() async throws {
+        let fake = FakeLink([], then: .staysOpen)
+        let terminal = FakeTerminal(.size(ShowRig.fullSize))
+        let (flow, start) = PickerRig.steps(over: fake, in: terminal)
+        var state = try await Self.oneWindow(flow, start, in: Self.tight)
+        try await flow.read(Data(Self.splitRight.utf8), &state)
+        let noted = terminal.written.count
+
+        try await WindowFollowTests.close(flow, &state)
+
+        let canvas = PaneCanvas.whole(columns: Self.tight.columns, rows: Self.tight.rows)
+        let text = WindowTitle.row(
+            ShowRig.title, suffix: WindowPicker.closedSuffix, columns: Self.tight.columns)
+        let closed = TerminalControl.drawRow(0, text)
+        #expect(text.hasSuffix(WindowPicker.closedSuffix))
+        #expect(state.shown?.waitsForFollow == true)
+        #expect(state.shown?.note == nil)
+        #expect(Array(terminal.written.dropFirst(noted)) == [Data(closed.utf8)])
+        #expect(try #require(state.shown).titleRow(on: canvas) == closed)
+        PaneTicksTests.stopTicks(flow, &state)
+    }
 }
 
 extension PaneSplitTests {

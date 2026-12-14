@@ -24,6 +24,8 @@ import SashwireCore
 //     window with a note (no room to split, ShowFlow+Panes) --hint
 //         tick--> the note ends as the follow notice does
 //         (WindowFollow.noticeEnds(atTick:)): the title row again
+//     window with a note --noSuchWindow--> the note goes with it: the
+//         wait's title row is the closed notice
 //     wait with a note --follow tick--> the note stays, over the closed
 //         notice, until the wait ends: it goes with the closed window
 //
@@ -48,17 +50,21 @@ extension ShowFlow {
     }
 
     /// Starts the wait for the app's new window once `shown` closed after
-    /// its first frame. The inbox keeps none of its frames, while other
-    /// panes' windows keep theirs (`admitFrames(_:plus:)`); the last stays
-    /// on screen under the closed notice, drawn now, or once the help
-    /// closes while it is open. The list is asked for, unless a list
-    /// request is out already, whose answer comes first, and the follow's
-    /// need of ticks takes the hint's place.
+    /// its first frame. A note it had goes with it, so the closed notice
+    /// is the title row; one set while the pane waits stays until the
+    /// wait ends (`ShownWindow.note`). The inbox keeps none of its
+    /// frames, while other panes' windows keep theirs
+    /// (`admitFrames(_:plus:)`); the last stays on screen under the closed
+    /// notice, drawn now, or once the help closes while it is open. The
+    /// list is asked for, unless a list request is out already, whose
+    /// answer comes first, and the follow's need of ticks takes the hint's
+    /// place.
     func waitForNewWindow(after shown: ShownWindow, _ state: inout ShowState)
         async throws(ShowEnd)
     {
         var closed = shown
         closed.follow = .waiting(ticks: 0)
+        closed.note = nil
         state.shown = closed
         await admitFrames(state)
         if !state.helpOpen {
