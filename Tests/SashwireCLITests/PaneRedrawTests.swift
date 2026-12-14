@@ -181,7 +181,10 @@ struct PaneRedrawTests {
         let right = try #require(state.layout.frames(in: size).first { $0.id == Self.two })
         let canvas = PaneCanvas(right, in: size)
         var listing = PickerRig.listing(apps)
-        let page = Data(PickerText.screen(listing.page(terminalRows: canvas.rows), on: canvas).utf8)
+        let page = Data(
+            PaneTitle.pickerScreen(
+                listing.page(terminalRows: canvas.rows), on: canvas, mark: .unfocused
+            ).utf8)
         let writes = Array(terminal.written.dropFirst(opened))
         #expect(underHelp == opened)
         #expect(writes == (try Self.redrawn(state, in: size)))
@@ -325,14 +328,17 @@ extension PaneRedrawTests {
     // image deleted and the screen cleared, then each pane in reading
     // order on its blank cells: a picker's page; a window's title row,
     // then its last frame drawn whole, with none of its images to delete.
+    // Each title row takes its pane's mark (`PaneRig.mark(of:in:)`).
     private static func redrawn(_ state: ShowState, in size: TerminalSize) throws -> [Data] {
         var writes = [wiped]
         for frame in state.layout.frames(in: size) {
             let pane = try #require(state.panes.pane(frame.id))
             let canvas = PaneCanvas(frame, in: size)
+            let mark = PaneRig.mark(of: frame.id, in: state)
             guard let shown = pane.shown else {
                 var picker = pane.picker
-                let page = PickerText.screen(picker.page(terminalRows: canvas.rows), on: canvas)
+                let page = PaneTitle.pickerScreen(
+                    picker.page(terminalRows: canvas.rows), on: canvas, mark: mark)
                 writes.append(Data(page.utf8))
                 continue
             }
@@ -343,7 +349,7 @@ extension PaneRedrawTests {
                     frameWidth: Int(last.width), frameHeight: Int(last.height), in: frame))
             let drawing = FrameDrawing.whole(
                 last, at: placement, band: pane.images, clearing: .ids(pane.images.ids(tiles: 0)))
-            writes += [Data(shown.titleRow(on: canvas).utf8), try #require(drawing)]
+            writes += [Data(shown.titleRow(on: canvas, mark: mark).utf8), try #require(drawing)]
         }
         return writes
     }

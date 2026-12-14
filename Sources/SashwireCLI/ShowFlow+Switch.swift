@@ -84,7 +84,7 @@ extension ShowFlow {
         shown.follow = followNotice.map { .followed(notice: $0, ticks: 0) }
         if !state.helpOpen {
             let canvas = state.canvas(in: state.terminal)
-            try await write(canvas.clear + shown.titleRow(on: canvas))
+            try await write(canvas.clear + shown.titleRow(on: canvas, mark: state.titleMark))
         }
         await send(.show(pane), &state)
         state.shown = shown

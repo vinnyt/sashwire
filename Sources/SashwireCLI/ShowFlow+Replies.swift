@@ -222,7 +222,7 @@ extension ShowFlow {
             return
         }
 
-        try await write(shown.titleRow(on: state.canvas(in: state.terminal)))
+        try await write(shown.titleRow(on: state.canvas(in: state.terminal), mark: state.titleMark))
     }
 
     // Draws the window list's page, unless the launch list is up in its

@@ -260,7 +260,7 @@ struct ShowFlow {
         let forwarder = InputForwarder(
             windowID: window.window.id, keyboard: state.modes.keyboard, splits: state.splits)
         let shown = ShownWindow(window: window, origin: .command, forwarder: forwarder, pane: pane)
-        try await write(shown.titleRow(on: state.canvas(in: size)))
+        try await write(shown.titleRow(on: state.canvas(in: size), mark: state.titleMark))
         state.shown = shown
         await admitFrames(state)
         await link.send(.clientInfo(client))

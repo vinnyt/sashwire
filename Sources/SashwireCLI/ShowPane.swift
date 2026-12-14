@@ -69,6 +69,17 @@ extension ShowState {
         set { panes.current.launcher = newValue }
     }
 
+    /// The mark the current pane's title row takes: none in one pane, as
+    /// 1.1 draws it; `.focused` for the layout's focused pane beside
+    /// others; else `.unfocused`.
+    var titleMark: TitleMark {
+        guard layout.panes.count > 1 else {
+            return .unmarked
+        }
+
+        return panes.current.id == layout.focused ? .focused : .unfocused
+    }
+
     /// Where the current pane is drawn in `terminal`: its frame in the
     /// layout. Nil only when the layout lacks the pane.
     func paneFrame(in terminal: TerminalSize) -> PaneFrame? {

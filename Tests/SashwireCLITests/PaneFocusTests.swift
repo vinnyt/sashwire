@@ -66,7 +66,9 @@ struct PaneFocusTests {
     }
 
     // Review Focus 1, from a picker. The page isn't timed against the
-    // raise: the terminal and the link share no order.
+    // raise: the terminal and the link share no order. Then the focus
+    // change draws the two title rows again: pane 1's page, dimmed, and
+    // pane 2's title row with ●, all it draws in pane 2's cells.
     @Test("keys after prefix o in a picker reach the new pane's window, and the picker draws first")
     func keysAfterNextPaneInPicker() async throws {
         let fake = FakeLink([], then: .staysOpen)
@@ -81,10 +83,15 @@ struct PaneFocusTests {
         let left = try #require(state.layout.frames(in: size).first { $0.id == Self.one })
         let canvas = PaneCanvas(left, in: size)
         var picker = try #require(state.panes.pane(Self.one)).picker
-        let page = PickerText.screen(picker.page(terminalRows: canvas.rows), on: canvas)
+        let page = picker.page(terminalRows: canvas.rows)
+        let typed = PaneTitle.pickerScreen(page, on: canvas, mark: .focused)
+        let dimmed = PaneTitle.pickerScreen(page, on: canvas, mark: .unfocused)
+        let shown = try #require(state.panes.pane(Self.two)?.shown)
+        let title = shown.titleRow(on: PaneCanvas(PaneFixtures.right, in: size), mark: .focused)
         #expect(picker.list.query == "x")
-        #expect(terminal.written == [Data(page.utf8)])
-        #expect(DrawnCells(Data(page.utf8), in: size).lie(in: PaneRepliesTests.left))
+        #expect(terminal.written == [typed, dimmed, title].map { Data($0.utf8) })
+        #expect(DrawnCells(typed + dimmed, in: size).lie(in: PaneRepliesTests.left))
+        #expect(DrawnCells(title, in: size).lie(in: PaneFixtures.right.title))
         let sent = await LaunchListFlowTests.sent(fake, state)
         #expect(sent == [Self.raise7] + Self.abcSent(to: 7))
         #expect(state.layout.focused == Self.two)

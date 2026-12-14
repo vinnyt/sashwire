@@ -87,12 +87,14 @@ struct ShownWindow {
     /// waits for the app's new window too; the closed notice while it
     /// waits, its `closed` never cut; the follow notice; the window's title
     /// with the hint (`WindowTitle.row`). Each is fitted to the canvas's
-    /// columns.
-    func titleRow(on canvas: PaneCanvas) -> String {
-        canvas.row(0, titleText(columns: canvas.columns))
+    /// columns, less ●'s cells beside other panes, and takes `mark`
+    /// (`PaneTitle`): none in one pane, 1.1's row.
+    func titleRow(on canvas: PaneCanvas, mark: TitleMark = .unmarked) -> String {
+        let text = PaneTitle.row({ titleText(columns: $0) }, mark: mark, columns: canvas.columns)
+        return PaneTitle.drawn(text, mark: mark, on: canvas)
     }
 
-    /// The title row's text at `columns`, as `titleRow(on:)` says.
+    /// The title row's text at `columns`, as `titleRow(on:mark:)` says.
     private func titleText(columns: Int) -> String {
         if let note {
             return TerminalText.fitted(note.text, toCells: columns)

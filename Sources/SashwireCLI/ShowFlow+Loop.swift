@@ -286,11 +286,11 @@ extension ShowFlow {
     /// Draws the current pane in place, its cells taken as blank, with
     /// `before` at the front of its first write. A picker or launch list:
     /// its page. A window: `before` and its title row
-    /// (`ShownWindow.titleRow(on:)`) in one write; the app told the pane's
-    /// size if it changed and is usable; then the last frame drawn whole
-    /// where it now fits, as the app sends nothing while the window doesn't
-    /// change. Until a frame is drawn again, nothing maps the mouse. Called
-    /// with the help closed.
+    /// (`ShownWindow.titleRow(on:mark:)`), with its mark, in one write; the
+    /// app told the pane's size if it changed and is usable; then the last
+    /// frame drawn whole where it now fits, as the app sends nothing while
+    /// the window doesn't change. Until a frame is drawn again, nothing
+    /// maps the mouse. Called with the help closed.
     func drawPane(_ state: inout ShowState, before: String = "") async throws(ShowEnd) {
         guard let shown = state.shown else {
             try await drawPicker(&state, before: before)
@@ -300,7 +300,7 @@ extension ShowFlow {
         let size = state.terminal
         state.shown?.sent = nil
         state.shown?.pointer = nil
-        try await write(before + shown.titleRow(on: state.canvas(in: size)))
+        try await write(before + shown.titleRow(on: state.canvas(in: size), mark: state.titleMark))
 
         let pane = state.paneSize(windowID: shown.window.window.id, in: size)
         if let pane, pane != shown.pane {

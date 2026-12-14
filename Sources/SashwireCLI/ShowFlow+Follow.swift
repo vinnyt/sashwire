@@ -62,7 +62,8 @@ extension ShowFlow {
         state.shown = closed
         await admitFrames(state)
         if !state.helpOpen {
-            try await write(closed.titleRow(on: state.canvas(in: state.terminal)))
+            try await write(
+                closed.titleRow(on: state.canvas(in: state.terminal), mark: state.titleMark))
         }
         await ask(.list, &state)
         startTicker(every: WindowFollow.interval, &state)
@@ -151,7 +152,7 @@ extension ShowFlow {
             return
         }
 
-        try await write(shown.titleRow(on: state.canvas(in: state.terminal)))
+        try await write(shown.titleRow(on: state.canvas(in: state.terminal), mark: state.titleMark))
     }
 
     // Counts a hint tick since the shown window's note was set
@@ -174,6 +175,6 @@ extension ShowFlow {
             return
         }
 
-        try await write(shown.titleRow(on: state.canvas(in: state.terminal)))
+        try await write(shown.titleRow(on: state.canvas(in: state.terminal), mark: state.titleMark))
     }
 }

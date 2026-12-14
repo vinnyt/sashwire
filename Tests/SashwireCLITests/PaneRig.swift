@@ -65,6 +65,16 @@ enum PaneRig {
         return state
     }
 
+    // The mark pane `id`'s title row takes in `state` (`TitleMark`): none
+    // in one pane; else ● on the focused pane's, the others dimmed.
+    static func mark(of id: PaneID, in state: ShowState) -> TitleMark {
+        guard state.layout.panes.count > 1 else {
+            return .unmarked
+        }
+
+        return id == state.layout.focused ? .focused : .unfocused
+    }
+
     // `frame` placed in the current pane's content in `state.terminal`;
     // nil, an issue, when the pane can't show it.
     private static func placed(_ frame: Frame, _ state: ShowState) -> SentFrame? {
