@@ -6,8 +6,9 @@ import SashwireCore
 //     window, after its first frame --noSuchWindow--> wait: its frames
 //         dropped, the last kept under the closed row, ask for the list,
 //         the follow's need of ticks in place of the hint's
-//     wait --list with a new window of the app--> show it as Enter in the
-//         picker does, the follow notice its title row (ShowFlow+Switch)
+//     wait --list with a new window of the app that no other pane
+//         shows--> show it as Enter in the picker does, the follow
+//         notice its title row (ShowFlow+Switch)
 //     wait --list without one, or without the app--> the wait goes on
 //     wait --tick--> limit passed: picker, "<title> closed", Esc quits
 //                    else: ask for the list, unless a list request is out
@@ -77,11 +78,14 @@ extension ShowFlow {
 
     /// Acts on `apps`, the app's list, answering a list request while the
     /// session waits: the closed window's app's new window, when it has
-    /// one, is shown in its place (`showFollowed(_:after:_:)`); otherwise
-    /// the wait goes on.
+    /// one that no other pane shows (`PaneSet.windows(besides:)`), is
+    /// shown in its place (`showFollowed(_:after:_:)`); otherwise the wait
+    /// goes on. So a follow never asks about another pane's window
+    /// (ShowFlow+SameWindow).
     func followNewWindow(in apps: [AppEntry], _ state: inout ShowState) async throws(ShowEnd) {
+        let elsewhere = state.panes.windows(besides: state.panes.current.id)
         guard let closed = state.shown,
-            let window = WindowFollow.newWindow(after: closed.window, in: apps)
+            let window = WindowFollow.newWindow(after: closed.window, in: apps, skipping: elsewhere)
         else {
             return
         }

@@ -169,10 +169,10 @@ extension SameWindowTests {
         PaneTicksTests.stopTicks(flow, &state)
     }
 
-    // Pane 1's 7 closes while pane 2 shows Notes' new window 9, which
-    // pane 1's follow then finds.
-    @Test("a followed window another pane shows asks, on the window list's ticks")
-    func followAsks() async throws {
+    // Pane 1's 7 closes while pane 2 shows Notes' new window 9, the only
+    // one: pane 1's follow passes over it (`PaneSkipTests`).
+    @Test("a follow whose only new window another pane shows asks nothing, and waits on")
+    func followWaitsOn() async throws {
         let fake = FakeLink([], then: .staysOpen)
         let (flow, start) = PickerRig.steps(over: fake)
         var state = try await Self.waiting(flow, start)
@@ -185,10 +185,11 @@ extension SameWindowTests {
         try await flow.handleServerMessage(.listReply(1, [Self.renewed]), &state)
 
         let first = try #require(state.panes.pane(Self.one))
-        #expect(first.shown == nil)
-        #expect(first.question == SameWindowQuestion(window: nine, other: Self.two))
-        #expect(state.schedule.need(of: Self.one) == WindowPicker.refreshInterval)
-        #expect(await Launch.sent(fake, state) == [.listRequest(1), .hide(windowID: 7)])
+        #expect(first.shown?.window == PaneRig.notes)
+        #expect(first.shown?.waitsForFollow == true)
+        #expect(first.question == nil)
+        #expect(state.schedule.need(of: Self.one) == WindowFollow.interval)
+        #expect(await Launch.sent(fake, state) == [.listRequest(1)])
         PaneTicksTests.stopTicks(flow, &state)
     }
 

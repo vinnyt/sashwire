@@ -2,12 +2,13 @@ import SashwireCore
 
 // A window another pane shows, chosen again: the window list asks first,
 // and nothing is sent until the answer (owner questions 5 and 6). With
-// one pane nothing ever asks.
+// one pane nothing ever asks, nor does a follow: it passes over every
+// window another pane shows (ShowFlow+Follow).
 //
-//     Enter or Esc back to a window, a launch's first window, or a
-//     follow's new window, whose frames another pane has
-//     (PaneSet.framing) --> the window list, in place of the launch list
-//         if that is up, its header asking (nothing sent):
+//     Enter or Esc back to a window, or a launch's first window, whose
+//     frames another pane has (PaneSet.framing) --> the window list, in
+//     place of the launch list if that is up, its header asking (nothing
+//     sent):
 //             Notes is in another pane. Show here? [y/n]
 //         a window another pane only waits on (its follow) --> shown as
 //             usual (ShowFlow+Switch)
@@ -68,8 +69,8 @@ extension ShowFlow {
     /// Puts the window list up in the current pane with `question` in its
     /// header, in place of the launch list if that is up, and sends
     /// nothing. The list keeps its rows, filter and selection. After a
-    /// launch list, which dropped them, or a follow, whose ticks are
-    /// faster, the pane gets the window list's need of ticks.
+    /// launch list, which dropped them, the pane gets the window list's
+    /// need of ticks.
     func openQuestion(_ question: SameWindowQuestion, _ state: inout ShowState)
         async throws(ShowEnd)
     {

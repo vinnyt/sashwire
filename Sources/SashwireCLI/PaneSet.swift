@@ -98,6 +98,13 @@ struct PaneSet {
         all.contains { $0.id != current.id && Self.framed(by: $0) == windowID }
     }
 
+    /// The windows the panes other than `pane` show, including one a pane
+    /// waits on since it closed (`showing(_:)`): those the hint and the
+    /// follow pass over.
+    func windows(besides pane: PaneID) -> Set<UInt32> {
+        Set(all.filter { $0.id != pane }.compactMap { $0.shown?.window.window.id })
+    }
+
     // Every pane, in the order of `ids`.
     private var all: [ShowPane] {
         ids.compactMap { pane($0) }

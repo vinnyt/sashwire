@@ -57,8 +57,25 @@ struct ShownWindow {
     }
 
     /// How many windows more than `startWindows` the shown app had in the
-    /// latest list; never below 0. The title row's hint counts them.
+    /// latest list, less the new ones other panes show
+    /// (`newWindows(in:skipping:)`); never below 0. The title row's hint
+    /// counts them.
     var extraWindows = 0
+
+    /// How many windows more than `startWindows` the shown app has in
+    /// `apps`, by its pid, none once it is gone, less those in
+    /// `shownElsewhere`, the windows other panes show, that it didn't have
+    /// at the start; never below 0. With none elsewhere, 1.1's count.
+    ///
+    ///     start 42, 43; now 42, 43, 50; 50 shown elsewhere -> 0
+    func newWindows(in apps: [AppEntry], skipping shownElsewhere: Set<UInt32>) -> Int {
+        let windows = apps.first { $0.pid == window.app.pid }?.windows ?? []
+        let started = Set(window.app.windows.map(\.id))
+        let elsewhere = windows.filter {
+            shownElsewhere.contains($0.id) && !started.contains($0.id)
+        }
+        return max(0, windows.count - startWindows - elsewhere.count)
+    }
 
     /// A note of the CLI's own that the title row shows in place of the
     /// title, such as `PaneText.noRoom`, until the hint tick at which
