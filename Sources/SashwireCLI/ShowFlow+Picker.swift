@@ -11,6 +11,9 @@ import SashwireCore
 //         (while a window is shown, the hint's tick asks once its first
 //         frame came and no list request is out: ShowFlow+Switch)
 //     listReply -> list the windows, draw      error -> refusal, draw
+//     input, while the window list asks whether to move a window another
+//         pane shows --> y, n, Esc answer, prefix q quits, the rest does
+//         nothing (ShowFlow+SameWindow)
 //     input --PickerKeys--> commands --WindowPicker--> redraw | quit
 //         | leave: the pane closes, or in the last pane the run ends
 //           (ShowFlow+Panes)
@@ -94,8 +97,11 @@ extension ShowFlow {
     /// Draws the page of the list that is up, the launch list or the
     /// window list, on the pane's canvas (`ShowState.canvas(in:)`),
     /// scrolled to show the selection, its header marked as the pane's
-    /// title row (`PaneTitle.pickerScreen(_:on:mark:)`). `PickerText` fits
-    /// every string it draws. `before` goes at the front of the page's write
+    /// title row (`PaneTitle.pickerScreen(_:on:mark:)`). While the pane has
+    /// a question (`ShowPane.question`), its notice takes the window list's
+    /// own, sized to the header's cells (`PaneTitle.textCells(columns:mark:)`),
+    /// so a resize fits it again. `PickerText` fits every string it draws.
+    /// `before` goes at the front of the page's write
     /// (`drawPane(_:before:)`). While the help is open nothing is drawn:
     /// closing it draws the page.
     func drawPicker(_ state: inout ShowState, before: String = "") async throws(ShowEnd) {
@@ -104,17 +110,23 @@ extension ShowFlow {
         }
 
         let canvas = state.canvas(in: state.terminal)
-        let page: PickerPage
+        var page: PickerPage
         if let launchPage = state.launcher?.page(terminalRows: canvas.rows) {
             page = launchPage
         } else {
             page = state.picker.page(terminalRows: canvas.rows)
+        }
+        if let question = state.panes.current.question {
+            let cells = PaneTitle.textCells(columns: canvas.columns, mark: state.titleMark)
+            page.notice = question.notice(cells: cells)
         }
         try await write(before + PaneTitle.pickerScreen(page, on: canvas, mark: state.titleMark))
     }
 
     /// Carries out the picker commands `inputs` make, in order, each in the
     /// list up when it comes, then draws the page once if any changed it.
+    /// While the pane has a question, it reads the answer first
+    /// (`readQuestion(_:_:)`), and only the inputs after it, if any, here.
     /// Quitting throws `.quit` at once. Esc with no window to go back to,
     /// and Ctrl-C, close the pane (`closePane(_:)`), which in the last
     /// pane throws `.quit`, and return the inputs after the key, for the
@@ -132,6 +144,7 @@ extension ShowFlow {
     func pick(_ inputs: [TerminalInput], _ state: inout ShowState)
         async throws(ShowEnd) -> [TerminalInput]
     {
+        let inputs = try await readQuestion(inputs, &state)
         var changed = false
         for (index, input) in inputs.enumerated() {
             switch try await pickInput(input, changed: &changed, &state) {
@@ -339,7 +352,8 @@ extension ShowFlow {
             return .closed
         case .show(let window):
             try await showWindow(window, origin: .picker, &state)
-            // No room: the page was drawn with the notice.
+            // No room, or another pane shows it: the page was drawn with
+            // the notice, or the question.
             return state.shown == nil ? .drawn : .left
         case .help:
             try await openHelp(&state)

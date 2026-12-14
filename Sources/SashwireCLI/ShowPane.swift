@@ -26,6 +26,11 @@ struct ShowPane {
     /// list; nil otherwise. A fresh one each time Launch… is chosen.
     var launcher: LaunchPicker?
 
+    /// What the window list asks before it shows a window another pane
+    /// shows; nil for none. While it is open the list's header asks it,
+    /// and the list reads only its answer (ShowFlow+SameWindow).
+    var question: SameWindowQuestion?
+
     /// How many of its band's tiles the pane has on screen, from tile 0:
     /// a whole draw sets it (`ShowFlow+Loop`), and a clear zeroes it
     /// (`ShowFlow.clearPaneImages(_:)`), as does deleting every image

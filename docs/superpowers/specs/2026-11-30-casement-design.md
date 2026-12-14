@@ -279,7 +279,15 @@ emphasis on individual windows rather than the desktop supports it.
   until setup is finished. The CLI sends it when focus moves to a pane
   by keys, for the window that pane shows, once its first frame has
   come and unless it closed and the pane waits for the app's new one;
-  a pane with its picker raises nothing.
+  a pane with its picker raises nothing. A moved share is a `resize`:
+  when `y` answers the picker's same-window question, the window moves
+  to that pane, and the CLI sends one `resize` for the new pane's size,
+  no `show` and no `hide`. The app keeps its share and its fit. Asking
+  sends nothing. Two panes hold one window id only while one waits for
+  the app's new window since it closed: the app's errors about the
+  window go to the pane that shows it again, the waiting pane sends it
+  no `resize`, and a pane that lets it go hides it only when no other
+  pane has its frames.
 
 Wire format:
 

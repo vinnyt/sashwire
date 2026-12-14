@@ -287,10 +287,12 @@ extension ShowFlow {
     /// `before` at the front of its first write. A picker or launch list:
     /// its page. A window: `before` and its title row
     /// (`ShownWindow.titleRow(on:mark:)`), with its mark, in one write; the
-    /// app told the pane's size if it changed and is usable; then the last
-    /// frame drawn whole where it now fits, as the app sends nothing while
-    /// the window doesn't change. Until a frame is drawn again, nothing
-    /// maps the mouse. Called with the help closed.
+    /// app told the pane's size if it changed and is usable, unless another
+    /// pane has the window's frames, as when this pane only waits on it
+    /// since it closed (`PaneSet.framedElsewhere(_:)`): that pane's size
+    /// counts; then the last frame drawn whole where it now fits, as the
+    /// app sends nothing while the window doesn't change. Until a frame is
+    /// drawn again, nothing maps the mouse. Called with the help closed.
     func drawPane(_ state: inout ShowState, before: String = "") async throws(ShowEnd) {
         guard let shown = state.shown else {
             try await drawPicker(&state, before: before)
@@ -302,8 +304,9 @@ extension ShowFlow {
         state.shown?.pointer = nil
         try await write(before + shown.titleRow(on: state.canvas(in: size), mark: state.titleMark))
 
-        let pane = state.paneSize(windowID: shown.window.window.id, in: size)
-        if let pane, pane != shown.pane {
+        let windowID = shown.window.window.id
+        let pane = state.paneSize(windowID: windowID, in: size)
+        if let pane, pane != shown.pane, !state.panes.framedElsewhere(windowID) {
             await send(.resize(pane), &state)
         }
         state.shown?.pane = pane

@@ -30,7 +30,7 @@ enum PaneTitle {
     /// `columns`, or at `columns` less ●'s cells, then ● when focused. ●
     /// is cut too in a pane narrower than it.
     static func row(_ text: (Int) -> String, mark: TitleMark, columns: Int) -> String {
-        let cells = max(columns - CellWidth.of(PaneText.mark), 0)
+        let cells = textCells(columns: columns, mark: mark)
         switch mark {
         case .unmarked:
             return text(columns)
@@ -39,6 +39,18 @@ enum PaneTitle {
         case .unfocused:
             return text(cells)
         }
+    }
+
+    /// The cells the row's text takes at `columns` with `mark`: all of
+    /// them in one pane; else the columns less ●'s cells, marked or not,
+    /// none in a pane narrower than ●. The same-window question's header
+    /// is sized by it too (`SameWindowQuestion.notice(cells:)`).
+    static func textCells(columns: Int, mark: TitleMark) -> Int {
+        guard mark != .unmarked else {
+            return columns
+        }
+
+        return max(columns - CellWidth.of(PaneText.mark), 0)
     }
 
     /// `row`, the text `row(_:mark:columns:)` gave, drawn on the first row

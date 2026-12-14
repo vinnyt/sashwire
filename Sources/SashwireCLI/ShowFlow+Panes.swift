@@ -149,9 +149,10 @@ extension ShowFlow {
     /// window back.
     /// Otherwise, in this order: the pane lets go of what it holds
     /// (`releaseHeld(_:)`), so its keys and buttons are up before its
-    /// window is hidden; its window, if it shows one, is hidden; its need
-    /// of ticks ends (`stopTicker(_:)`), so the ticker runs at the other
-    /// panes' pace. Its sibling takes its space and focus
+    /// window is hidden; its window, if it shows one, is hidden, unless
+    /// another pane has its frames (`hideWindow(_:_:)`); its need of ticks
+    /// ends (`stopTicker(_:)`), so the ticker runs at the other panes'
+    /// pace. Its sibling takes its space and focus
     /// (`PaneLayout.closeFocused()`), the pane leaves the set and the inbox
     /// keeps no frames of its window. Every image is deleted once and
     /// every pane forgets its own (`forgetAllImages(_:)`), so none of the
@@ -167,7 +168,7 @@ extension ShowFlow {
         let closing = state.panes.current.id
         try await releaseHeld(&state)
         if let shown = state.shown {
-            await send(.hide(windowID: shown.window.window.id), &state)
+            await hideWindow(shown.window.window.id, &state)
         }
         stopTicker(&state)
 

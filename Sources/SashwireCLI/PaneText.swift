@@ -7,4 +7,15 @@ enum PaneText {
     /// What ends the focused pane's title row beside other panes
     /// (`PaneTitle`): its 2 cells are kept free before the text is cut.
     static let mark = " ●"
+
+    /// What follows the app's name in the picker's header when the window
+    /// chosen is in another pane (`SameWindowQuestion`).
+    static let otherPane = " is in another pane."
+
+    /// The answer keys after `otherPane`, where they fit.
+    static let answerHere = " Show here? [y/n]"
+
+    /// The answer keys alone, where `answerHere` doesn't fit, so the keys
+    /// always show.
+    static let answerOnly = " [y/n]"
 }

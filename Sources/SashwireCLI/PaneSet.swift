@@ -91,6 +91,13 @@ struct PaneSet {
         all.first { Self.framed(by: $0) == windowID }?.id
     }
 
+    /// Whether a pane other than `current` has window `windowID`'s frames
+    /// (`framing(_:)`): it shows the window, and isn't waiting for the
+    /// app's new one since it closed.
+    func framedElsewhere(_ windowID: UInt32) -> Bool {
+        all.contains { $0.id != current.id && Self.framed(by: $0) == windowID }
+    }
+
     // Every pane, in the order of `ids`.
     private var all: [ShowPane] {
         ids.compactMap { pane($0) }

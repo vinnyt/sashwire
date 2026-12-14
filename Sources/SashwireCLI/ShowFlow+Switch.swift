@@ -7,11 +7,13 @@ import SashwireCore
 //     picker --Enter, Esc back, or a launch's first window--> showWindow
 //         no room -> the picker stays: the window list's notice, or the
 //                    launch list's failure, which ends its start
+//         another pane has its frames -> the window list asks first,
+//                    sending nothing (ShowFlow+SameWindow)
 //         room -> window: title row, show (while a launch waits too),
 //                 the hint's need of ticks in place of the picker's
 //     window --prefix w--> leave: hide, frames off --> picker, Esc back
 //     window from the picker, before its first frame --Esc--> leave -->
-//         picker, Esc quits
+//         picker, Esc closes the pane (quits in the last)
 //     window, after its first frame --tick, no list request out-->
 //         ask for the list
 //     window --a list reply answering a list request--> count the shown
@@ -20,9 +22,10 @@ import SashwireCore
 //         for one there instead (ShowFlow+Follow, ShowFlow+Replies)
 //     window --its list request refused-->
 //         before its first frame: the picker's from before Enter, dropped
-//         after it: permissionMissing -> picker, the message, Esc quits:
-//                       setup at the Mac isn't finished, waiting for the
-//                       app's new window or not
+//         after it: permissionMissing -> picker, the message, Esc closes
+//                       the pane (quits in the last): setup at the Mac
+//                       isn't finished, waiting for the app's new window
+//                       or not
 //                   while waiting for the app's new window -> picker,
 //                       "<title> closed" (ShowFlow+Follow)
 //                   any other -> picker, the message, Esc back
@@ -32,7 +35,8 @@ import SashwireCore
 //         after it: noSuchWindow -> wait for the app's new window, then
 //                       show it, or the picker, "<title> closed"
 //                       (ShowFlow+Follow)
-//                   permissionMissing -> picker, the message, Esc quits
+//                   permissionMissing -> picker, the message, Esc closes
+//                       the pane (quits in the last)
 //                   internal -> picker, the message, Esc back
 //                   anything else -> the run ends
 //         while waiting for the app's new window: noSuchWindow,
@@ -46,6 +50,10 @@ extension ShowFlow {
     /// where it came from. With no usable pane (`ShowState.paneSize`
     /// nil) the picker stays, with `WindowPicker.tooSmall` in its header:
     /// the launch list's start, whose app's window it was, ends with it.
+    /// When another pane has the window's frames (`PaneSet.framing(_:)`),
+    /// the window list asks first (`openQuestion(_:_:)`), and nothing is
+    /// sent; a window another pane only waits on, since it closed, is
+    /// shown as usual.
     ///
     /// Otherwise the launch list goes, the inbox keeps the window's frames
     /// as well as every other pane's (`admitFrames(_:plus:)`), the pane is
@@ -75,6 +83,10 @@ extension ShowFlow {
             try await drawPicker(&state)
             return
         }
+        if let other = state.panes.framing(windowID), other != state.panes.current.id {
+            try await openQuestion(SameWindowQuestion(window: window, other: other), &state)
+            return
+        }
 
         state.launcher = nil
         await admitFrames(state, plus: windowID)
@@ -94,8 +106,9 @@ extension ShowFlow {
     /// Opens the window picker in the pane, with `notice` in its header
     /// until the next key (a setup notice also ends at the next list
     /// answer, `WindowPicker.notice`), and Esc going back to `returnTo`,
-    /// or quitting when it is nil. The picker keeps what it listed, its
-    /// filter and its selection; it is drawn, asks for the list and needs
+    /// or, when it is nil, closing the pane (quitting in the last). The
+    /// picker keeps what it listed, its filter and its selection; it is
+    /// drawn, asks for the list and needs
     /// ticks again.
     func openPicker(notice: PickerNotice?, returnTo: ResolvedWindow?, _ state: inout ShowState)
         async throws(ShowEnd)
@@ -119,7 +132,8 @@ extension ShowFlow {
     }
 
     /// Takes `closed`, a window that closed, off the pane and opens the
-    /// picker with `WindowPicker.closedNotice(_:)`; Esc there quits.
+    /// picker with `WindowPicker.closedNotice(_:)`; Esc there closes the
+    /// pane (quits in the last).
     func pickAfterClose(_ closed: ShownWindow, _ state: inout ShowState) async throws(ShowEnd) {
         let notice = WindowPicker.closedNotice(closed.window.title)
         try await backToPicker(from: closed, notice: notice, &state)
@@ -129,7 +143,7 @@ extension ShowFlow {
     /// closed: `closed` leaves the pane, and `window` is shown as Enter in
     /// the picker shows one, the follow notice its title row. With no room
     /// for it the picker opens with `WindowPicker.tooSmall`; Esc there
-    /// quits.
+    /// closes the pane (quits in the last).
     func showFollowed(
         _ window: ResolvedWindow, after closed: ShownWindow, _ state: inout ShowState
     ) async throws(ShowEnd) {
@@ -145,8 +159,8 @@ extension ShowFlow {
     }
 
     /// Esc before the first frame of `shown`, a window chosen in the
-    /// picker: hides it and opens the picker, where Esc quits, as no window
-    /// was ever on screen to go back to.
+    /// picker: hides it and opens the picker, where Esc closes the pane
+    /// (quits in the last), as no window was ever on screen to go back to.
     func cancelShow(_ shown: ShownWindow, _ state: inout ShowState) async throws(ShowEnd) {
         try await leaveWindow(shown, &state)
         try await openPicker(notice: nil, returnTo: nil, &state)
@@ -167,8 +181,8 @@ extension ShowFlow {
     /// permission means setup at the Mac isn't finished, as when a
     /// permission was turned off during the show and the app refused its
     /// input: the window leaves the pane and the picker opens with the
-    /// app's message, and Esc there quits, as no window can be shown
-    /// until setup is done. `.internal` is the app failing, as when
+    /// app's message, and Esc there closes the pane (quits in the last),
+    /// as no window can be shown until setup is done. `.internal` is the app failing, as when
     /// the window moved to another display or capture stopped: the picker
     /// opens with its message, and Esc goes back to the window, whatever
     /// opened it. Anything else ends the run.
@@ -212,8 +226,9 @@ extension ShowFlow {
     /// (`tickAsk(_:)`), and it is dropped. After it, a missing
     /// permission means setup at the Mac isn't finished: the window leaves
     /// the pane and the picker opens with the app's message; Esc there
-    /// quits. While the session waits for the app's new window, the list
-    /// was the wait's, and no other answer will find the window: the
+    /// closes the pane (quits in the last). While the session waits for
+    /// the app's new window, the list was the wait's, and no other answer
+    /// will find the window: the
     /// picker opens with the closed notice (`pickAfterClose(_:_:)`). Any
     /// other refusal leaves the window for the picker with the app's
     /// message, as the window's own `.internal` does, and Esc goes back to
@@ -246,7 +261,8 @@ extension ShowFlow {
     }
 
     // Takes `shown`, which the app won't show, off the pane and opens the
-    // picker with `notice`; Esc there quits.
+    // picker with `notice`; Esc there closes the pane (quits in the
+    // last).
     private func backToPicker(
         from shown: ShownWindow, notice: PickerNotice, _ state: inout ShowState
     ) async throws(ShowEnd) {
@@ -254,8 +270,9 @@ extension ShowFlow {
         try await openPicker(notice: notice, returnTo: nil, &state)
     }
 
-    // Takes `shown` off the pane: asks the app to stop sharing it, forgets
-    // it so the cleanup doesn't hide it again, keeps none of its frames
+    // Takes `shown` off the pane: asks the app to stop sharing it, unless
+    // another pane has its frames (`hideWindow(_:_:)`), forgets it so the
+    // cleanup doesn't hide it again, keeps none of its frames
     // from then on, a late one included, while other panes' windows keep
     // theirs (`admitFrames(_:plus:)`, once it is forgotten), and deletes
     // the pane's images (`clearPaneImages(_:)`). `hide` gets no answer,
@@ -264,7 +281,7 @@ extension ShowFlow {
     private func leaveWindow(_ shown: ShownWindow, _ state: inout ShowState)
         async throws(ShowEnd)
     {
-        await send(.hide(windowID: shown.window.window.id), &state)
+        await hideWindow(shown.window.window.id, &state)
         state.shown = nil
         await admitFrames(state)
         try await clearPaneImages(&state)
