@@ -135,7 +135,6 @@ extension ShowFlow {
             return
         }
 
-        let drawnAt = stopwatch.now()
         let band = state.panes.current.images
         let isWhole = Self.drawsWhole(frame, at: placement, over: shown.sent)
         // Only a whole draw deletes images; changed tiles replace theirs.
@@ -143,6 +142,9 @@ extension ShowFlow {
         if isWhole {
             clearing = try await paneClearing(&state)
         }
+        // After the clearing, which may delete every image and draw the
+        // other panes again: none of that is this frame's encoding.
+        let drawnAt = stopwatch.now()
         guard
             let bytes = Self.drawing(
                 frame, at: placement, over: shown.sent, band: band, clearing: clearing)
