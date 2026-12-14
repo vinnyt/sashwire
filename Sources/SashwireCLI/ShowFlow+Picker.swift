@@ -127,6 +127,8 @@ extension ShowFlow {
     /// list up when it comes, then draws the page once if any changed it.
     /// While the pane has a question, it reads the answer first
     /// (`readQuestion(_:_:)`), and only the inputs after it, if any, here.
+    /// An input that opens a question returns the inputs after it, so the
+    /// question reads them, and none acts in the list.
     /// Quitting throws `.quit` at once. Esc with no window to go back to,
     /// and Ctrl-C, close the pane (`closePane(_:)`), which in the last
     /// pane throws `.quit`, and return the inputs after the key, for the
@@ -159,7 +161,8 @@ extension ShowFlow {
                 try await paneCommand(command, &state)
                 return Array(inputs.dropFirst(index + 1))
             }
-            if state.helpOpen {
+            // The help, or a question the input opened, reads the rest.
+            if state.helpOpen || state.panes.current.question != nil {
                 return Array(inputs.dropFirst(index + 1))
             }
         }

@@ -20,7 +20,10 @@ import SashwireCore
 //     n, Esc --> the question goes; the page as it was
 //     prefix q --> quit
 //     anything else --> nothing: Ctrl-C, other prefix keys, other text,
-//         the mouse
+//         a paste, the mouse
+//
+// Keys after the one that asks, in the same read, are read as its
+// answer, never by the list.
 //
 // The answer is read as the picker reads keys (`ShowState.keys`), so
 // Kitty taps, repeats and releases count as they do there.
@@ -102,8 +105,10 @@ extension ShowFlow {
     /// through the picker's keys (`ShowState.keys`): `y` or `Y` moves the
     /// window here (`moveHere(_:_:)`); `n`, `N` or Esc closes the
     /// question, and the page is drawn with the picker's own notice, if
-    /// any; prefix `q` throws `.quit`. Every other command does nothing.
-    /// Returns the inputs after the answer; none without one.
+    /// any; prefix `q` throws `.quit`. Only keys answer: a paste, typed
+    /// text as it is, never does, nor does the mouse. Every other command
+    /// does nothing. Returns the inputs after the answer; none without
+    /// one.
     func answerQuestion(_ inputs: [TerminalInput], _ state: inout ShowState)
         async throws(ShowEnd) -> [TerminalInput]
     {
@@ -112,8 +117,12 @@ extension ShowFlow {
         }
 
         for (index, input) in inputs.enumerated() {
+            // Every input goes through the keys, so a paste's start
+            // disarms the prefix as in the list, but only a key answers.
             let commands = state.keys.commands(for: input, cell: state.cell)
-            guard let answer = commands.lazy.compactMap(Self.answer(to:)).first else {
+            guard case .key = input,
+                let answer = commands.lazy.compactMap(Self.answer(to:)).first
+            else {
                 continue
             }
             if answer == .quit {
