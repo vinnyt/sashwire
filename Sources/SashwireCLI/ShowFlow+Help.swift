@@ -62,10 +62,11 @@ extension ShowFlow {
     }
 
     /// Draws the help over the whole terminal, at the size `state` last
-    /// measured.
+    /// measured, listing the pane keys when the run has splits.
     func drawHelp(_ state: ShowState) async throws(ShowEnd) {
         let size = state.terminal
-        try await write(HelpText.screen(columns: size.columns, rows: size.rows))
+        try await write(
+            HelpText.screen(columns: size.columns, rows: size.rows, splits: state.splits))
     }
 
     /// Reads `inputs` while the help is open, as the diagram above says,

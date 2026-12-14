@@ -425,22 +425,30 @@ Decisions (2026-12-10):
   `casement launch <app>` for scripts.
 - Default prefix **Ctrl-]**. Ctrl-B (tmux's default) moves the cursor in
   Cocoa text fields; Ctrl-] is rarely used by Mac apps. After the prefix:
-  - `|` split right, `-` split below (new pane opens with the picker)
-  - arrow keys or `o` move focus
+  - `|` split the focused pane right, `-` below; the new pane takes focus
+    and opens with the picker
+  - arrow keys move focus to the pane that way, `o` to the next pane
   - `w` reopen the picker in this pane (switch window)
   - `m` open the shared app's menu bar as a text menu in the pane, read
     and pressed through the Accessibility API (the real menu bar isn't
     part of the window, so it can't be captured)
-  - `x` close pane, `q` quit
+  - `x` close the pane, quitting in the last; `q` quit, every pane
   - the prefix again sends the prefix key itself
-  - `?` shows the bindings
-- Every other key, Ctrl-C included, goes to the shown window. Until
-  splits, the picker, the text menu and the help exist, prefix followed
-  by one of their keys (`|`, `-`, `o`, `w`, `m`, `x`, `?`, the arrows)
-  does nothing. In Kitty mode every real key arrives as a key event, so
-  raw text taps are dropped unless they are Ghostty's keybinds or
-  non-ASCII text (from an input method, dictation or the emoji picker):
-  any other is the tail of a stalled sequence.
+  - `?` shows the bindings over every pane: the keys after the prefix
+    that work, the pane keys only with splits on; any key closes it, and
+    every pane is drawn again
+- Esc and Ctrl-C close the focused pane where they would quit, and quit
+  in the last one: Esc in a picker with no window to go back to; Ctrl-C
+  in a picker or launch list, before the first frame of a window chosen
+  there, or while the pane waits for the app's new window.
+- Every other key, Ctrl-C included, goes to the shown window. In release
+  builds `|`, `-`, `o`, `x` and the arrows do nothing until splits are
+  turned on; `m` waits for the text menu. In Kitty mode every real key
+  arrives as a key event, so raw text taps are dropped unless they are
+  Ghostty's keybinds or non-ASCII text (from an input method, dictation
+  or the emoji picker): any other is the tail of a stalled sequence.
+- Each pane has a title row. With several panes, the focused pane's ends
+  in ● and the others' are dimmed; one pane has no mark.
 - Panes don't follow new windows automatically. When the shared app opens
   a new window, the pane's title row shows a hint ("+1 window, prefix w").
 - Config at `~/.config/casement/config.toml` on the Mac: prefix,

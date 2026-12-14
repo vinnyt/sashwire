@@ -86,7 +86,7 @@ extension ShowFlow {
     }
 
     /// Asks the app for the window list, for the current pane, and sets
-    /// the pane's need of ticks, so the ticker asks again every
+    /// the pane's need of ticks, so the pane asks again every
     /// `WindowPicker.refreshInterval` while the list is up. With a list
     /// request already out, none is sent: that one's answer lists here.
     func refreshWindowList(_ state: inout ShowState) async {

@@ -6,7 +6,7 @@ import SashwireCore
 //     Launch… -> drop the pane's ticks, a fresh list, draw, ask for the
 //         apps
 //     appsReply -> list the apps          error -> the refusal
-//         refused for setup (permissionMissing) -> the ticker asks again
+//         refused for setup (permissionMissing) -> the pane asks again
 //         every WindowPicker.refreshInterval until the apps come
 //     Enter -> launch; the banner and the row read Starting…, but no
 //              launch while this pane's launch of that app waits: its
