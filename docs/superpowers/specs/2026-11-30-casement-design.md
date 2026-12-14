@@ -442,11 +442,12 @@ Decisions (2026-12-10):
   in a picker or launch list, before the first frame of a window chosen
   there, or while the pane waits for the app's new window.
 - Every other key, Ctrl-C included, goes to the shown window. In release
-  builds `|`, `-`, `o`, `x` and the arrows do nothing until splits are
-  turned on; `m` waits for the text menu. In Kitty mode every real key
-  arrives as a key event, so raw text taps are dropped unless they are
-  Ghostty's keybinds or non-ASCII text (from an input method, dictation
-  or the emoji picker): any other is the tail of a stalled sequence.
+  builds, after the prefix, `|`, `-`, `o`, `x` and the arrows do nothing
+  until splits are turned on; `m` waits for the text menu. In Kitty mode
+  every real key arrives as a key event, so raw text taps are dropped
+  unless they are Ghostty's keybinds or non-ASCII text (from an input
+  method, dictation or the emoji picker): any other is the tail of a
+  stalled sequence.
 - Each pane has a title row. With several panes, the focused pane's ends
   in ● and the others' are dimmed; one pane has no mark.
 - Panes don't follow new windows automatically. When the shared app opens

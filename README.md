@@ -317,8 +317,8 @@ the windows by itself once setup is finished; so does the launch list.
 Key bindings use a prefix, then a key. The default prefix is **Ctrl-]**,
 chosen because Mac apps rarely use it. Ctrl-B, tmux's default, moves the
 cursor in Mac text fields. Keys marked *coming* are reserved: they do
-nothing yet. For now the pane keys work only in development builds
-that turn splits on.
+nothing yet. For now the pane keys after the prefix work only in
+development builds that turn splits on.
 
 | Keys | Action |
 |---|---|
