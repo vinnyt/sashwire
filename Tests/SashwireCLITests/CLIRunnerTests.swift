@@ -22,7 +22,7 @@ struct CLIRunnerTests {
         let (outcome, transport) = await Self.run(["--version"])
 
         #expect(outcome.exitCode == .success)
-        #expect(outcome.standardOutput == "sashwire 1.1.1-dev (protocol 1)\n")
+        #expect(outcome.standardOutput == "sashwire 1.1.1-dev (protocol 2)\n")
         #expect(outcome.standardError.isEmpty)
         #expect(transport.attempts == 0)
     }
@@ -86,7 +86,7 @@ struct CLIRunnerTests {
     @Test("list prints the app's windows")
     func listPrintsWindows() async {
         let link = FakeLink([
-            .message(.hello(.current)), .message(.listReply([AppFixtures.safari])),
+            .message(.hello(.current)), .message(.listReply(1, [AppFixtures.safari])),
         ])
         let environment = EnvironmentFixtures.environment(
             EnvironmentFixtures.connecting(to: link)
@@ -103,8 +103,8 @@ struct CLIRunnerTests {
     func launchStartsApp() async {
         let notes = AppFixtures.installed("Notes", "Notes.app")
         let link = FakeLink([
-            .message(.hello(.current)), .message(.appsReply([notes])),
-            .message(.launchReply(AppFixtures.notes(7, "Groceries"))),
+            .message(.hello(.current)), .message(.appsReply(1, [notes])),
+            .message(.launchReply(2, AppFixtures.notes(7, "Groceries"))),
         ])
         let environment = EnvironmentFixtures.environment(
             EnvironmentFixtures.connecting(to: link)
@@ -113,7 +113,7 @@ struct CLIRunnerTests {
         let outcome = await CLIRunner.run(["launch", "Notes"], environment: environment)
 
         #expect(outcome.standardOutput == LaunchFlow.started("Notes", windows: 1) + "\n")
-        #expect(link.sent.last == .launch(notes.target))
+        #expect(link.sent.last == .launch(2, notes.target))
     }
 
     // SIGINT ends the process unless the CLI watches it, which only a

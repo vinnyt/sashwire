@@ -325,7 +325,9 @@ the app ends the session as `.versionMismatch`
 - old CLI (a copy outside the app), new app: "this sashwire is older
   than Sashwire.app (protocol 1 vs 2). Use
   Sashwire.app/Contents/Helpers/sashwire or reinstall the command-line
-  tool." The app logs `versionMismatch`.
+  tool." The app logs `.ended(.peerClosed)`, not `versionMismatch`: the
+  old CLI's decoder fails on the app's hello, and it closes without
+  sending one of its own (`AppSession.swift`, `read()`).
 
 `list` and `launch` refuse the same way. Sparkle doesn't install while a
 CLI is connected (spec :458-459), so no running session meets one.

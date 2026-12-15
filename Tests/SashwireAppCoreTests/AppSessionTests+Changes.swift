@@ -81,7 +81,7 @@ extension AppSessionTests {
             ]
         )
         func resizeIgnored(pane: PaneSize) async throws {
-            let rig = Rig([.show(Rig.pane), .resize(pane), .listRequest], then: .staysOpen)
+            let rig = Rig([.show(Rig.pane), .resize(pane), .listRequest(1)], then: .staysOpen)
             async let served: Void = rig.session.run()
 
             await rig.connection.waitForSent { $0.count == 2 }
@@ -89,7 +89,7 @@ extension AppSessionTests {
             #expect(try rig.firstStart().stream.applied.isEmpty)
             let apps = CatalogFilter.apps(
                 from: [Fixtures.w42], excludingBundleID: Fixtures.ownBundleID)
-            #expect(rig.connection.sent == [.hello(.current), .listReply(apps)])
+            #expect(rig.connection.sent == [.hello(.current), .listReply(1, apps)])
             rig.connection.hangUp()
             await served
         }
@@ -97,13 +97,13 @@ extension AppSessionTests {
         @Test("a resize without a share is ignored")
         func resizeWithoutShare() async {
             let resized = PaneSize(windowID: 42, pixelWidth: 1000, pixelHeight: 580)
-            let rig = Rig([.resize(resized), .listRequest])
+            let rig = Rig([.resize(resized), .listRequest(1)])
 
             await rig.session.run()
 
             let apps = CatalogFilter.apps(
                 from: [Fixtures.w42], excludingBundleID: Fixtures.ownBundleID)
-            #expect(rig.connection.sent == [.hello(.current), .listReply(apps)])
+            #expect(rig.connection.sent == [.hello(.current), .listReply(1, apps)])
             #expect(rig.capture.started.isEmpty)
         }
 
@@ -113,7 +113,9 @@ extension AppSessionTests {
             let rig = Rig([.show(Rig.pane), .resize(empty)], then: .staysOpen)
             async let served: Void = rig.session.run()
 
-            await rig.connection.waitForSent { $0.contains(.error(Show.emptyPane)) }
+            await rig.connection.waitForSent {
+                $0.contains(.error(Show.emptyPane.keyed(.window(42))))
+            }
 
             let stream = try rig.firstStart().stream
             #expect(stream.applied.isEmpty)
@@ -144,7 +146,7 @@ extension AppSessionTests {
                 reader: [.window(Rig.start), answer])
             async let served: Void = rig.session.run()
 
-            await rig.connection.waitForSent { $0.contains(.error(reply)) }
+            await rig.connection.waitForSent { $0.contains(.error(reply.keyed(.window(42)))) }
 
             #expect(try rig.firstStart().stream.applied.isEmpty)
             #expect(await rig.registry.current().isEmpty)
@@ -161,7 +163,7 @@ extension AppSessionTests {
             async let served: Void = rig.session.run()
 
             await rig.connection.waitForSent {
-                $0.contains(.error(AppSessionTests.Ending.captureStopped))
+                $0.contains(.error(AppSessionTests.Ending.captureStopped.keyed(.window(42))))
             }
 
             #expect(try rig.firstStart().stream.stopCount == 1)
@@ -187,7 +189,8 @@ extension AppSessionTests {
 
         @Test("hide of a window that isn't shared is ignored")
         func hideOtherWindowIgnored() async throws {
-            let rig = Rig([.show(Rig.pane), .hide(windowID: 99), .listRequest], then: .staysOpen)
+            let rig = Rig(
+                [.show(Rig.pane), .hide(windowID: 99), .listRequest(1)], then: .staysOpen)
             async let served: Void = rig.session.run()
 
             await rig.connection.waitForSent { $0.count == 2 }
@@ -235,7 +238,9 @@ extension AppSessionTests {
             connection.hangUp()
             await served
 
-            #expect(!connection.attempted.contains(.error(AppSessionTests.Ending.windowClosed)))
+            #expect(
+                !connection.attempted.contains(
+                    .error(AppSessionTests.Ending.windowClosed.keyed(.window(42)))))
             #expect(rig.log.events.filter { $0 == .stoppedSharing(windowID: 42) }.count == 1)
             #expect(try rig.firstStart().stream.stopCount == 1)
         }

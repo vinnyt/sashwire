@@ -244,7 +244,9 @@ extension AppSessionTests {
             await served
 
             #expect(
-                rig.connection.sent == [.hello(.current), .error(SessionReplies.remoteViewingOff)])
+                rig.connection.sent == [
+                    .hello(.current), .error(SessionReplies.remoteViewingOff.keyed(.window(42))),
+                ])
             #expect(rig.poster.posted.isEmpty)
             #expect(
                 rig.log.events == [

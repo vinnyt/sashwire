@@ -53,8 +53,8 @@ struct FramingTests {
     @Test("wrong version is reported with the peer's version")
     func versionMismatch() {
         var decoder = WireDecoder()
-        decoder.append(helloBytes(version: 2))
-        #expect(throws: WireError.versionMismatch(peer: 2)) { try decoder.next() }
+        decoder.append(helloBytes(version: 1))
+        #expect(throws: WireError.versionMismatch(peer: 1)) { try decoder.next() }
     }
 
     // The version leads the frozen hello layout, so a mismatch is reported
@@ -62,8 +62,8 @@ struct FramingTests {
     @Test("a different version is reported before the rest of hello is checked")
     func versionCheckedFirst() {
         var decoder = WireDecoder()
-        decoder.append(framed(type: .hello, body: Data([0x00, 0x02])))
-        #expect(throws: WireError.versionMismatch(peer: 2)) { try decoder.next() }
+        decoder.append(framed(type: .hello, body: Data([0x00, 0x01])))
+        #expect(throws: WireError.versionMismatch(peer: 1)) { try decoder.next() }
     }
 
     @Test("second hello is rejected")
@@ -115,8 +115,8 @@ struct FramingTests {
         #expect(throws: WireError.malformed(.hello)) { try decoder.next() }
     }
 
-    // listRequest is body-less, so any body bytes at all make it malformed,
-    // whatever they hold.
+    // 0xFF can't start JSON, so the listRequest body is malformed whatever
+    // the rest would hold.
     @Test("after the handshake, a body that doesn't decode is malformed")
     func undecodableBody() throws {
         var decoder = try decoderAfterHello()
@@ -153,10 +153,10 @@ struct FramingTests {
     @Test("after a failed handshake a correct hello is refused")
     func failedHandshakeIsFinal() {
         var decoder = WireDecoder()
-        decoder.append(helloBytes(version: 2))
-        #expect(throws: WireError.versionMismatch(peer: 2)) { try decoder.next() }
+        decoder.append(helloBytes(version: 1))
+        #expect(throws: WireError.versionMismatch(peer: 1)) { try decoder.next() }
         decoder.append(helloBytes())
-        #expect(throws: WireError.versionMismatch(peer: 2)) { try decoder.next() }
+        #expect(throws: WireError.versionMismatch(peer: 1)) { try decoder.next() }
     }
 
     // A hostile peer could keep sending after the error; none of it is kept.
@@ -255,6 +255,6 @@ struct FramingTests {
 
     @Test("current hello carries the build's versions")
     func currentHello() {
-        #expect(Hello.current == Hello(version: 1, release: "1.1.1-dev"))
+        #expect(Hello.current == Hello(version: 2, release: "1.1.1-dev"))
     }
 }

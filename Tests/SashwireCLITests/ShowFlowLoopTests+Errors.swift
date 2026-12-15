@@ -36,9 +36,10 @@ extension ShowFlowLoopTests {
             rig.link.push(.frame(Loop.frame(1)))
             await rig.terminal.waitForWrites(4)
 
-            rig.link.push(.error(HintErrors.remoteViewingOff))
+            let refusal = HintErrors.remoteViewingOff.keyed(.window(42))
+            rig.link.push(.error(refusal))
 
-            #expect(await outcome == Self.ended(by: HintErrors.remoteViewingOff))
+            #expect(await outcome == Self.ended(by: refusal))
             #expect(
                 rig.terminal.written == Loop.sessionWrites + [
                     try Loop.drawing(Loop.frame(1)), Loop.leave,
@@ -56,7 +57,7 @@ extension ShowFlowLoopTests {
             let (flow, start) = PickerRig.steps(over: fake, in: terminal)
             var state = await HelpTests.showing(start, origin: origin, modes: ShowRig.kitty)
 
-            try await flow.handleWindowMessage(.error(Self.failed), &state)
+            try await flow.handleServerMessage(.error(Self.failed.keyed(.window(42))), &state)
             let left = state.shown == nil
             try await flow.read(Data(PickerSwitchTests.kittyEscape.utf8), &state)
 
@@ -68,7 +69,7 @@ extension ShowFlowLoopTests {
             #expect(terminal.written == writes.map { Data($0.utf8) })
             #expect(
                 await LaunchListFlowTests.sent(fake, state) == [
-                    .hide(windowID: 42), .listRequest, .show(ShowRig.pane),
+                    .hide(windowID: 42), .listRequest(1), .show(ShowRig.pane),
                 ])
             flow.stopTicker(&state)
         }
@@ -79,7 +80,7 @@ extension ShowFlowLoopTests {
             async let outcome = rig.run()
             await rig.showFrame()
 
-            rig.link.push(.error(Self.failed))
+            rig.link.push(.error(Self.failed.keyed(.window(42))))
             // Sent once the error is handled, whatever it does.
             await rig.link.waitForSent { $0.contains(.hide(windowID: 42)) }
             rig.terminal.type(PickerSwitchTests.kittyEscape)
@@ -93,7 +94,7 @@ extension ShowFlowLoopTests {
                 ])
             #expect(
                 Array(rig.link.sent.dropFirst(ShowRig.openingSends).prefix(3)) == [
-                    .hide(windowID: 42), .listRequest, .show(ShowRig.pane),
+                    .hide(windowID: 42), .listRequest(2), .show(ShowRig.pane),
                 ])
         }
 

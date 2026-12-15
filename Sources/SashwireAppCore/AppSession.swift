@@ -23,6 +23,8 @@ import SashwireCore
 /// answers other requests meanwhile; one launch waits at a time, and
 /// another is refused while it does.
 ///
+/// After the handshake every error names what it answers (`ErrorKey`): a
+/// refused request its id, a refusal or end about a window that window.
 /// A request this version doesn't serve gets `.unsupported` and the
 /// session goes on; a message only the app sends ends it as a protocol
 /// error, and so do bytes that break the protocol (`WireError`; a hello of
@@ -198,65 +200,88 @@ public final class AppSession: Sendable {
     // Answers one request; returns why the session ends, or nil to go on.
     private func handle(_ message: Message) async -> SessionEnd? {
         switch message {
-        case .listRequest:
-            return await reply(await gated(listing))
-        case .clientInfo(let info):
-            await state.setReportedClient(info.sshClient)
-            return nil
+        case .listRequest(let id):
+            return await reply(await gated(id) { await listing(id) })
         case .show(let pane):
-            return await answer { () async throws(Refusal) in try await shares.show(pane) }
+            return await answer(keyedTo: .window(pane.windowID)) { () async throws(Refusal) in
+                try await shares.show(pane)
+            }
         case .resize(let pane):
-            return await answer { () async throws(Refusal) in try await shares.resize(pane) }
-        case .hide(let windowID):
-            await shares.hide(windowID)
-            return nil
-        case .input(let event):
-            return await shares.input(event)
-        case .appsRequest:
-            return await reply(await gated(installedApps))
-        case .launch(let target):
-            return await answer { () async throws(Refusal) in try await launch(target) }
-        case .menuRequest, .menuPress:
-            return await reply(.error(SessionReplies.unsupported))
+            return await answer(keyedTo: .window(pane.windowID)) { () async throws(Refusal) in
+                try await shares.resize(pane)
+            }
+        case .appsRequest(let id):
+            return await reply(await gated(id) { await installedApps(id) })
+        case .launch(let id, let target):
+            return await answer(keyedTo: .request(id)) { () async throws(Refusal) in
+                try await launch(target, id)
+            }
+        case .menuRequest(let id, _):
+            return await reply(.error(SessionReplies.unsupported.keyed(.request(id))))
+        case .menuPress(let press):
+            return await reply(.error(SessionReplies.unsupported.keyed(.window(press.windowID))))
+        case .clientInfo, .hide, .input, .raise:
+            return await follow(message)
         case .hello, .listReply, .appsReply, .launchReply, .frame, .status, .menuReply, .error:
             return .protocolError
         }
     }
 
+    // Acts on a message that gets no answer; `handle(_:)` passes no other.
+    private func follow(_ message: Message) async -> SessionEnd? {
+        switch message {
+        case .clientInfo(let info):
+            await state.setReportedClient(info.sshClient)
+        case .hide(let windowID):
+            await shares.hide(windowID)
+        case .input(let event):
+            return await shares.input(event)
+        case .raise:
+            // Accepted and does nothing yet.
+            break
+        default:
+            // Never: `handle(_:)` answers the rest, or ends the session.
+            return .protocolError
+        }
+
+        return nil
+    }
+
     // What `request` answers once setup is finished; until then
-    // `setupNeeded`, and `request` doesn't run.
-    private func gated(_ request: () async -> Message) async -> Message {
+    // `setupNeeded`, refusing request `id`, and `request` doesn't run.
+    private func gated(_ id: RequestID, _ request: () async -> Message) async -> Message {
         do throws(Refusal) {
             try gate.require()
         } catch {
-            return .error(error.reply)
+            return .error(error.reply.keyed(.request(id)))
         }
 
         return await request()
     }
 
-    private func listing() async -> Message {
+    // The window list, answering request `id`.
+    private func listing(_ id: RequestID) async -> Message {
         do throws(CatalogError) {
             let windows = try await dependencies.catalog.windows()
             return .listReply(
-                CatalogFilter.apps(from: windows, excludingBundleID: dependencies.ownBundleID))
+                id, CatalogFilter.apps(from: windows, excludingBundleID: dependencies.ownBundleID))
         } catch {
-            return .error(SessionReplies.listing(error))
+            return .error(SessionReplies.listing(error).keyed(.request(id)))
         }
     }
 
-    // The installed apps, from a scan made for this request.
-    private func installedApps() async -> Message {
+    // The installed apps, from a scan made for request `id`.
+    private func installedApps(_ id: RequestID) async -> Message {
         let scan = await dependencies.launching.scanner.bundles()
         return .appsReply(
-            InstalledAppList.apps(from: scan, excludingBundleID: dependencies.ownBundleID))
+            id, InstalledAppList.apps(from: scan, excludingBundleID: dependencies.ownBundleID))
     }
 
-    // Starts launching `target` as a session task, which answers it, or
-    // throws why not: remote viewing off, as for `show`; then setup not
-    // finished; then another launch still waiting. A session that is
-    // ending starts none.
-    private func launch(_ target: LaunchTarget) async throws(Refusal) {
+    // Starts launching `target` as a session task, which answers request
+    // `id`, or throws why not: remote viewing off, as for `show`; then
+    // setup not finished; then another launch still waiting. A session
+    // that is ending starts none.
+    private func launch(_ target: LaunchTarget, _ id: RequestID) async throws(Refusal) {
         guard dependencies.settings.remoteViewing() == .allowed else {
             throw Refusal(reply: SessionReplies.remoteViewingOff)
         }
@@ -264,7 +289,7 @@ public final class AppSession: Sendable {
         try gate.require()
         let runner = LaunchRunner(dependencies: dependencies)
         let start = await state.startLaunch(
-            { await runner.run(target) },
+            { await runner.run(target, answering: id) },
             answer: { [self] message in await answerLaunch(message) })
         guard start != .busy else {
             throw Refusal(reply: SessionReplies.launchBusy)
@@ -279,14 +304,16 @@ public final class AppSession: Sendable {
     }
 
     // Runs `request`, which answers by acting, so going ahead is its
-    // success; a refusal is answered with its reply.
-    private func answer(_ request: () async throws(Refusal) -> Void) async -> SessionEnd? {
+    // success; a refusal is answered with its reply, about `key`.
+    private func answer(
+        keyedTo key: ErrorKey, _ request: () async throws(Refusal) -> Void
+    ) async -> SessionEnd? {
         do throws(Refusal) {
             try await request()
             await state.requestSucceeded()
             return nil
         } catch {
-            return await reply(.error(error.reply))
+            return await reply(.error(error.reply.keyed(key)))
         }
     }
 
@@ -300,14 +327,15 @@ public final class AppSession: Sendable {
     }
 
     // An answer that isn't an error is a success. A refusal because setup
-    // isn't finished is noted, so setup can ask for what it lacks.
+    // isn't finished, whatever it names, is noted, so setup can ask for
+    // what it lacks.
     private func note(_ answer: Message) async {
         guard case .error(let refusal) = answer else {
             await state.requestSucceeded()
             return
         }
 
-        if refusal == SessionReplies.setupNeeded {
+        if refusal.unkeyed == SessionReplies.setupNeeded {
             await gate.noteRefusal()
         }
     }

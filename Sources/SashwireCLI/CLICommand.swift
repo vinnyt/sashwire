@@ -68,7 +68,7 @@ public enum CLICommand: Equatable, Sendable {
         }
     }
 
-    /// One-line version text, e.g. `sashwire 0.1.0-dev (protocol 1)`.
+    /// One-line version text, e.g. `sashwire 0.1.0-dev (protocol 2)`.
     public static var versionBanner: String {
         "sashwire \(SashwireVersion.release) (protocol \(SashwireVersion.protocolVersion))"
     }

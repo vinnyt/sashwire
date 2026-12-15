@@ -42,7 +42,8 @@ struct AppSessionTests {
     @Test("a peer outside an SSH session is told why, then closed without being read")
     func deniedPeerGetsReason() async {
         let rig = Rig(
-            [.listRequest], verifier: .facts(Self.localFacts), sleeper: FakePollSleeper(.immediate))
+            [.listRequest(1)], verifier: .facts(Self.localFacts),
+            sleeper: FakePollSleeper(.immediate))
 
         await rig.session.run()
 
@@ -56,7 +57,7 @@ struct AppSessionTests {
 
     @Test("a peer whose facts can't be gathered is denied as unverifiable")
     func unverifiablePeerDenied() async {
-        let rig = Rig([.listRequest], verifier: .failure, sleeper: FakePollSleeper(.immediate))
+        let rig = Rig([.listRequest(1)], verifier: .failure, sleeper: FakePollSleeper(.immediate))
 
         await rig.session.run()
 
@@ -78,7 +79,7 @@ struct AppSessionTests {
 
     @Test("a hello that can't be sent ends the session as an I/O error")
     func helloSendFailure() async {
-        let connection = FakeConnection(Rig.opening([.listRequest]), sending: .failsAfter(0))
+        let connection = FakeConnection(Rig.opening([.listRequest(1)]), sending: .failsAfter(0))
         let rig = Rig(connection: connection)
 
         await rig.session.run()
@@ -92,13 +93,24 @@ struct AppSessionTests {
 
     @Test("a list request gets the listable apps and windows")
     func listReplies() async {
-        let rig = Rig([.listRequest])
+        let rig = Rig([.listRequest(1)])
 
         await rig.session.run()
 
         let apps = CatalogFilter.apps(
             from: [Fixtures.w42], excludingBundleID: "org.vinnyt.sashwire")
-        #expect(rig.connection.sent == [.hello(.current), .listReply(apps)])
+        #expect(rig.connection.sent == [.hello(.current), .listReply(1, apps)])
+    }
+
+    @Test("every answer names the request it answers", arguments: [RequestID(0), 7, .largest])
+    func answersEcho(id: RequestID) async {
+        let rig = Rig([.listRequest(id), .appsRequest(id)])
+
+        await rig.session.run()
+
+        let apps = CatalogFilter.apps(from: [Fixtures.w42], excludingBundleID: Fixtures.ownBundleID)
+        #expect(
+            rig.connection.sent == [.hello(.current), .listReply(id, apps), .appsReply(id, [])])
     }
 
     @Test(
@@ -113,16 +125,16 @@ struct AppSessionTests {
         ]
     )
     func listCatalogFailure(error: CatalogError, reply: ErrorReply) async {
-        let rig = Rig([.listRequest], catalog: FakeCatalog(failure: error))
+        let rig = Rig([.listRequest(1)], catalog: FakeCatalog(failure: error))
 
         await rig.session.run()
 
-        #expect(rig.connection.sent == [.hello(.current), .error(reply)])
+        #expect(rig.connection.sent == [.hello(.current), .error(reply.keyed(.request(1)))])
     }
 
     @Test("a reply that can't be sent ends the session as an I/O error")
     func replySendFailure() async {
-        let script = Rig.opening([.listRequest, .listRequest])
+        let script = Rig.opening([.listRequest(1), .listRequest(2)])
         let rig = Rig(connection: FakeConnection(script, sending: .failsAfter(1)))
 
         await rig.session.run()
@@ -144,7 +156,10 @@ struct AppSessionTests {
 
         await rig.session.run()
 
-        #expect(rig.connection.sent == [.hello(.current), .error(Self.setupNeeded)])
+        #expect(
+            rig.connection.sent == [
+                .hello(.current), .error(Self.setupNeeded.keyed(missingAt.key)),
+            ])
         #expect(rig.log.events.filter { $0 == .permissionMissing(.screenRecording) }.count == 1)
     }
 
@@ -152,7 +167,7 @@ struct AppSessionTests {
     // it even when the CLI is already gone.
     @Test("a Screen Recording refusal that can't be sent is still logged")
     func unsentRefusalReported() async {
-        let connection = FakeConnection(Rig.opening([.listRequest]), sending: .failsAfter(1))
+        let connection = FakeConnection(Rig.opening([.listRequest(1)]), sending: .failsAfter(1))
         let rig = Rig(connection: connection, screenRecording: .denied)
 
         await rig.session.run()
@@ -171,7 +186,7 @@ struct AppSessionTests {
                 Message.show(PaneSize(windowID: 99, pixelWidth: 800, pixelHeight: 460)),
                 FakeCatalog([Fixtures.w42])
             ),
-            (.listRequest, FakeCatalog(failure: .failed)),
+            (.listRequest(1), FakeCatalog(failure: .failed)),
         ]
     )
     func otherErrorsNotReported(request: Message, catalog: FakeCatalog) async {
@@ -188,38 +203,41 @@ struct AppSessionTests {
     @Test(
         "a request this version doesn't serve is refused and the session goes on",
         arguments: [
-            Message.menuRequest(windowID: 42),
-            .menuPress(MenuPress(windowID: 42, index: 0)),
+            (Message.menuRequest(1, windowID: 42), ErrorKey.request(1)),
+            (.menuPress(MenuPress(windowID: 42, index: 0)), .window(42)),
         ]
     )
-    func unsupportedRequest(request: Message) async {
-        let rig = Rig([request, .listRequest])
+    func unsupportedRequest(request: Message, key: ErrorKey) async {
+        let rig = Rig([request, .listRequest(2)])
 
         await rig.session.run()
 
         let apps = CatalogFilter.apps(from: [Fixtures.w42], excludingBundleID: Fixtures.ownBundleID)
         #expect(
-            rig.connection.sent == [.hello(.current), .error(Self.unsupported), .listReply(apps)])
+            rig.connection.sent == [
+                .hello(.current), .error(Self.unsupported.keyed(key)), .listReply(2, apps),
+            ])
     }
 
     @Test(
         "a message only the app sends ends the session as a protocol error",
         arguments: [
-            Message.listReply([]),
-            .appsReply([]),
+            Message.listReply(1, []),
+            .appsReply(1, []),
             .launchReply(
+                1,
                 AppEntry(
                     pid: 7, bundleID: "com.apple.Notes", name: "Notes",
                     windows: [WindowEntry(id: 9, title: "", width: 600, height: 400)])),
             .frame(Rig.frame(1)),
             .status(
                 Status(remoteViewing: .allowed, screenRecording: .granted, accessibility: .denied)),
-            .menuReply(MenuReply(windowID: 42, entries: [])),
+            .menuReply(1, MenuReply(windowID: 42, entries: [])),
             .error(ErrorReply(code: .internal, message: "no")),
         ]
     )
     func serverOnlyMessageEndsSession(message: Message) async {
-        let rig = Rig([message, .listRequest])
+        let rig = Rig([message, .listRequest(1)])
 
         await rig.session.run()
 
@@ -231,17 +249,17 @@ struct AppSessionTests {
     @Test(
         "a CLI of another protocol version is closed",
         arguments: [
-            FakeConnection.Incoming.failure(WireError.versionMismatch(peer: 2)),
-            .message(.hello(Hello(version: 2, release: "9.0.0"))),
+            FakeConnection.Incoming.failure(WireError.versionMismatch(peer: 1)),
+            .message(.hello(Hello(version: 1, release: "9.0.0"))),
         ]
     )
     func versionMismatchCloses(hello: FakeConnection.Incoming) async {
-        let connection = FakeConnection([hello, .message(.listRequest)])
+        let connection = FakeConnection([hello, .message(.listRequest(1))])
         let rig = Rig(connection: connection)
 
         await rig.session.run()
 
-        #expect(rig.log.events == [.started, .ended(.versionMismatch(peer: 2))])
+        #expect(rig.log.events == [.started, .ended(.versionMismatch(peer: 1))])
         #expect(rig.connection.sent == [.hello(.current)])
         #expect(rig.connection.closeCount == 1)
     }
@@ -249,7 +267,7 @@ struct AppSessionTests {
     @Test(
         "a CLI that breaks the handshake or the framing ends the session as a protocol error",
         arguments: [
-            [Message.listRequest].map(FakeConnection.Incoming.message),
+            [Message.listRequest(1)].map(FakeConnection.Incoming.message),
             Rig.opening([.hello(.current)]),
             Rig.opening([]) + [.failure(WireError.malformed(.show))],
             [.failure(WireError.handshakeRequired)],
@@ -283,7 +301,10 @@ struct AppSessionTests {
         let secret = "SECRET\u{1B}]52;c;"
         let window = Fixtures.window(id: 42, appName: secret + "app", title: secret + "title")
         let shown = Rig(
-            [.clientInfo(ClientInfo(sshClient: secret + "client")), .listRequest, .show(Rig.pane)],
+            [
+                .clientInfo(ClientInfo(sshClient: secret + "client")), .listRequest(1),
+                .show(Rig.pane),
+            ],
             then: .staysOpen, catalog: FakeCatalog([window]))
         let denied = Rig(
             verifier: .facts(
@@ -311,15 +332,25 @@ extension AppSessionTests {
     enum MissingAt: CaseIterable, Sendable {
         case listPermission, showPermission, listCatalog, showCatalog, showReader, showCapture
 
+        // What the refusal names: list request 1, or window 42 for a show.
+        var key: ErrorKey {
+            switch self {
+            case .listPermission, .listCatalog:
+                .request(1)
+            case .showPermission, .showCatalog, .showReader, .showCapture:
+                .window(42)
+            }
+        }
+
         // A session whose one request is refused at this check.
         func rig() -> Rig {
             switch self {
             case .listPermission:
-                Rig([.listRequest], screenRecording: .denied)
+                Rig([.listRequest(1)], screenRecording: .denied)
             case .showPermission:
                 Rig([.show(Rig.pane)], screenRecording: .denied)
             case .listCatalog:
-                Rig([.listRequest], catalog: FakeCatalog(failure: .permissionMissing))
+                Rig([.listRequest(1)], catalog: FakeCatalog(failure: .permissionMissing))
             case .showCatalog:
                 Rig([.show(Rig.pane)], catalog: FakeCatalog(failure: .permissionMissing))
             case .showReader:

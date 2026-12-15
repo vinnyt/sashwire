@@ -130,7 +130,7 @@ extension AppSessionTests {
             let reply = ErrorReply(
                 code: .notAllowed,
                 message: "Remote viewing is turned off in Sashwire's menu on the Mac.")
-            #expect(rig.connection.sent == [.hello(.current), .error(reply)])
+            #expect(rig.connection.sent == [.hello(.current), .error(reply.keyed(.window(42)))])
             #expect(rig.capture.started.isEmpty)
         }
 
@@ -151,7 +151,7 @@ extension AppSessionTests {
             let reply = ErrorReply(
                 code: .notAllowed,
                 message: "Remote viewing is turned off in Sashwire's menu on the Mac.")
-            #expect(rig.connection.sent == [.hello(.current), .error(reply)])
+            #expect(rig.connection.sent == [.hello(.current), .error(reply.keyed(.window(42)))])
             #expect(rig.capture.started.isEmpty)
         }
 
@@ -164,7 +164,7 @@ extension AppSessionTests {
 
             let reply = ErrorReply(
                 code: .noSuchWindow, message: "No window with id 99 is on screen.")
-            #expect(rig.connection.sent == [.hello(.current), .error(reply)])
+            #expect(rig.connection.sent == [.hello(.current), .error(reply.keyed(.window(99)))])
         }
 
         @Test("show of a window the list leaves out is refused like an unknown one")
@@ -177,7 +177,7 @@ extension AppSessionTests {
 
             let reply = ErrorReply(
                 code: .noSuchWindow, message: "No window with id 50 is on screen.")
-            #expect(rig.connection.sent == [.hello(.current), .error(reply)])
+            #expect(rig.connection.sent == [.hello(.current), .error(reply.keyed(.window(50)))])
             #expect(rig.capture.started.isEmpty)
         }
 
@@ -193,7 +193,10 @@ extension AppSessionTests {
 
             await rig.session.run()
 
-            #expect(rig.connection.sent == [.hello(.current), .error(Self.emptyPane)])
+            #expect(
+                rig.connection.sent == [
+                    .hello(.current), .error(Self.emptyPane.keyed(.window(42))),
+                ])
             #expect(rig.catalog.callCount == 0)
         }
 
@@ -203,7 +206,9 @@ extension AppSessionTests {
             let rig = Rig([.show(Rig.pane), .show(empty)], then: .staysOpen)
             async let served: Void = rig.session.run()
 
-            await rig.connection.waitForSent { $0.contains(.error(Self.emptyPane)) }
+            await rig.connection.waitForSent {
+                $0.contains(.error(Self.emptyPane.keyed(.window(42))))
+            }
 
             #expect(rig.capture.started.count == 1)
             #expect(try rig.firstStart().stream.stopCount == 0)
@@ -229,7 +234,7 @@ extension AppSessionTests {
 
             await rig.session.run()
 
-            #expect(rig.connection.sent == [.hello(.current), .error(reply)])
+            #expect(rig.connection.sent == [.hello(.current), .error(reply.keyed(.window(42)))])
         }
 
         @Test(
@@ -254,7 +259,7 @@ extension AppSessionTests {
 
             await rig.session.run()
 
-            #expect(rig.connection.sent == [.hello(.current), .error(reply)])
+            #expect(rig.connection.sent == [.hello(.current), .error(reply.keyed(.window(42)))])
             #expect(rig.capture.started.isEmpty)
         }
 
@@ -277,7 +282,7 @@ extension AppSessionTests {
             // A refusal for the missing permission is logged, for setup.
             let reported: [SessionEvent] =
                 error == .permissionMissing ? [.permissionMissing(.screenRecording)] : []
-            #expect(rig.connection.sent == [.hello(.current), .error(reply)])
+            #expect(rig.connection.sent == [.hello(.current), .error(reply.keyed(.window(42)))])
             #expect(await rig.registry.current().isEmpty)
             #expect(rig.log.events == [.started] + reported + [.ended(.peerClosed)])
         }

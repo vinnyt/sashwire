@@ -53,7 +53,7 @@ struct PickerFlowTests {
         async let outcome = rig.run()
         await rig.open()
 
-        rig.link.push(.listReply(Self.apps))
+        rig.link.push(.listReply(1, Self.apps))
         await rig.terminal.waitForWrites(4)
         rig.terminal.type("\u{3}")
 
@@ -69,7 +69,7 @@ struct PickerFlowTests {
         let rig = Rig()
         async let outcome = rig.run()
         await rig.open()
-        rig.link.push(.listReply(Self.apps))
+        rig.link.push(.listReply(1, Self.apps))
         await rig.terminal.waitForWrites(4)
 
         rig.terminal.type("groc")
@@ -116,7 +116,7 @@ struct PickerFlowTests {
         await Self.loop(flow, &state)
 
         await fake.waitForAttempted { !$0.isEmpty }
-        #expect(fake.attempted == [.listRequest])
+        #expect(fake.attempted == [.listRequest(1)])
         #expect(await state.sender.waitingCount == 0)
         await fake.close()
     }
@@ -129,9 +129,9 @@ struct PickerFlowTests {
         var state = start
         try await flow.enterWindowList(&state)
 
-        await state.inbox.post(.server(.error(Self.refusal)))
+        await state.inbox.post(.server(.error(Self.refusal.keyed(.request(1)))))
         await state.inbox.post(.tick(state.tickToken))
-        await state.inbox.post(.server(.listReply(Self.apps)))
+        await state.inbox.post(.server(.listReply(2, Self.apps)))
         await state.inbox.post(.inputClosed)
         await Self.loop(flow, &state)
 
@@ -159,7 +159,7 @@ struct PickerFlowTests {
         #expect(await outcome == ShowRig.quit)
         #expect(rig.writtenText.last == quit.leave)
         #expect(rig.terminal.restoreCount == 1)
-        #expect(!rig.link.sent.contains(.listRequest))
+        #expect(Rig.listRequests(rig.link.sent) == 0)
     }
 
     @Test("a resize redraws the picker")
@@ -170,7 +170,7 @@ struct PickerFlowTests {
         let rig = Rig()
         async let outcome = rig.run()
         await rig.open()
-        rig.link.push(.listReply(apps))
+        rig.link.push(.listReply(1, apps))
         await rig.terminal.waitForWrites(4)
         // End: the last row, Launch…, scrolled to.
         rig.terminal.type("\u{1B}[F")
@@ -201,7 +201,7 @@ struct PickerFlowTests {
 
         #expect(await outcome == ShowRig.failure(CLIFailure.terminalTooSmall.message))
         #expect(rig.writtenText == [ShowFlowEntryTests.probe])
-        #expect(!rig.link.attempted.contains(.listRequest))
+        #expect(Rig.listRequests(rig.link.attempted) == 0)
         #expect(rig.terminal.restoreCount == 1)
     }
 

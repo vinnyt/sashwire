@@ -28,7 +28,9 @@ extension AppSessionTests {
                     Fixtures.postedKey(.down, 0, "a"), Fixtures.postedKey(.up, 0),
                 ])
             #expect(
-                rig.connection.sent == [.hello(.current), .error(SessionReplies.remoteViewingOff)])
+                rig.connection.sent == [
+                    .hello(.current), .error(SessionReplies.remoteViewingOff.keyed(.window(42))),
+                ])
             rig.connection.hangUp()
             await served
         }

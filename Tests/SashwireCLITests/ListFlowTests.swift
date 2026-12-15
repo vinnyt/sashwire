@@ -25,20 +25,22 @@ struct ListFlowTests {
 
     @Test("the app's windows are printed one per line, and the link is closed")
     func printsWindows() async {
-        let reply = Message.listReply([AppFixtures.safari, AppFixtures.notes(7, "Groceries")])
+        let reply = Message.listReply(1, [AppFixtures.safari, AppFixtures.notes(7, "Groceries")])
 
         let (outcome, link) = await Self.list([.message(.hello(.current)), .message(reply)])
 
         #expect(outcome.exitCode == .success)
         #expect(outcome.standardOutput == "42\tSafari\tGitHub\n7\tNotes\tGroceries\n")
         #expect(outcome.standardError.isEmpty)
-        #expect(link.sent == [.hello(.current), .listRequest])
+        #expect(link.sent == [.hello(.current), .listRequest(1)])
         #expect(link.closeCount == 1)
     }
 
     @Test("no windows print nothing and succeed")
     func noWindowsPrintNothing() async {
-        let (outcome, _) = await Self.list([.message(.hello(.current)), .message(.listReply([]))])
+        let (outcome, _) = await Self.list([
+            .message(.hello(.current)), .message(.listReply(1, [])),
+        ])
 
         #expect(outcome == CLIOutcome(exitCode: .success, standardOutput: "", standardError: ""))
     }
@@ -64,7 +66,7 @@ struct ListFlowTests {
 
         #expect(outcome.exitCode == .failure)
         #expect(outcome.standardError == "sashwire: \(Self.sshRefusal)\n")
-        #expect(link.attempted == [.hello(.current), .listRequest])
+        #expect(link.attempted == [.hello(.current), .listRequest(1)])
     }
 
     @Test("the app's reason reaches the terminal inert")
@@ -78,12 +80,12 @@ struct ListFlowTests {
 
     @Test("a newer app asks for a newer sashwire")
     func newerApp() async {
-        let (outcome, link) = await Self.list([.failure(WireError.versionMismatch(peer: 2))])
+        let (outcome, link) = await Self.list([.failure(WireError.versionMismatch(peer: 3))])
 
         #expect(outcome.exitCode == .failure)
         #expect(
             outcome.standardError
-                == "sashwire: this sashwire is older than Sashwire.app (protocol 1 vs 2). "
+                == "sashwire: this sashwire is older than Sashwire.app (protocol 2 vs 3). "
                 + "Use Sashwire.app/Contents/Helpers/sashwire or reinstall the command-line tool.\n"
         )
         #expect(link.closeCount == 1)
@@ -91,12 +93,12 @@ struct ListFlowTests {
 
     @Test("an older app is to be reopened")
     func olderApp() async {
-        let (outcome, _) = await Self.list([.failure(WireError.versionMismatch(peer: 0))])
+        let (outcome, _) = await Self.list([.failure(WireError.versionMismatch(peer: 1))])
 
         #expect(outcome.exitCode == .failure)
         #expect(
             outcome.standardError
-                == "sashwire: Sashwire.app is older than this sashwire (protocol 0 vs 1). "
+                == "sashwire: Sashwire.app is older than this sashwire (protocol 1 vs 2). "
                 + "Quit Sashwire.app and open it again.\n"
         )
     }
@@ -122,12 +124,12 @@ struct ListFlowTests {
         async let outcome = ListFlow(environment: environment).run()
 
         await answerTimer.waitForParks(2)
-        await link.waitForSent { $0 == [.hello(.current), .listRequest] }
+        await link.waitForSent { $0 == [.hello(.current), .listRequest(1)] }
         answerTimer.advance()
 
         #expect(await outcome == CLIRunner.outcome(for: .noAnswer))
         #expect(answerTimer.recorded == [AnswerLimit.duration, AnswerLimit.duration])
-        #expect(link.sent == [.hello(.current), .listRequest])
+        #expect(link.sent == [.hello(.current), .listRequest(1)])
         #expect(link.closeCount == 1)
     }
 
@@ -172,7 +174,7 @@ struct ListFlowTests {
 
     @Test("a listener that isn't Sashwire.app is refused before anything is sent")
     func untrustedServer() async {
-        let link = FakeLink([.message(.hello(.current)), .message(.listReply([]))])
+        let link = FakeLink([.message(.hello(.current)), .message(.listReply(1, []))])
         let impostor = FakeServerPeer.reading(
             token: 1,
             ServerFacts(

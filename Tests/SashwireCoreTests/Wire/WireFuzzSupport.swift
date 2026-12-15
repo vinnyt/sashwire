@@ -146,14 +146,14 @@ private func strings(in value: Any) -> [String] {
 
 private func countBreaches(_ message: Message) -> [String] {
     switch message {
-    case .listReply(let apps):
+    case .listReply(_, let apps):
         let windows = apps.reduce(0) { $0 + $1.windows.count }
         return breach(windows, 0...WireLimits.maxListWindows, "windows")
-    case .launchReply(let app):
+    case .launchReply(_, let app):
         return breach(app.windows.count, 1...WireLimits.maxListWindows, "windows")
-    case .appsReply(let apps):
+    case .appsReply(_, let apps):
         return breach(apps.count, 0...WireLimits.maxInstalledApps, "apps")
-    case .menuReply(let reply):
+    case .menuReply(_, let reply):
         let deepest = reply.entries.map { Int($0.level) }.max() ?? 0
         return breach(reply.entries.count, 0...WireLimits.maxMenuEntries, "menu entries")
             + breach(deepest, 0...WireLimits.maxMenuLevel, "as the deepest menu level")
@@ -198,8 +198,8 @@ private func frameBreaches(_ frame: Frame) -> [String] {
 // `["<count> <what>"]` when `count` is outside `allowed`; otherwise empty.
 // MARK: - Unchecked bytes
 
-// `message` as a peer could send it, without the encoder's checks. Only
-// for hello, frames and JSON bodies; body-less types have nothing to check.
+// `message` as a peer could send it, without the encoder's checks: hello,
+// a frame or a JSON body, which every other type has.
 func uncheckedBytes(_ message: Message) throws -> Data {
     switch message {
     case .hello(let hello):

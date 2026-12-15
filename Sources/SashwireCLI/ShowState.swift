@@ -84,8 +84,7 @@ struct ShowState {
     /// commands. The session makes it for the input modes the probe found.
     var keys = PickerKeys(modes: InputModes(keyboard: .legacy, mouse: .cells))
 
-    /// The requests that wait for the app's answer, and what the session
-    /// holds back while a launch waits.
+    /// The requests that wait for the app's answer, by id.
     var requests = PickerRequests()
 
     /// Posts `.tick(tickToken)` every `WindowPicker.refreshInterval` while

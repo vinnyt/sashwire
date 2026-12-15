@@ -148,13 +148,13 @@ private let countEdges = [
     ),
     LimitEdge(
         "windows of a launched app",
-        .launchReply(app(windows: windows(WireLimits.maxListWindows))),
-        .launchReply(app(windows: windows(WireLimits.maxListWindows + 1)))
+        .launchReply(1, app(windows: windows(WireLimits.maxListWindows))),
+        .launchReply(1, app(windows: windows(WireLimits.maxListWindows + 1)))
     ),
     LimitEdge(
         "installed apps",
-        .appsReply(installed(WireLimits.maxInstalledApps)),
-        .appsReply(installed(WireLimits.maxInstalledApps + 1))
+        .appsReply(1, installed(WireLimits.maxInstalledApps)),
+        .appsReply(1, installed(WireLimits.maxInstalledApps + 1))
     ),
     LimitEdge(
         "menu entries",
@@ -180,17 +180,17 @@ private let stringEdges = stringFields.map { label, make in
 // Every string field, each in a message that is valid apart from it.
 private let stringFields: [(String, @Sendable (String) -> Message)] = [
     ("hello release", { .hello(Hello(version: SashwireVersion.protocolVersion, release: $0)) }),
-    ("listed app bundle ID", { .listReply([app(bundleID: $0)]) }),
-    ("listed app name", { .listReply([app(name: $0)]) }),
-    ("listed window title", { .listReply([app(windows: [window(title: $0)])]) }),
-    ("launch bundle ID", { .launch(target(bundleID: $0)) }),
-    ("launch file name", { .launch(target(fileName: $0)) }),
-    ("launched app bundle ID", { .launchReply(app(bundleID: $0, windows: windows(1))) }),
-    ("launched app name", { .launchReply(app(name: $0, windows: windows(1))) }),
-    ("launched window title", { .launchReply(app(windows: [window(title: $0)])) }),
-    ("installed app bundle ID", { .appsReply([installedApp(bundleID: $0)]) }),
-    ("installed app name", { .appsReply([installedApp(name: $0)]) }),
-    ("installed app file name", { .appsReply([installedApp(fileName: $0)]) }),
+    ("listed app bundle ID", { .listReply(1, [app(bundleID: $0)]) }),
+    ("listed app name", { .listReply(1, [app(name: $0)]) }),
+    ("listed window title", { .listReply(1, [app(windows: [window(title: $0)])]) }),
+    ("launch bundle ID", { .launch(1, target(bundleID: $0)) }),
+    ("launch file name", { .launch(1, target(fileName: $0)) }),
+    ("launched app bundle ID", { .launchReply(1, app(bundleID: $0, windows: windows(1))) }),
+    ("launched app name", { .launchReply(1, app(name: $0, windows: windows(1))) }),
+    ("launched window title", { .launchReply(1, app(windows: [window(title: $0)])) }),
+    ("installed app bundle ID", { .appsReply(1, [installedApp(bundleID: $0)]) }),
+    ("installed app name", { .appsReply(1, [installedApp(name: $0)]) }),
+    ("installed app file name", { .appsReply(1, [installedApp(fileName: $0)]) }),
     (
         "key text",
         { .input(.key(KeyEvent(windowID: 1, keyCode: nil, text: $0, modifiers: [], phase: .down))) }
@@ -199,6 +199,7 @@ private let stringFields: [(String, @Sendable (String) -> Message)] = [
         "menu title",
         {
             .menuReply(
+                1,
                 MenuReply(windowID: 1, entries: [MenuEntry(level: 0, title: $0, isEnabled: true)]))
         }
     ),
@@ -226,7 +227,7 @@ private func frame(width: UInt32 = 4, height: UInt32 = 2, rects: Int = 0) -> Mes
 // A list of two apps with `windows` windows between them.
 private func list(windows count: Int) -> Message {
     let half = count / 2
-    return .listReply([app(windows: windows(half)), app(windows: windows(count - half))])
+    return .listReply(1, [app(windows: windows(half)), app(windows: windows(count - half))])
 }
 
 private func app(
@@ -265,5 +266,5 @@ private func installed(_ count: Int) -> [InstalledApp] {
 
 private func menu(levels: [UInt8]) -> Message {
     let entries = levels.map { MenuEntry(level: $0, title: "Item", isEnabled: true) }
-    return .menuReply(MenuReply(windowID: 1, entries: entries))
+    return .menuReply(1, MenuReply(windowID: 1, entries: entries))
 }

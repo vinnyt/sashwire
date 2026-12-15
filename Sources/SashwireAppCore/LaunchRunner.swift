@@ -40,13 +40,13 @@ struct LaunchRunner: Sendable {
         self.dependencies = dependencies
     }
 
-    // Launches `target`; the answer, or nil once the launch is cancelled
-    // (the session is ending). Cancellation is checked after the scan,
-    // after the open and at each wait for a window. A cancellation that
-    // lands just after a check can still start the open or the first
-    // catalog read, but nothing after it; the session, ending, sends no
-    // answer then.
-    func run(_ target: LaunchTarget) async -> Message? {
+    // Launches `target`; the answer to request `id`, whose errors name
+    // `id`, or nil once the launch is cancelled (the session is ending).
+    // Cancellation is checked after the scan, after the open and at each
+    // wait for a window. A cancellation that lands just after a check can
+    // still start the open or the first catalog read, but nothing after
+    // it; the session, ending, sends no answer then.
+    func run(_ target: LaunchTarget, answering id: RequestID) async -> Message? {
         let scan = await dependencies.launching.scanner.bundles()
         guard !Task.isCancelled else {
             return nil
@@ -56,7 +56,7 @@ struct LaunchRunner: Sendable {
             let bundle = InstalledAppList.bundle(
                 for: target, in: scan, excludingBundleID: dependencies.ownBundleID)
         else {
-            return .error(SessionReplies.noSuchApp)
+            return .error(SessionReplies.noSuchApp.keyed(.request(id)))
         }
 
         let name = InstalledAppList.name(of: bundle)
@@ -66,10 +66,10 @@ struct LaunchRunner: Sendable {
         }
 
         guard case .started(let pid) = opening else {
-            return .error(SessionReplies.couldNotStart(name))
+            return .error(SessionReplies.couldNotStart(name).keyed(.request(id)))
         }
 
-        return await waitForWindow(of: pid, named: name)
+        return await waitForWindow(of: pid, named: name, answering: id)
     }
 
     // Opens `bundle`, giving up after `openLimit`.
@@ -122,11 +122,14 @@ struct LaunchRunner: Sendable {
         }
     }
 
-    // `.launchReply` once process `pid` has a window in the list, checked
-    // at once and after each of up to `checkLimit` waits; after the last
-    // check, `noWindowYet`. Nil when a wait is cancelled. A sleeper that
-    // fails otherwise can't time the wait, which ends then as if used up.
-    private func waitForWindow(of pid: Int32, named name: String) async -> Message? {
+    // `.launchReply` to request `id` once process `pid` has a window in
+    // the list, checked at once and after each of up to `checkLimit`
+    // waits; after the last check, `noWindowYet`. Nil when a wait is
+    // cancelled. A sleeper that fails otherwise can't time the wait, which
+    // ends then as if used up.
+    private func waitForWindow(
+        of pid: Int32, named name: String, answering id: RequestID
+    ) async -> Message? {
         for check in 0...Self.checkLimit {
             if check > 0 {
                 do {
@@ -134,16 +137,21 @@ struct LaunchRunner: Sendable {
                 } catch is CancellationError {
                     return nil
                 } catch {
-                    return Task.isCancelled ? nil : .error(SessionReplies.noWindowYet(name))
+                    return Task.isCancelled ? nil : Self.noWindowYet(name, answering: id)
                 }
             }
 
             if let entry = await listedEntry(of: pid) {
-                return .launchReply(entry)
+                return .launchReply(id, entry)
             }
         }
 
-        return .error(SessionReplies.noWindowYet(name))
+        return Self.noWindowYet(name, answering: id)
+    }
+
+    // `noWindowYet` for app `name`, refusing request `id`.
+    private static func noWindowYet(_ name: String, answering id: RequestID) -> Message {
+        .error(SessionReplies.noWindowYet(name).keyed(.request(id)))
     }
 
     // Process `pid`'s entry as the window list gives it, if it has a

@@ -8,7 +8,7 @@ import Testing
 struct AnswerLimitTests {
     @Test("an answer in time is given, the limit's sleep is stopped and the link stays open")
     func answerInTime() async throws {
-        let link = FakeLink([.message(.listReply([]))])
+        let link = FakeLink([.message(.listReply(1, []))])
         let appLink = AppLink(link)
         let timer = FakeSleeper(.never)
 
@@ -16,7 +16,7 @@ struct AnswerLimitTests {
             () throws(CLIFailure) in try await appLink.reply()
         }
 
-        #expect(answer == .listReply([]))
+        #expect(answer == .listReply(1, []))
         #expect(timer.recorded == [AnswerLimit.duration])
         #expect(timer.cancelledCount == 1)
         #expect(link.closeCount == 0)
@@ -67,13 +67,13 @@ struct AnswerLimitTests {
             }
         }
 
-        await link.waitForAttempted { $0 == [.listRequest] }
+        await link.waitForAttempted { $0 == [.listRequest(1)] }
         timer.advance()
 
         await #expect(throws: CLIFailure.noAnswer) {
             try await answering.value
         }
-        #expect(link.attempted == [.listRequest])
+        #expect(link.attempted == [.listRequest(1)])
         #expect(link.sent.isEmpty)
     }
 }

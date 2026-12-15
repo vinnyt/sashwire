@@ -17,7 +17,7 @@ extension ShowFlowEntryTests {
         @Test("a show whose hello came from another process sends nothing and leaves the terminal")
         func otherWriterGetsNothing() async {
             let link = FakeLink([
-                .message(.hello(.current)), .message(.listReply([AppFixtures.safari])),
+                .message(.hello(.current)), .message(.listReply(1, [AppFixtures.safari])),
             ])
             let impostor = FakeServerPeer.reading(
                 token: 2, ServerFacts(uid: EnvironmentFixtures.userID, signature: .unsigned))

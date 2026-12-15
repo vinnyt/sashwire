@@ -15,14 +15,17 @@ extension AppSessionTests {
     // Uses `Input`'s points and presses.
     @Suite("App session: stopping from the menu", .timeLimit(.minutes(1)))
     struct StopAll {
-        static let stoppedAtMac = Message.error(SessionReplies.stoppedAtMac)
+        // What the CLI is told about window 42's share.
+        static let stoppedAtMac = Message.error(SessionReplies.stoppedAtMac.keyed(.window(42)))
 
-        static let windowClosed = Message.error(SessionReplies.windowClosed)
+        static let windowClosed = Message.error(SessionReplies.windowClosed.keyed(.window(42)))
 
-        static let remoteViewingOff = Message.error(SessionReplies.remoteViewingOff)
+        static let remoteViewingOff = Message.error(
+            SessionReplies.remoteViewingOff.keyed(.window(42)))
 
         // What the session lists: window 42.
         static let listReply = Message.listReply(
+            1,
             CatalogFilter.apps(from: [Fixtures.w42], excludingBundleID: Fixtures.ownBundleID))
 
         // The held key and button are released before the capture stops:
@@ -66,7 +69,7 @@ extension AppSessionTests {
 
         @Test("a share that already ended gets nothing from stopAll")
         func endedShareGetsNothing() async throws {
-            let rig = Rig([.show(Rig.pane), .listRequest], then: .staysOpen)
+            let rig = Rig([.show(Rig.pane), .listRequest(1)], then: .staysOpen)
             async let served: Void = rig.session.run()
             await rig.connection.waitForSent { $0.count == 2 }
 
@@ -83,7 +86,7 @@ extension AppSessionTests {
 
         @Test("the session can show again after a stop")
         func showsAgain() async throws {
-            let rig = Rig([.show(Rig.pane), .listRequest], then: .staysOpen)
+            let rig = Rig([.show(Rig.pane), .listRequest(1)], then: .staysOpen)
             async let served: Void = rig.session.run()
             await rig.connection.waitForSent { $0.count == 2 }
 
@@ -111,7 +114,7 @@ extension AppSessionTests {
             let stopper = StopWhenListed()
             let registry = ShareRegistry(onChange: stopper.changed)
             stopper.watch(registry)
-            let rig = Rig([.show(Rig.pane), .listRequest], then: .staysOpen, registry: registry)
+            let rig = Rig([.show(Rig.pane), .listRequest(1)], then: .staysOpen, registry: registry)
             async let served: Void = rig.session.run()
 
             await stopper.stopped()
@@ -142,7 +145,7 @@ extension AppSessionTests {
             let registry = ShareRegistry { _ in }
             let sharing = SharingSwitch(store: FakeSettings(), registry: registry)
             let rig = Rig(
-                [.show(Rig.pane), .listRequest], then: .staysOpen,
+                [.show(Rig.pane), .listRequest(1)], then: .staysOpen,
                 capture: FakeCapture(starts: .held), registry: registry, sharing: sharing)
             async let served: Void = rig.session.run()
             await rig.capture.waitForStartRequests(1)
@@ -169,8 +172,10 @@ extension AppSessionTests {
         @Test("stopAll stops every session's share")
         func stopsEverySession() async throws {
             let registry = ShareRegistry { _ in }
-            let first = Rig([.show(Rig.pane), .listRequest], then: .staysOpen, registry: registry)
-            let second = Rig([.show(Rig.pane), .listRequest], then: .staysOpen, registry: registry)
+            let first = Rig(
+                [.show(Rig.pane), .listRequest(1)], then: .staysOpen, registry: registry)
+            let second = Rig(
+                [.show(Rig.pane), .listRequest(1)], then: .staysOpen, registry: registry)
             async let firstServed: Void = first.session.run()
             async let secondServed: Void = second.session.run()
             await first.connection.waitForSent { $0.count == 2 }

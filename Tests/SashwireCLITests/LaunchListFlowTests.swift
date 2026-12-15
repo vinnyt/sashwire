@@ -33,9 +33,11 @@ struct LaunchListFlowTests {
             fileName: "Xcode.app"),
     ]
 
-    // What Enter on Notes sends.
-    static let launchNotes = Message.launch(
-        LaunchTarget(bundleID: "com.apple.Notes", folder: .system, fileName: "Notes.app"))
+    // What Enter on Notes sends, as the run's request `id`.
+    static func launchNotes(_ id: RequestID) -> Message {
+        .launch(
+            id, LaunchTarget(bundleID: "com.apple.Notes", folder: .system, fileName: "Notes.app"))
+    }
 
     // Notes once started, with windows 7 and 8.
     static let started = AppEntry(
@@ -76,8 +78,8 @@ struct LaunchListFlowTests {
         // list's answer comes first, as it was asked first; then a tick of
         // the window list's ticker, with nothing waiting.
         await Self.type(Self.enter, state)
-        await state.inbox.post(.server(.listReply(PickerFlowTests.apps)))
-        await state.inbox.post(.server(.appsReply(Self.installed)))
+        await state.inbox.post(.server(.listReply(1, PickerFlowTests.apps)))
+        await state.inbox.post(.server(.appsReply(2, Self.installed)))
         await state.inbox.post(.tick(windowTick))
         await state.inbox.post(.inputClosed)
         await PickerFlowTests.loop(flow, &state)
@@ -89,7 +91,7 @@ struct LaunchListFlowTests {
         #expect(pages[1].contains(LaunchPicker.reading))
         #expect(pages[2].contains(LaunchPicker.counts(2)))
         #expect(state.ticker == nil)
-        #expect(await Self.sent(fake, state) == [.listRequest, .appsRequest])
+        #expect(await Self.sent(fake, state) == [.listRequest(1), .appsRequest(2)])
         flow.stopTicker(&state)
     }
 
@@ -102,7 +104,7 @@ struct LaunchListFlowTests {
         try await Self.openListed(flow, &state)
 
         await Self.type(Self.enter, state)
-        await state.inbox.post(.server(.launchReply(Self.started)))
+        await state.inbox.post(.server(.launchReply(2, Self.started)))
         await state.inbox.post(.inputClosed)
         await PickerFlowTests.loop(flow, &state)
 
@@ -120,8 +122,9 @@ struct LaunchListFlowTests {
         #expect(writes[2].contains(LaunchPicker.starting("Notes")))
         #expect(
             await Self.sent(fake, state) == [
-                .appsRequest,
+                .appsRequest(1),
                 .launch(
+                    2,
                     LaunchTarget(
                         bundleID: "com.apple.Notes", folder: .system, fileName: "Notes.app")),
                 .show(Self.notesPane),
@@ -137,7 +140,7 @@ struct LaunchListFlowTests {
         try await Self.openListed(flow, &state)
 
         await Self.type(Self.enter, state)
-        await state.inbox.post(.server(.error(Self.failure)))
+        await state.inbox.post(.server(.error(Self.failure.keyed(.request(2)))))
         await state.inbox.post(.inputClosed)
         await PickerFlowTests.loop(flow, &state)
 
@@ -148,7 +151,7 @@ struct LaunchListFlowTests {
         #expect(page.contains(Self.failure.message))
         #expect(state.launcher?.status == .listed)
         #expect(state.shown == nil)
-        #expect(await Self.sent(fake, state) == [.appsRequest, Self.launchNotes])
+        #expect(await Self.sent(fake, state) == [.appsRequest(1), Self.launchNotes(2)])
     }
 
     @Test("Esc while starting goes back and the late reply is ignored")
@@ -161,7 +164,7 @@ struct LaunchListFlowTests {
 
         await Self.type(Self.enter, state)
         await Self.type(Self.escape, state)
-        await state.inbox.post(.server(.launchReply(Self.started)))
+        await state.inbox.post(.server(.launchReply(2, Self.started)))
         await state.inbox.post(.inputClosed)
         await PickerFlowTests.loop(flow, &state)
 
@@ -172,13 +175,14 @@ struct LaunchListFlowTests {
             Rig.screen(WindowPicker()),
         ]
         #expect(terminal.written == writes.map { Data($0.utf8) })
-        // The window list's request was held until the launch's answer.
-        #expect(await Self.sent(fake, state) == [.appsRequest, Self.launchNotes, .listRequest])
+        // The window list's request went out at once.
+        #expect(
+            await Self.sent(fake, state) == [.appsRequest(1), Self.launchNotes(2), .listRequest(3)])
         flow.stopTicker(&state)
     }
 
-    @Test("nothing else is sent while a launch waits")
-    func oneRequestAtATime() async throws {
+    @Test("the window list's request goes out while a launch waits")
+    func listSentWhileLaunchWaits() async throws {
         let fake = FakeLink([], then: .staysOpen)
         let terminal = FakeTerminal(.size(ShowRig.fullSize))
         let (flow, start) = Self.steps(over: fake, in: terminal)
@@ -196,21 +200,46 @@ struct LaunchListFlowTests {
         await state.inbox.post(.inputClosed)
         await PickerFlowTests.loop(flow, &state)
 
-        #expect(await Self.sent(fake, state) == [.appsRequest, Self.launchNotes])
+        #expect(
+            await Self.sent(fake, state) == [
+                .appsRequest(1), Self.launchNotes(2), .listRequest(3), .appsRequest(4),
+            ])
         let reopened = Data(Self.screen(LaunchPicker()).utf8)
         #expect(terminal.written.last == reopened)
 
-        // The launch's answer, an error the new list isn't waiting for:
-        // what was held goes out, oldest first.
-        await state.inbox.post(.server(.error(Self.failure)))
+        // The launch's answer, an error the new list isn't waiting for,
+        // sends nothing more; the tick asked nothing, as the window list's
+        // request waited.
+        await state.inbox.post(.server(.error(Self.failure.keyed(.request(2)))))
         await state.inbox.post(.inputClosed)
         await PickerFlowTests.loop(flow, &state)
 
         #expect(terminal.written.last == reopened)
         #expect(
             await Self.sent(fake, state) == [
-                .appsRequest, Self.launchNotes, .listRequest, .appsRequest,
+                .appsRequest(1), Self.launchNotes(2), .listRequest(3), .appsRequest(4),
             ])
+    }
+
+    @Test("the window list's ticker asks for the list while only an apps request waits")
+    func listTickBesideApps() async throws {
+        let fake = FakeLink([], then: .staysOpen)
+        let (flow, start) = Self.steps(over: fake, in: FakeTerminal(.size(ShowRig.fullSize)))
+        var state = start
+        try await flow.openLaunchList(&state)
+
+        // Esc before the apps come, the window list's answer, then a tick:
+        // only the apps request waits.
+        await Self.type(Self.escape, state)
+        await state.inbox.post(.server(.listReply(2, PickerFlowTests.apps)))
+        await state.inbox.post(.inputClosed)
+        await PickerFlowTests.loop(flow, &state)
+        await flow.handleTick(state.tickToken, &state)
+
+        #expect(state.requests.waits(.apps))
+        #expect(
+            await Self.sent(fake, state) == [.appsRequest(1), .listRequest(2), .listRequest(3)])
+        flow.stopTicker(&state)
     }
 
     // A session driven a step at a time over `fake`, drawing in
@@ -227,7 +256,7 @@ struct LaunchListFlowTests {
     // apps request sent and answered.
     static func openListed(_ flow: ShowFlow, _ state: inout ShowState) async throws {
         try await flow.openLaunchList(&state)
-        try await flow.handlePickerMessage(.appsReply(installed), &state)
+        try await flow.handleServerMessage(.appsReply(1, installed), &state)
     }
 
     // The page `launcher` draws on a terminal of `rows` rows by 80

@@ -47,6 +47,6 @@ struct WireClampTests {
         let window = WindowEntry(
             id: 1, title: WireLimits.clampedForWire(title), width: 1, height: 1)
         let app = AppEntry(pid: 1, bundleID: "com.example", name: "Example", windows: [window])
-        _ = try WireEncoder.encode(.listReply([app]))
+        _ = try WireEncoder.encode(.listReply(1, [app]))
     }
 }

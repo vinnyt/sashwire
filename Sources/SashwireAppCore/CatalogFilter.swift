@@ -74,9 +74,10 @@ public enum CatalogFilter {
     ///
     /// Strings are cut to `WireLimits.maxStringBytes` UTF-8 bytes, and
     /// further when needed so that `.listReply` of the result always fits
-    /// `WireLimits.maxControlBytes`, as the real encoder measures it:
-    /// titles first, evenly; app names and bundle IDs only if titles alone
-    /// can't make room. Windows are never dropped for size.
+    /// `WireLimits.maxControlBytes`, whatever request id it names, as the
+    /// real encoder measures it: titles first, evenly; app names and
+    /// bundle IDs only if titles alone can't make room. Windows are never
+    /// dropped for size.
     public static func apps(
         from catalog: [CatalogWindow],
         excludingBundleID ownBundleID: String

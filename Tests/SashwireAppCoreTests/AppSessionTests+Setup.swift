@@ -20,10 +20,22 @@ extension AppSessionTests {
 
         // The requests that serve windows.
         static let requests: [Message] = [
-            .listRequest, .show(Rig.pane), .appsRequest, .launch(Launch.notes),
+            .listRequest(1), .show(Rig.pane), .appsRequest(1), .launch(1, Launch.notes),
         ]
 
-        static let setupNeeded = Message.error(SessionReplies.setupNeeded)
+        // The refusal while setup is unfinished, naming `key`.
+        static func setupNeeded(_ key: ErrorKey) -> Message {
+            .error(SessionReplies.setupNeeded.keyed(key))
+        }
+
+        // What a refusal of `request`, a show or a request with id 1, names.
+        static func key(of request: Message) -> ErrorKey {
+            guard case .show(let pane) = request else {
+                return .request(1)
+            }
+
+            return .window(pane.windowID)
+        }
 
         // What a finished setup lists: window 42, and Notes installed.
         static let windows = CatalogFilter.apps(
@@ -55,7 +67,7 @@ extension AppSessionTests {
 
         // What a finished setup answers a list or apps request with.
         static func answer(to request: Message) -> Message {
-            request == .listRequest ? .listReply(windows) : .appsReply(apps)
+            request == .listRequest(1) ? .listReply(1, windows) : .appsReply(1, apps)
         }
 
         // MARK: - Refusing
@@ -68,7 +80,8 @@ extension AppSessionTests {
 
             await rig.session.run()
 
-            #expect(rig.connection.sent == [.hello(.current), Self.setupNeeded])
+            #expect(
+                rig.connection.sent == [.hello(.current), Self.setupNeeded(Self.key(of: request))])
             #expect(
                 rig.log.events == [.started, .permissionMissing(setup.asked), .ended(.peerClosed)])
             #expect(rig.catalog.callCount == 0)
@@ -81,7 +94,7 @@ extension AppSessionTests {
         @Test("a finished setup serves every request")
         func finishedServes() async {
             let rig = Self.rig(
-                [.listRequest, .appsRequest, .show(Rig.pane), .launch(Launch.notes)],
+                [.listRequest(1), .appsRequest(2), .show(Rig.pane), .launch(3, Launch.notes)],
                 then: .staysOpen)
             async let served: Void = rig.session.run()
 
@@ -91,7 +104,7 @@ extension AppSessionTests {
 
             #expect(
                 rig.connection.sent == [
-                    .hello(.current), .listReply(Self.windows), .appsReply(Self.apps),
+                    .hello(.current), .listReply(1, Self.windows), .appsReply(2, Self.apps),
                 ])
             #expect(rig.capture.started.map(\.windowID) == [42])
             #expect(rig.launcher.opened == [Fixtures.notesBundle.url])
@@ -105,14 +118,17 @@ extension AppSessionTests {
         // Viewing is a switch in the menu, not setup.
         @Test(
             "remote viewing off wins over setup for show and launch",
-            arguments: [Message.show(Rig.pane), .launch(Launch.notes)], unfinished)
+            arguments: [Message.show(Rig.pane), .launch(1, Launch.notes)], unfinished)
         func viewingOffFirst(request: Message, setup: UnfinishedSetup) async {
             let rig = Self.rig([request], denied: setup.denied, remoteViewing: .disallowed)
 
             await rig.session.run()
 
             #expect(
-                rig.connection.sent == [.hello(.current), .error(SessionReplies.remoteViewingOff)])
+                rig.connection.sent == [
+                    .hello(.current),
+                    .error(SessionReplies.remoteViewingOff.keyed(Self.key(of: request))),
+                ])
             #expect(rig.log.events == [.started, .ended(.peerClosed)])
             #expect(rig.catalog.callCount == 0)
             #expect(rig.capture.started.isEmpty)
@@ -124,7 +140,7 @@ extension AppSessionTests {
 
         @Test(
             "a permission granted between requests counts from the next request",
-            arguments: [Message.listRequest, .appsRequest], PermissionKind.allCases)
+            arguments: [Message.listRequest(1), .appsRequest(1)], PermissionKind.allCases)
         func grantCounts(request: Message, kind: PermissionKind) async {
             let rig = Self.rig([request], then: .staysOpen, denied: [kind])
             async let served: Void = rig.session.run()
@@ -138,13 +154,14 @@ extension AppSessionTests {
 
             #expect(
                 rig.connection.sent == [
-                    .hello(.current), Self.setupNeeded, Self.answer(to: request),
+                    .hello(.current), Self.setupNeeded(Self.key(of: request)),
+                    Self.answer(to: request),
                 ])
         }
 
         @Test(
             "a permission revoked between requests counts from the next request",
-            arguments: [Message.listRequest, .appsRequest], PermissionKind.allCases)
+            arguments: [Message.listRequest(1), .appsRequest(1)], PermissionKind.allCases)
         func revokeCounts(request: Message, kind: PermissionKind) async {
             let rig = Self.rig([request], then: .staysOpen)
             async let served: Void = rig.session.run()
@@ -158,7 +175,8 @@ extension AppSessionTests {
 
             #expect(
                 rig.connection.sent == [
-                    .hello(.current), Self.answer(to: request), Self.setupNeeded,
+                    .hello(.current), Self.answer(to: request),
+                    Self.setupNeeded(Self.key(of: request)),
                 ])
             #expect(rig.log.events == [.started, .permissionMissing(kind), .ended(.peerClosed)])
         }
@@ -170,24 +188,29 @@ extension AppSessionTests {
         @Test("a run of setup refusals brings setup forward once", arguments: unfinished)
         func forwardOncePerRun(setup: UnfinishedSetup) async {
             let rig = Self.rig(
-                [.listRequest, .show(Rig.pane), .appsRequest], then: .staysOpen,
+                [.listRequest(1), .show(Rig.pane), .appsRequest(2)], then: .staysOpen,
                 denied: setup.denied)
             async let served: Void = rig.session.run()
             await rig.connection.waitForSent { $0.count == 4 }
 
             Self.deny([], in: rig)
-            rig.connection.push(.listRequest)
+            rig.connection.push(.listRequest(3))
             await rig.connection.waitForSent { $0.count == 5 }
             Self.deny(setup.denied, in: rig)
-            rig.connection.push(.listRequest)
+            rig.connection.push(.listRequest(4))
             await rig.connection.waitForSent { $0.count == 6 }
             rig.connection.hangUp()
             await served
 
-            let refusals = Array(repeating: Self.setupNeeded, count: 3)
+            let refusals = [
+                Self.setupNeeded(.request(1)), Self.setupNeeded(.window(42)),
+                Self.setupNeeded(.request(2)),
+            ]
             #expect(
                 rig.connection.sent
-                    == [.hello(.current)] + refusals + [.listReply(Self.windows), Self.setupNeeded])
+                    == [.hello(.current)] + refusals + [
+                        .listReply(3, Self.windows), Self.setupNeeded(.request(4)),
+                    ])
             #expect(
                 rig.log.events == [
                     .started, .permissionMissing(setup.asked), .permissionMissing(setup.asked),
@@ -233,7 +256,7 @@ extension AppSessionTests {
             #expect(postedAtStop.elements == [held + released])
             #expect(postedAtRefusal == held + released)
             #expect(rig.poster.posted == held + released)
-            #expect(rig.connection.sent == [.hello(.current), Self.setupNeeded])
+            #expect(rig.connection.sent == [.hello(.current), Self.setupNeeded(.window(42))])
             #expect(try rig.firstStart().stream.stopCount == 1)
             #expect(
                 rig.log.events == [

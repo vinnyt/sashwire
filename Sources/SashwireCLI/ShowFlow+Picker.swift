@@ -5,8 +5,9 @@ import SashwireCore
 // app for, and the ticker that asks again.
 //
 //     enter: draw the page -> ask for the list -> start the ticker
-//     tick (no request waiting) -> ask for the list; in the launch list
-//         refused for setup, for the apps (ShowFlow+Launch)
+//     tick (no list request waiting) -> ask for the list; in the launch
+//         list refused for setup (no apps request waiting), for the apps
+//         (ShowFlow+Launch)
 //         (while a window is shown, the hint's ticker asks once its first
 //         frame came and no list request is out: ShowFlow+Switch)
 //     listReply -> list the windows, draw      error -> refusal, draw
@@ -116,54 +117,17 @@ extension ShowFlow {
         return []
     }
 
-    /// Acts on `message` from the app while the picker is up. Each reply
-    /// or error answers the oldest request waiting, and a launch's answer
-    /// sends what was held behind it (`takeAnswer(_:)`). The list is
-    /// listed, and drawn while the window list is up and the help isn't
-    /// (`drawPicker(_:)`). A list request's refusal replaces the window
-    /// rows with the app's message; the launch list's answers go to
-    /// `appsListed(_:_:)`, `launched(_:_:)` and
-    /// `launchRefused(_:answering:_:)`; an error with none waiting is
-    /// dropped. Other messages change nothing.
-    func handlePickerMessage(_ message: Message, _ state: inout ShowState) async throws(ShowEnd) {
-        switch message {
-        case .listReply(let apps):
-            _ = await takeAnswer(&state)
-            state.picker.listed(apps)
-        case .error(let reply):
-            let kind = await takeAnswer(&state)
-            guard kind == .list else {
-                try await launchRefused(reply, answering: kind, &state)
-                return
-            }
-
-            state.picker.refused(reply.message)
-        case .appsReply(let apps):
-            try await appsListed(apps, &state)
-            return
-        case .launchReply(let app):
-            try await launched(app, &state)
-            return
-        default:
-            return
-        }
-        guard state.launcher == nil else {
-            return
-        }
-
-        try await drawPicker(&state)
-    }
-
     /// Asks for the list again when `token` is the running ticker's: in
-    /// the picker when no request waits; while a window is shown, for the
-    /// new-window hint, once the window's first frame came and when no
-    /// list request waits or is held (`PickerRequests.asksForList`). In
-    /// the launch list it asks for the apps instead, while they are
-    /// refused and no request waits.
+    /// the picker when no list request waits; while a window is shown, for
+    /// the new-window hint, once the window's first frame came and when no
+    /// list request waits. In the launch list it asks for the apps instead,
+    /// while they are refused and no apps request waits. A launch waiting
+    /// stops none of them.
     /// Either way one list request waits at a time however slow the app
-    /// is. Before the first frame the app may still refuse the `show`,
-    /// and that refusal mustn't find a list request waiting to answer. A
-    /// tick of an earlier ticker is ignored.
+    /// is. Before the first frame the hint asks nothing: the app may still
+    /// refuse the `show`, and a list refused then is the picker's, from
+    /// before Enter (`listRefused(_:_:)`). A tick of an earlier ticker is
+    /// ignored.
     func handleTick(_ token: UInt64, _ state: inout ShowState) async {
         guard token == state.tickToken, Self.asksOnTick(state) else {
             return
@@ -209,13 +173,13 @@ extension ShowFlow {
                 return false
             }
 
-            return state.requests.isEmpty
+            return !state.requests.waits(.apps)
         }
         guard let shown = state.shown else {
-            return state.requests.isEmpty
+            return !state.requests.waits(.list)
         }
 
-        return shown.lastFrame != nil && !state.requests.asksForList
+        return shown.lastFrame != nil && !state.requests.waits(.list)
     }
 
     // Carries out `command` in the list up when it comes: the launch list,

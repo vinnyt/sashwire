@@ -66,14 +66,16 @@ struct WindowHintTests {
         let asked = await Launch.sent(fake, state)
 
         // Answered, so the next tick asks again.
-        await state.inbox.post(.server(Self.listing(more: 0)))
+        await state.inbox.post(.server(Self.listing(more: 0, answering: 1)))
         await state.inbox.post(.tick(state.tickToken))
         await state.inbox.post(.inputClosed)
         await PickerFlowTests.loop(flow, &state)
 
-        #expect(asked == [.show(ShowRig.pane), .listRequest])
+        #expect(asked == [.show(ShowRig.pane), .listRequest(1)])
         #expect(
-            await Launch.sent(fake, state) == [.show(ShowRig.pane), .listRequest, .listRequest])
+            await Launch.sent(fake, state) == [
+                .show(ShowRig.pane), .listRequest(1), .listRequest(2),
+            ])
         flow.stopTicker(&state)
     }
 
@@ -106,8 +108,11 @@ struct WindowHintTests {
 
         // The same count again draws nothing; with the app gone, none.
         let notes = AppFixtures.notes(7, "Groceries")
-        let lists = [Self.listing(more: 1), Self.listing(more: 1), Self.listing(more: 2)]
-        for list in lists + [.listReply([notes])] {
+        let lists = [
+            Self.listing(more: 1, answering: 1), Self.listing(more: 1, answering: 2),
+            Self.listing(more: 2, answering: 3),
+        ]
+        for list in lists + [.listReply(4, [notes])] {
             try await Self.answerTick(list, flow, &state)
         }
 
@@ -123,35 +128,38 @@ struct WindowHintTests {
         var state = await Help.showing(start)
 
         // None waiting, then the launch list's apps request waiting.
-        try await flow.handleWindowMessage(Self.listing(more: 1), &state)
-        _ = state.requests.send(.appsRequest)
-        try await flow.handleWindowMessage(Self.listing(more: 1), &state)
+        // Neither list answers a list request: the second comes while the
+        // apps request, the link's request 1, waits.
+        try await flow.handleServerMessage(Self.listing(more: 1, answering: 1), &state)
+        await flow.ask(.apps, &state)
+        try await flow.handleServerMessage(Self.listing(more: 1, answering: 1), &state)
 
         #expect(state.requests.isEmpty)
         #expect(state.shown?.extraWindows == 0)
         #expect(terminal.written.isEmpty)
     }
 
-    @Test("a list request held behind a launch counts as asked, as one waiting does")
-    func heldListAsked() {
+    @Test("a tick asks for the list while only an apps request and a launch wait")
+    func otherRequestsWait() async throws {
+        let fake = FakeLink([], then: .staysOpen)
+        let (flow, start) = PickerRig.steps(over: fake)
+        var state = start
         let notes = LaunchTarget(
             bundleID: "com.apple.Notes", folder: .system, fileName: "Notes.app")
-        var requests = PickerRequests()
-        _ = requests.send(.appsRequest)
-        let appsOnly = requests.asksForList
+        // Out before the show: the launch list's apps request and a launch.
+        await flow.ask(.apps, &state)
+        await flow.ask(.launch(notes), &state)
+        try await flow.showWindow(ShowRig.window, origin: .picker, &state)
+        // Its first frame came: the hint asks only after it.
+        state.shown?.lastFrame = ShowFlowLoopTests.frame(1)
 
-        _ = requests.send(.launch(notes))
-        _ = requests.send(.listRequest)
-        let held = requests.asksForList
-        _ = requests.answered()
-        _ = requests.answered()
-        let waiting = requests.asksForList
-        _ = requests.answered()
+        await flow.handleTick(state.tickToken, &state)
 
-        #expect(!appsOnly)
-        #expect(held)
-        #expect(waiting)
-        #expect(!requests.asksForList)
+        #expect(
+            await Launch.sent(fake, state) == [
+                .appsRequest(1), Launch.launchNotes(2), .show(ShowRig.pane), .listRequest(3),
+            ])
+        flow.stopTicker(&state)
     }
 
     @Test("a new show starts the count at zero")
@@ -161,7 +169,7 @@ struct WindowHintTests {
         var state = start
         try await flow.showWindow(ShowRig.window, origin: .picker, &state)
         state.shown?.lastFrame = ShowFlowLoopTests.frame(1)
-        try await Self.answerTick(Self.listing(more: 1), flow, &state)
+        try await Self.answerTick(Self.listing(more: 1, answering: 1), flow, &state)
         let counted = state.shown?.extraWindows
 
         try await flow.pickAnother(&state)
@@ -184,9 +192,9 @@ struct WindowHintTests {
         try await flow.showWindow(window, origin: .picker, &state)
         state.shown?.lastFrame = ShowFlowLoopTests.frame(1)
 
-        try await Self.answerTick(Self.listing(more: 1), flow, &state)
+        try await Self.answerTick(Self.listing(more: 1, answering: 1), flow, &state)
         let unchanged = terminal.written.count
-        try await Self.answerTick(Self.listing(more: 2), flow, &state)
+        try await Self.answerTick(Self.listing(more: 2, answering: 2), flow, &state)
 
         #expect(state.shown?.startWindows == 2)
         #expect(unchanged == 1)
@@ -201,7 +209,7 @@ struct WindowHintTests {
         var state = await Help.showing(start)
 
         try await flow.read(Data(Help.helpKeys.utf8), &state)
-        try await Self.answerTick(Self.listing(more: 1), flow, &state)
+        try await Self.answerTick(Self.listing(more: 1, answering: 1), flow, &state)
         try await flow.read(Data("x".utf8), &state)
         // The redrawn frame is written in the background.
         await flow.output.idle()
@@ -230,7 +238,8 @@ struct WindowHintTests {
         sleeper.advance()
         // The first list request found the window to show.
         await rig.link.waitForSent { PickerRig.listRequests($0) == 2 }
-        rig.link.push(Self.listing(more: 2))
+        // The run's lookup was request 1; the hint's list is 2.
+        rig.link.push(Self.listing(more: 2, answering: 2))
         await rig.terminal.waitForWrites(5)
         rig.terminal.type(ShowRig.quitKeys(.legacy))
 
@@ -249,8 +258,8 @@ struct WindowHintTests {
     }
 
     // The app's list, where Safari has `more` new windows and Notes one.
-    static func listing(more: Int) -> Message {
-        .listReply([safari(more: more), AppFixtures.notes(7, "Groceries")])
+    static func listing(more: Int, answering id: RequestID) -> Message {
+        .listReply(id, [safari(more: more), AppFixtures.notes(7, "Groceries")])
     }
 
     // Window 42's title row in 80 columns with `extra` new windows.
@@ -264,6 +273,6 @@ struct WindowHintTests {
         async throws(ShowEnd)
     {
         await flow.handleTick(state.tickToken, &state)
-        try await flow.handleWindowMessage(reply, &state)
+        try await flow.handleServerMessage(reply, &state)
     }
 }

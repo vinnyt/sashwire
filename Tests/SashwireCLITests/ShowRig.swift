@@ -73,7 +73,7 @@ struct ShowRig {
         drainReply: DrainReply = .answered
     ) {
         link = FakeLink(
-            [.message(.hello(.current)), .message(.listReply(apps))], then: .staysOpen,
+            [.message(.hello(.current)), .message(.listReply(1, apps))], then: .staysOpen,
             sending: sending)
         self.terminal = terminal
         self.sleeper = sleeper

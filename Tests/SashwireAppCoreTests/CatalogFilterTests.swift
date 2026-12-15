@@ -14,9 +14,10 @@ struct CatalogFilterTests {
         CatalogFilter.apps(from: catalog, excludingBundleID: Fixtures.ownBundleID)
     }
 
-    // The bytes `.listReply(apps)` takes on the wire.
+    // The bytes `.listReply` of `apps` takes on the wire, answering the
+    // largest request id (Review Focus 4).
     private static func encodedBytes(_ apps: [AppEntry]) throws -> Int {
-        try WireEncoder.encode(.listReply(apps)).reduce(0) { $0 + $1.count }
+        try WireEncoder.encode(.listReply(.largest, apps)).reduce(0) { $0 + $1.count }
     }
 
     @Test("a normal window is listed under its app")
@@ -200,6 +201,31 @@ struct CatalogFilterTests {
         #expect(apps.flatMap(\.windows).count == 31)
         #expect(safari.name == "Safari")
         #expect(safari.bundleID == "com.apple.Safari")
+    }
+
+    // Review Focus 4. 342 titles of 3,000 bytes stay whole and the last,
+    // of 4,096, is cut; the name's length makes the cut land on the
+    // limit's last byte. A budget that left out the id, or counted a
+    // shorter one, would cut that title too little.
+    @Test("a list cut to fill the control message leaves room for the largest request id")
+    func cutListFitsLargestID() throws {
+        var windows = (1...342).map { index in
+            WindowEntry(
+                id: UInt32(index), title: String(repeating: "a", count: 3_000), width: 800,
+                height: 600)
+        }
+        windows.append(
+            WindowEntry(
+                id: 343, title: String(repeating: "b", count: 4_096), width: 800, height: 600))
+        let app = AppEntry(
+            pid: 100, bundleID: "com.example.wide", name: String(repeating: "n", count: 2_961),
+            windows: windows)
+        let idBytes = #","requestID":4294967295"#.utf8.count
+
+        let bytes = try Self.encodedBytes(CatalogFilter.fittedToControlMessage([app]))
+
+        #expect(bytes <= WireLimits.maxControlBytes)
+        #expect(bytes > WireLimits.maxControlBytes - idBytes)
     }
 
     @Test(

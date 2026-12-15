@@ -164,10 +164,35 @@ struct InstalledAppListTests {
 
         #expect(!listed.isEmpty)
         #expect(listed == Array(sorted.prefix(listed.count)))
-        #expect(throws: Never.self) { try WireEncoder.encode(.appsReply(listed)) }
+        #expect(throws: Never.self) { try WireEncoder.encode(.appsReply(.largest, listed)) }
         #expect(throws: WireError.self) {
-            try WireEncoder.encode(.appsReply(Array(sorted.prefix(listed.count + 1))))
+            try WireEncoder.encode(.appsReply(.largest, Array(sorted.prefix(listed.count + 1))))
         }
+    }
+
+    // Review Focus 4. Each name sorts by its number and is as long as the
+    // wire allows, but the last, whose length brings the reply of all 252
+    // to one byte over the limit: without the largest id's 23 bytes, or
+    // with a shorter id, they would all fit.
+    @Test("the reply leaves room for the largest request id")
+    func fitsLargestID() {
+        let names = (0..<252).map { index in
+            let number = "\(10_000 + index)"
+            let length = index == 251 ? 1_909 : WireLimits.maxStringBytes
+            return number + String(repeating: "n", count: length - number.utf8.count)
+        }
+        let scan = names.enumerated().map { bundle(display: $1, id: "app.\($0)") }
+        let sorted = names.enumerated().map { index, name in
+            InstalledApp(
+                bundleID: "app.\(index)", name: name, folder: .system, fileName: "Notes.app")
+        }
+        let oneOver = WireError.messageTooLarge(
+            type: MessageType.appsReply.rawValue, length: WireLimits.maxControlBytes + 1)
+
+        let listed = apps(scan)
+
+        #expect(throws: oneOver) { try WireEncoder.encode(.appsReply(.largest, sorted)) }
+        #expect(listed == Array(sorted.dropLast()))
     }
 
     @Test("a launch target finds only its exact bundle")

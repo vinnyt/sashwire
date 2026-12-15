@@ -40,7 +40,7 @@ struct ShowFlowSetupTests {
         let (flow, start) = PickerRig.steps(over: fake, in: terminal)
         var state = await Help.showing(start, origin: origin, modes: ShowRig.kitty)
 
-        try await flow.handleWindowMessage(.error(ShowRig.refusal), &state)
+        try await flow.handleServerMessage(.error(ShowRig.refusal.keyed(.window(42))), &state)
         let left = state.shown == nil
         var end: ShowEnd?
         do throws(ShowEnd) {
@@ -53,7 +53,7 @@ struct ShowFlowSetupTests {
         #expect(end == .quit)
         let writes = [FrameDrawing.deleteImages, Self.page]
         #expect(terminal.written == writes.map { Data($0.utf8) })
-        #expect(await Launch.sent(fake, state) == [.hide(windowID: 42), .listRequest])
+        #expect(await Launch.sent(fake, state) == [.hide(windowID: 42), .listRequest(1)])
         flow.stopTicker(&state)
     }
 
@@ -70,9 +70,9 @@ struct ShowFlowSetupTests {
         let terminal = FakeTerminal(.size(ShowRig.fullSize))
         let (flow, start) = PickerRig.steps(in: terminal)
         var state = await Help.showing(start)
-        try await flow.handleWindowMessage(.error(ShowRig.refusal), &state)
+        try await flow.handleServerMessage(.error(ShowRig.refusal.keyed(.window(42))), &state)
 
-        try await flow.handlePickerMessage(.error(ShowRig.refusal), &state)
+        try await flow.handleServerMessage(.error(ShowRig.refusal.keyed(.request(1))), &state)
 
         #expect(state.picker.notice == nil)
         #expect(terminal.written.last == Data(Self.refusedPage.utf8))
@@ -85,9 +85,9 @@ struct ShowFlowSetupTests {
         let terminal = FakeTerminal(.size(ShowRig.fullSize))
         let (flow, start) = PickerRig.steps(in: terminal)
         var state = await Help.showing(start)
-        try await flow.handleWindowMessage(.error(ShowRig.refusal), &state)
+        try await flow.handleServerMessage(.error(ShowRig.refusal.keyed(.window(42))), &state)
 
-        try await flow.handlePickerMessage(.listReply(PickerFlowTests.apps), &state)
+        try await flow.handleServerMessage(.listReply(1, PickerFlowTests.apps), &state)
 
         #expect(state.picker.notice == nil)
         let listed = PickerRig.screen(PickerRig.listing(PickerFlowTests.apps))
@@ -105,7 +105,7 @@ struct ShowFlowSetupTests {
         try await WindowFollowTests.close(flow, &state)
         try await flow.read(Data(PickerSwitchTests.kittyEscape.utf8), &state)
 
-        try await flow.handlePickerMessage(WindowFollowTests.listing([]), &state)
+        try await flow.handleServerMessage(WindowFollowTests.listing([], answering: 1), &state)
         let kept = state.picker.notice
         // x, as a Kitty key event.
         try await flow.read(Data("\u{1B}[120;;120u".utf8), &state)
@@ -121,13 +121,13 @@ struct ShowFlowSetupTests {
         let terminal = FakeTerminal(.size(ShowRig.fullSize))
         let (flow, start) = PickerRig.steps(over: fake, in: terminal)
         var state = await Help.showing(start)
-        try await flow.handleWindowMessage(.error(ShowRig.refusal), &state)
+        try await flow.handleServerMessage(.error(ShowRig.refusal.keyed(.window(42))), &state)
 
-        await state.inbox.post(.server(.error(ShowRig.refusal)))
+        await state.inbox.post(.server(.error(ShowRig.refusal.keyed(.request(1)))))
         await state.inbox.post(.tick(state.tickToken))
-        await state.inbox.post(.server(.error(ShowRig.refusal)))
+        await state.inbox.post(.server(.error(ShowRig.refusal.keyed(.request(2)))))
         await state.inbox.post(.tick(state.tickToken))
-        await state.inbox.post(.server(.listReply(PickerFlowTests.apps)))
+        await state.inbox.post(.server(.listReply(3, PickerFlowTests.apps)))
         await state.inbox.post(.inputClosed)
         await PickerFlowTests.loop(flow, &state)
 
@@ -136,7 +136,7 @@ struct ShowFlowSetupTests {
         #expect(terminal.written == ([FrameDrawing.deleteImages] + pages).map { Data($0.utf8) })
         #expect(
             await Launch.sent(fake, state) == [
-                .hide(windowID: 42), .listRequest, .listRequest, .listRequest,
+                .hide(windowID: 42), .listRequest(1), .listRequest(2), .listRequest(3),
             ])
         flow.stopTicker(&state)
     }
@@ -148,7 +148,7 @@ struct ShowFlowSetupTests {
         let rig = ShowRig()
         async let outcome = rig.run()
         await rig.showFrame(answer: ShowRig.ok)
-        rig.link.push(.error(ShowRig.refusal))
+        rig.link.push(.error(ShowRig.refusal.keyed(.window(42))))
         await rig.link.waitForSent { PickerRig.listRequests($0) == 2 }
         await rig.terminal.waitForWrites(6)
 
@@ -164,7 +164,7 @@ struct ShowFlowSetupTests {
         // The window was left once; the cleanup hides nothing more.
         #expect(
             Array(rig.link.sent.dropFirst(ShowRig.openingSends)) == [
-                .hide(windowID: 42), .listRequest,
+                .hide(windowID: 42), .listRequest(2),
             ])
     }
 }

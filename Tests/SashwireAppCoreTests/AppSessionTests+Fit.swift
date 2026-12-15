@@ -180,7 +180,7 @@ extension AppSessionTests {
             let sharing = SharingSwitch(store: FakeSettings(), registry: registry)
             let resizer = FakeResizer(window: Self.original)
             let rig = Rig(
-                [.show(Rig.pane), .listRequest], then: .staysOpen, resizer: resizer,
+                [.show(Rig.pane), .listRequest(1)], then: .staysOpen, resizer: resizer,
                 capture: FakeCapture(starts: .held), registry: registry, sharing: sharing)
             async let served: Void = rig.session.run()
             await rig.capture.waitForStartRequests(1)
@@ -269,7 +269,7 @@ extension AppSessionTests {
             let other = FakeConnection(
                 Rig.opening([
                     .show(PaneSize(windowID: 42, pixelWidth: 1000, pixelHeight: 580)),
-                    .listRequest,
+                    .listRequest(1),
                 ]), then: .staysOpen)
             async let secondServed: Void = rig.session(over: other).run()
             await other.waitForSent { $0.count == 2 }
@@ -296,7 +296,7 @@ extension AppSessionTests {
             async let firstServed: Void = rig.session.run()
             await resizer.waitForSets(1)
             let other = FakeConnection(
-                Rig.opening([.show(otherPane), .listRequest]), then: .staysOpen)
+                Rig.opening([.show(otherPane), .listRequest(1)]), then: .staysOpen)
             async let secondServed: Void = rig.session(over: other).run()
             await other.waitForSent { $0.count == 2 }
             rig.connection.hangUp()

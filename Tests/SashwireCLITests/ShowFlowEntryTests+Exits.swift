@@ -152,7 +152,7 @@ enum ShowEnding: String, CaseIterable, Sendable {
         case .inputEnds:
             rig.terminal.endInput()
         case .windowClosed:
-            rig.link.push(.error(Self.windowClosedReply))
+            rig.link.push(.error(Self.windowClosedReply.keyed(.window(42))))
         case .appHangsUp:
             rig.link.hangUp()
         case .readFails:

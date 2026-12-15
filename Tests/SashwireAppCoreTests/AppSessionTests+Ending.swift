@@ -32,12 +32,12 @@ extension AppSessionTests {
             await rig.log.wait(for: .sharing(windowID: 42))
 
             try rig.firstStart().sink.end(end)
-            await rig.connection.waitForSent { $0.contains(.error(reply)) }
+            await rig.connection.waitForSent { $0.contains(.error(reply.keyed(.window(42)))) }
 
             #expect(try rig.firstStart().stream.stopCount == 1)
             #expect(await rig.registry.current().isEmpty)
             #expect(rig.log.events.last == .stoppedSharing(windowID: 42))
-            rig.connection.push(.listRequest)
+            rig.connection.push(.listRequest(1))
             await rig.connection.waitForSent { $0.count == 3 }
             rig.connection.hangUp()
             await served
@@ -52,7 +52,9 @@ extension AppSessionTests {
             await rig.log.wait(for: .sharing(windowID: 42))
 
             try rig.firstStart().sink.end(.windowClosed)
-            await rig.connection.waitForSent { $0.contains(.error(Self.windowClosed)) }
+            await rig.connection.waitForSent {
+                $0.contains(.error(Self.windowClosed.keyed(.window(42))))
+            }
 
             #expect(await rig.registry.current().isEmpty)
             rig.connection.hangUp()
@@ -68,11 +70,16 @@ extension AppSessionTests {
 
             sink.end(.windowClosed)
             sink.deliver(Rig.frame(1))
-            await rig.connection.waitForSent { $0.contains(.error(Self.windowClosed)) }
+            await rig.connection.waitForSent {
+                $0.contains(.error(Self.windowClosed.keyed(.window(42))))
+            }
             rig.connection.hangUp()
             await served
 
-            #expect(rig.connection.sent == [.hello(.current), .error(Self.windowClosed)])
+            #expect(
+                rig.connection.sent == [
+                    .hello(.current), .error(Self.windowClosed.keyed(.window(42))),
+                ])
             #expect(await rig.registry.current().isEmpty)
         }
 
@@ -83,7 +90,9 @@ extension AppSessionTests {
                 sleeper: FakePollSleeper(.immediate, limit: 1))
             async let served: Void = rig.session.run()
 
-            await rig.connection.waitForSent { $0.contains(.error(Self.windowClosed)) }
+            await rig.connection.waitForSent {
+                $0.contains(.error(Self.windowClosed.keyed(.window(42))))
+            }
 
             #expect(await rig.registry.current().isEmpty)
             #expect(try rig.firstStart().stream.stopCount == 1)
@@ -167,7 +176,7 @@ extension AppSessionTests {
             #expect(try failing.firstStart().stream.stopCount == 1)
             #expect(await registry.current().count == 1)
             #expect(try healthy.firstStart().stream.stopCount == 0)
-            healthy.connection.push(.listRequest)
+            healthy.connection.push(.listRequest(1))
             await healthy.connection.waitForSent { $0.count == 2 }
             healthy.connection.hangUp()
             await second

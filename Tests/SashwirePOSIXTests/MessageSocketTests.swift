@@ -58,9 +58,9 @@ struct MessageSocketTests {
     func versionMismatchSurfaces() async throws {
         let (first, second) = try messageSocketPair()
 
-        try await second.send(.hello(Hello(version: 2, release: "2.0.0")))
+        try await second.send(.hello(Hello(version: 1, release: "2.0.0")))
 
-        await #expect(throws: WireError.versionMismatch(peer: 2)) {
+        await #expect(throws: WireError.versionMismatch(peer: 1)) {
             try await first.receive()
         }
     }
@@ -130,8 +130,8 @@ struct MessageSocketTests {
 
         try await remote.send(.hello(.current))
         #expect(try await pending.value == .hello(.current))
-        try await remote.send(.listRequest)
-        #expect(try await socket.receive() == .listRequest)
+        try await remote.send(.listRequest(1))
+        #expect(try await socket.receive() == .listRequest(1))
     }
 
     // Two message sockets connected to each other.
@@ -156,7 +156,7 @@ struct MessageSocketTests {
         case 1:
             .hide(windowID: UInt32(number))
         default:
-            .listRequest
+            .listRequest(1)
         }
     }
 

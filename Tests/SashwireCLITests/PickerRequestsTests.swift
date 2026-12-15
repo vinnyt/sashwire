@@ -1,4 +1,5 @@
 import SashwireCore
+import SashwireTestSupport
 import Testing
 
 @testable import SashwireCLI
@@ -18,32 +19,23 @@ struct PickerRequestsTests {
         PaneSize(windowID: 42, pixelWidth: 800, pixelHeight: 460))
     private static let hide = Message.hide(windowID: 42)
 
-    // Sends `messages` in order, returning for each whether it goes out
-    // now.
-    private static func send(_ messages: [Message], _ requests: inout PickerRequests) -> [Bool] {
-        messages.map { requests.send($0) }
+    // Answers the requests `ids` name, in turn, returning the kind each
+    // answered: nil where none waited.
+    private static func answer(_ ids: [RequestID], _ requests: inout PickerRequests) -> [Kind?] {
+        ids.map { requests.answered($0) }
     }
 
-    // Takes answers until none waits, returning each answered kind.
-    private static func answerAll(_ requests: inout PickerRequests) -> [Kind] {
-        var kinds: [Kind] = []
-        while let kind = requests.answered().kind {
-            kinds.append(kind)
-        }
-        return kinds
-    }
-
-    @Test("answers go to the oldest request still waiting")
-    func oldestFirst() {
+    @Test("answers go to the request their id names, in any order")
+    func byID() {
         var requests = PickerRequests()
         #expect(requests.isEmpty)
 
-        let sent = Self.send([.listRequest, .appsRequest], &requests)
-        #expect(sent == [true, true])
+        requests.sent(1, as: .list)
+        requests.sent(2, as: .apps)
         #expect(!requests.isEmpty)
 
-        let answered = Self.answerAll(&requests)
-        #expect(answered == [.list, .apps])
+        #expect(requests.answered(2) == .apps)
+        #expect(requests.answered(1) == .list)
         #expect(requests.isEmpty)
     }
 
@@ -51,107 +43,91 @@ struct PickerRequestsTests {
     func answerWithNothingWaiting() {
         var requests = PickerRequests()
 
-        let answer = requests.answered()
+        let answer = requests.answered(9)
 
-        #expect(answer.kind == nil)
-        #expect(answer.release.isEmpty)
+        #expect(answer == nil)
     }
 
-    @Test("messages with no answer go out and wait for none")
-    func unansweredMessages() {
+    @Test("an answer naming no request waiting answers nothing; the one waiting still waits")
+    func unknownID() {
         var requests = PickerRequests()
+        requests.sent(1, as: .list)
 
-        let sent = Self.send(
-            [Self.show, .clientInfo(ClientInfo(sshClient: nil)), Self.hide], &requests)
+        let stray = requests.answered(9)
+        let list = requests.answered(1)
+        let again = requests.answered(1)
 
-        #expect(sent == [true, true, true])
+        #expect(stray == nil)
+        #expect(list == .list)
+        #expect(again == nil)
         #expect(requests.isEmpty)
     }
 
-    @Test("held messages go out, in order, when the launch is answered")
-    func heldRequests() {
+    @Test("a request sent waits until its answer")
+    func waitsForSent() {
         var requests = PickerRequests()
+        requests.sent(1, as: .list)
+        requests.sent(2, as: .launch(Self.notes))
+        requests.sent(3, as: .apps)
+        let waiting = [Kind.list, .launch(Self.notes), .apps].map(requests.waits)
 
-        // Nothing goes out while the launch waits, a show and a hide no
-        // more than requests; a list request isn't held while one waits.
-        let sent = Self.send(
-            [
-                .listRequest, .launch(Self.notes), .listRequest, Self.show, .appsRequest, Self.hide,
-                .listRequest,
-            ],
-            &requests)
-        let holding = requests.holds
-        let list = requests.answered()
-        let launch = requests.answered()
+        _ = requests.answered(1)
 
-        #expect(sent == [true, true, false, false, false, false, false])
-        #expect(holding)
-        #expect(list.kind == .list)
-        #expect(list.release.isEmpty)
-        #expect(launch.kind == .launch(Self.notes))
-        #expect(launch.release == [Self.show, .appsRequest, Self.hide])
-
-        // The requests released now wait, and sending goes on as usual.
-        #expect(!requests.holds)
-        let after = Self.send([.listRequest], &requests)
-        let answered = Self.answerAll(&requests)
-        #expect(after == [true])
-        #expect(answered == [.apps, .list])
+        #expect(waiting == [true, true, true])
+        #expect(!requests.waits(.list))
+        #expect(requests.waits(.apps))
     }
 
-    @Test("a launch held behind a launch holds what came after it")
-    func launchHeldBehindLaunch() {
-        var requests = PickerRequests()
+    @Test("messages with no answer go out and wait for none")
+    func unansweredMessages() async {
+        let fake = FakeLink([], then: .staysOpen)
+        let (flow, start) = PickerRig.steps(over: fake)
+        var state = start
+        let messages = [Self.show, .clientInfo(ClientInfo(sshClient: "10.0.0.12")), Self.hide]
 
-        let sent = Self.send(
-            [.launch(Self.notes), .appsRequest, .launch(Self.xcode), Self.show, .listRequest],
-            &requests)
-        let first = requests.answered()
-        let appsAgain = Self.send([.appsRequest], &requests)
-        let apps = requests.answered()
-        let second = requests.answered()
-        let answered = Self.answerAll(&requests)
+        for message in messages {
+            await flow.send(message, &state)
+        }
 
-        #expect(sent == [true, false, false, false, false])
-        #expect(first.release == [.appsRequest, .launch(Self.xcode)])
-        #expect(appsAgain == [false])
-        #expect(apps.kind == .apps)
-        #expect(apps.release.isEmpty)
-        #expect(second.kind == .launch(Self.xcode))
-        #expect(second.release == [Self.show, .listRequest])
-        #expect(answered == [.list])
+        #expect(await LaunchListFlowTests.sent(fake, state) == messages)
+        #expect(state.requests.isEmpty)
     }
 
-    @Test("a list or apps request isn't sent or held while one of its kind waits or is held")
-    func repeatsDropped() {
+    @Test("nothing is held while a launch waits")
+    func nothingHeld() {
         var requests = PickerRequests()
 
-        let sent = Self.send([.listRequest, .appsRequest, .listRequest, .appsRequest], &requests)
-        let answered = Self.answerAll(&requests)
-        let held = Self.send(
-            [.launch(Self.notes), .listRequest, .appsRequest, .listRequest, .appsRequest],
-            &requests)
-        let launch = requests.answered()
+        requests.sent(3, as: .launch(Self.notes))
 
-        #expect(sent == [true, true, false, false])
-        #expect(answered == [.list, .apps])
-        #expect(held == [true, false, false, false, false])
-        #expect(launch.release == [.listRequest, .appsRequest])
-        #expect(Self.answerAll(&requests) == [.list, .apps])
+        #expect(requests.admits(.list))
+        #expect(requests.admits(.apps))
     }
 
-    @Test("each request asks with its message, and is the request its message makes")
+    @Test("a request isn't admitted while one of its kind waits; a launch of another app is")
+    func repeatsRefused() {
+        var requests = PickerRequests()
+        requests.sent(1, as: .list)
+        requests.sent(2, as: .apps)
+        requests.sent(3, as: .launch(Self.notes))
+        let kinds = [Kind.list, .apps, .launch(Self.notes), .launch(Self.xcode)]
+        let admitted = kinds.map(requests.admits)
+
+        let answered = Self.answer([1, 2, 3], &requests)
+
+        #expect(admitted == [false, false, false, true])
+        #expect(answered == [.list, .apps, .launch(Self.notes)])
+        #expect(kinds.allSatisfy(requests.admits))
+    }
+
+    @Test("each request asks with its message")
     func messages() {
         let requests: [(Kind, Message)] = [
-            (.list, .listRequest), (.apps, .appsRequest),
-            (.launch(Self.notes), .launch(Self.notes)),
+            (.list, .listRequest(7)), (.apps, .appsRequest(7)),
+            (.launch(Self.notes), .launch(7, Self.notes)),
         ]
 
         for (kind, message) in requests {
-            #expect(kind.message == message)
-            #expect(Kind(message) == kind)
+            #expect(kind.message(7) == message)
         }
-        #expect(Kind(Self.show) == nil)
-        #expect(Kind(Self.hide) == nil)
     }
 }

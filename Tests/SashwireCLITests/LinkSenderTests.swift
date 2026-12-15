@@ -213,8 +213,8 @@ struct LinkSenderTests {
         let (sender, fake) = Self.sender(.heldAfter(0))
         await Self.fill(sender, fake)
         let always: [Message] = [
-            .listRequest, .appsRequest, LaunchListFlowTests.launchNotes, .show(ShowRig.pane),
-            .hide(windowID: 42),
+            .listRequest(1), .appsRequest(2), LaunchListFlowTests.launchNotes(3),
+            .show(ShowRig.pane), .hide(windowID: 42),
         ]
 
         for message in always {

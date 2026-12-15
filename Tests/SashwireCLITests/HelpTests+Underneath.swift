@@ -20,9 +20,11 @@ extension HelpTests {
             let terminal = FakeTerminal(.size(ShowRig.fullSize))
             let (flow, start) = PickerRig.steps(in: terminal)
             var state = start
+            // The window list's request, so the list answers it.
+            await flow.ask(.list, &state)
 
             try await flow.read(Data(Help.helpKeys.utf8), &state)
-            try await flow.handlePickerMessage(.listReply(PickerFlowTests.apps), &state)
+            try await flow.handleServerMessage(.listReply(1, PickerFlowTests.apps), &state)
             try await flow.read(Data("x".utf8), &state)
 
             let page = PickerRig.screen(PickerRig.listing(PickerFlowTests.apps))
@@ -37,7 +39,7 @@ extension HelpTests {
             try await flow.openLaunchList(&state)
 
             try await flow.read(Data(Help.helpKeys.utf8), &state)
-            try await flow.handlePickerMessage(.appsReply(Launch.installed), &state)
+            try await flow.handleServerMessage(.appsReply(1, Launch.installed), &state)
             try await flow.read(Data("x".utf8), &state)
 
             let pages = [Launch.screen(LaunchPicker()), Help.screen, Launch.screen(Launch.listed)]
@@ -54,7 +56,7 @@ extension HelpTests {
             try await flow.read(Data("\r".utf8), &state)
 
             try await flow.read(Data(Help.helpKeys.utf8), &state)
-            try await flow.handlePickerMessage(.launchReply(Launch.started), &state)
+            try await flow.handleServerMessage(.launchReply(2, Launch.started), &state)
             let shown = state.shown != nil
             try await flow.read(Data("x".utf8), &state)
 
@@ -76,8 +78,8 @@ extension HelpTests {
             var state = await Help.showing(start)
 
             try await flow.read(Data(Help.helpKeys.utf8), &state)
-            try await flow.handleWindowMessage(
-                .error(ShowFlowLoopTests.Errors.windowClosed), &state)
+            try await flow.handleServerMessage(
+                .error(ShowFlowLoopTests.Errors.windowClosed.keyed(.window(42))), &state)
             try await flow.read(Data("x".utf8), &state)
             // The redrawn frame is written in the background.
             await flow.output.idle()
@@ -99,7 +101,7 @@ extension HelpTests {
             var state = await Help.showing(start)
 
             try await flow.read(Data(Help.helpKeys.utf8), &state)
-            try await flow.handleWindowMessage(.error(ShowRig.refusal), &state)
+            try await flow.handleServerMessage(.error(ShowRig.refusal.keyed(.window(42))), &state)
             let underHelp = terminal.written.count
             try await flow.read(Data("x".utf8), &state)
 
@@ -110,7 +112,7 @@ extension HelpTests {
                 ShowFlowSetupTests.page,
             ]
             #expect(terminal.written == writes.map { Data($0.utf8) })
-            #expect(await Launch.sent(fake, state) == [.hide(windowID: 42), .listRequest])
+            #expect(await Launch.sent(fake, state) == [.hide(windowID: 42), .listRequest(1)])
             flow.stopTicker(&state)
         }
 

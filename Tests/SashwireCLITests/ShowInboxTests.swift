@@ -113,7 +113,7 @@ struct ShowInboxTests {
     @Test("events other than frames come out in the order they went in")
     func controlEventsInOrder() async {
         let events: [ShowEvent] = [
-            .signal(.resize), .server(.listRequest), .serverClosed, .inputClosed, .timeout,
+            .signal(.resize), .server(.listRequest(1)), .serverClosed, .inputClosed, .timeout,
             .signal(.terminate),
         ]
         let inbox = ShowInbox(stopwatch: FakeStopwatch())

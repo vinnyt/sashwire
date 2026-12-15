@@ -15,18 +15,6 @@ struct ControlMessageTests {
         try expectRoundTrip(sample.message)
     }
 
-    @Test("a body-less type is sent with an empty body")
-    func bodylessLayout() throws {
-        let expected = Data([0x00, 0x00, 0x00, 0x01, MessageType.listRequest.rawValue])
-        #expect(try WireEncoder.encode(.listRequest) == [expected])
-    }
-
-    @Test("a body for a body-less type is malformed")
-    func bodyForBodylessType() throws {
-        // Valid JSON, but listRequest has no body at all.
-        try expectMalformed(framed(type: .listRequest, body: Data("0".utf8)), .listRequest)
-    }
-
     @Test("a body that isn't JSON is malformed", arguments: jsonTypes)
     func invalidJSON(type: MessageType) throws {
         try expectMalformed(framed(type: type, body: Data("{".utf8)), type)
@@ -48,9 +36,9 @@ struct ControlMessageTests {
         "invalid UTF-8 in a body is malformed",
         arguments: [
             Data([0xFF]),
-            Data(#"{"bundleID":"a","folder":"home","fileName":""#.utf8) + Data([0xFF])
-                + Data(#""}"#.utf8),
-            Data(#"{"bundleID":"a","folder":"home","fileName":"\uD800"}"#.utf8),
+            Data(#"{"bundleID":"a","folder":"home","requestID":1,"fileName":""#.utf8)
+                + Data([0xFF]) + Data(#""}"#.utf8),
+            Data(#"{"bundleID":"a","folder":"home","requestID":1,"fileName":"\uD800"}"#.utf8),
         ]
     )
     func invalidUTF8Body(body: Data) throws {
@@ -105,7 +93,7 @@ struct ControlMessageTests {
         let titled = (0..<count).map {
             WindowEntry(id: UInt32($0), title: atLimit, width: 800, height: 600)
         }
-        let message = Message.listReply([app(windows: titled)])
+        let message = Message.listReply(1, [app(windows: titled)])
         let length = try unvalidatedBody(message).count + 1
         #expect(length > WireLimits.maxControlBytes)
         #expect(throws: WireError.messageTooLarge(type: 0x03, length: length)) {
@@ -122,7 +110,7 @@ struct ControlMessageTests {
         let status = Message.status(sampleStatus)
         let error = Message.error(ErrorReply(code: .noSuchWindow, message: "No window 42"))
         var stream = Data()
-        for message in [Message.hello(.current), .listRequest, status, error] {
+        for message in [Message.hello(.current), .listRequest(1), status, error] {
             stream.append(contentsOf: try WireEncoder.encode(message).joined())
         }
 
@@ -130,7 +118,7 @@ struct ControlMessageTests {
         var decoder = WireDecoder()
         decoder.append(stream.prefix(firstRead))
         #expect(try decoder.next() == .hello(.current))
-        #expect(try decoder.next() == .listRequest)
+        #expect(try decoder.next() == .listRequest(1))
         #expect(try decoder.next() == status)
 
         if heldBack > 0 {
@@ -177,28 +165,30 @@ private let sampleStatus = Status(
 
 // Every type whose body is JSON.
 private let jsonTypes: [MessageType] = [
-    .listReply, .launch, .show, .hide, .input, .resize,
+    .listRequest, .listReply, .launch, .show, .hide, .input, .resize,
     .menuRequest, .menuReply, .menuPress, .status, .error, .clientInfo,
-    .appsReply, .launchReply,
+    .appsRequest, .appsReply, .launchReply, .raise,
 ]
 
 private let roundTripSamples: [Message] = [
-    .listRequest,
-    .listReply([]),
-    .listReply([
-        app(
-            name: "Safari",
-            bundleID: "com.apple.Safari",
-            windows: [
-                WindowEntry(id: 7, title: "GitHub — 家族 👨‍👩‍👧", width: 1440, height: 900),
-                WindowEntry(id: 8, title: "", width: 800, height: 600),
-            ]
-        ),
-        app(),
-    ]),
-    .launch(LaunchTarget(bundleID: "com.apple.Notes", folder: .system, fileName: "Notes.app")),
+    .listRequest(1),
+    .listReply(1, []),
+    .listReply(
+        1,
+        [
+            app(
+                name: "Safari",
+                bundleID: "com.apple.Safari",
+                windows: [
+                    WindowEntry(id: 7, title: "GitHub — 家族 👨‍👩‍👧", width: 1440, height: 900),
+                    WindowEntry(id: 8, title: "", width: 800, height: 600),
+                ]
+            ),
+            app(),
+        ]),
+    .launch(1, LaunchTarget(bundleID: "com.apple.Notes", folder: .system, fileName: "Notes.app")),
     // Strings travel unchanged; they are sanitised only for display.
-    .launch(LaunchTarget(bundleID: "a", folder: .home, fileName: "a\u{1B}[2Jb\"\\\u{0}")),
+    .launch(1, LaunchTarget(bundleID: "a", folder: .home, fileName: "a\u{1B}[2Jb\"\\\u{0}")),
     .show(PaneSize(windowID: windowID, pixelWidth: 1600, pixelHeight: 1000)),
     .hide(windowID: windowID),
     key(text: "a", keyCode: 0, modifiers: [.shift, .command], phase: .down),
@@ -209,8 +199,9 @@ private let roundTripSamples: [Message] = [
     mouse(x: 1, y: 2, button: .noButton, action: .move),
     mouse(x: 5, y: 6, button: .noButton, action: .scroll, scroll: (x: -3, y: 5)),
     .resize(PaneSize(windowID: windowID, pixelWidth: 800, pixelHeight: 600)),
-    .menuRequest(windowID: windowID),
+    .menuRequest(1, windowID: windowID),
     .menuReply(
+        1,
         MenuReply(
             windowID: windowID,
             entries: [
@@ -222,7 +213,7 @@ private let roundTripSamples: [Message] = [
             ]
         )
     ),
-    .menuReply(MenuReply(windowID: windowID, entries: [])),
+    .menuReply(1, MenuReply(windowID: windowID, entries: [])),
     .menuPress(MenuPress(windowID: windowID, index: 3)),
     .status(sampleStatus),
     .status(Status(remoteViewing: .disallowed, screenRecording: .denied, accessibility: .granted)),
@@ -232,13 +223,15 @@ private let roundTripSamples: [Message] = [
 
 private let atLimitSamples = [
     LabelledMessage(
-        "title of maxStringBytes", .listReply([app(windows: [window(title: atLimit)])])),
+        "title of maxStringBytes", .listReply(1, [app(windows: [window(title: atLimit)])])),
     LabelledMessage(
         "maxListWindows across two apps",
-        .listReply([
-            app(windows: untitledWindows(halfOfListLimit)),
-            app(windows: untitledWindows(WireLimits.maxListWindows - halfOfListLimit)),
-        ])
+        .listReply(
+            1,
+            [
+                app(windows: untitledWindows(halfOfListLimit)),
+                app(windows: untitledWindows(WireLimits.maxListWindows - halfOfListLimit)),
+            ])
     ),
     LabelledMessage("maxMenuEntries entries", menu(levels: flat(WireLimits.maxMenuEntries))),
     LabelledMessage("levels 0 to maxMenuLevel", menu(levels: Array(0..<firstLevelOverLimit))),
@@ -250,14 +243,16 @@ private let overCountSamples = [
     LabelledMessage("10 000 entries", menu(levels: flat(10_000))),
     LabelledMessage(
         "maxListWindows + 1 across two apps",
-        .listReply([
-            app(windows: untitledWindows(halfOfListLimit)),
-            app(windows: untitledWindows(WireLimits.maxListWindows - halfOfListLimit + 1)),
-        ])
+        .listReply(
+            1,
+            [
+                app(windows: untitledWindows(halfOfListLimit)),
+                app(windows: untitledWindows(WireLimits.maxListWindows - halfOfListLimit + 1)),
+            ])
     ),
     LabelledMessage(
         "5 000 windows",
-        .listReply([app(windows: untitledWindows(2_500)), app(windows: untitledWindows(2_500))])
+        .listReply(1, [app(windows: untitledWindows(2_500)), app(windows: untitledWindows(2_500))])
     ),
 ]
 
@@ -269,19 +264,21 @@ private let badLevelSamples = [
 ]
 
 private let longStringSamples = [
-    LabelledMessage("app name", .listReply([app(name: overLimit)])),
-    LabelledMessage("bundle ID", .listReply([app(bundleID: overLimit)])),
-    LabelledMessage("window title", .listReply([app(windows: [window(title: overLimit)])])),
+    LabelledMessage("app name", .listReply(1, [app(name: overLimit)])),
+    LabelledMessage("bundle ID", .listReply(1, [app(bundleID: overLimit)])),
+    LabelledMessage("window title", .listReply(1, [app(windows: [window(title: overLimit)])])),
     LabelledMessage(
-        "window title over in bytes", .listReply([app(windows: [window(title: overLimitInBytes)])])),
+        "window title over in bytes",
+        .listReply(1, [app(windows: [window(title: overLimitInBytes)])])),
     LabelledMessage(
         "launch bundle ID",
-        .launch(LaunchTarget(bundleID: overLimit, folder: .applications, fileName: "Notes.app"))
+        .launch(1, LaunchTarget(bundleID: overLimit, folder: .applications, fileName: "Notes.app"))
     ),
     LabelledMessage("key text", key(text: overLimit)),
     LabelledMessage(
         "menu title",
         .menuReply(
+            1,
             MenuReply(
                 windowID: windowID,
                 entries: [MenuEntry(level: 0, title: overLimit, isEnabled: true)])
@@ -321,7 +318,7 @@ private func flat(_ count: Int) -> [UInt8] {
 
 private func menu(levels: [UInt8]) -> Message {
     let entries = levels.map { MenuEntry(level: $0, title: "Item", isEnabled: true) }
-    return .menuReply(MenuReply(windowID: windowID, entries: entries))
+    return .menuReply(1, MenuReply(windowID: windowID, entries: entries))
 }
 
 private func key(

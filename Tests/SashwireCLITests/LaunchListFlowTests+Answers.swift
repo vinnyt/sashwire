@@ -24,10 +24,14 @@ extension LaunchListFlowTests {
                 + "window is open), then try once more.")
 
         // A launch's late answers: the window, or a failure.
-        static let lateAnswers: [Message] = [.launchReply(Flow.started), .error(Flow.failure)]
+        static let lateAnswers: [Message] = [
+            .launchReply(2, Flow.started), .error(Flow.failure.keyed(.request(2))),
+        ]
 
         // The app's answers to an apps request: the apps, or a refusal.
-        static let appsAnswers: [Message] = [.appsReply(Flow.installed), .error(refusal)]
+        static let appsAnswers: [Message] = [
+            .appsReply(2, Flow.installed), .error(refusal.keyed(.request(2))),
+        ]
 
         @Test("a refused apps list shows the app's message")
         func appsRefused() async throws {
@@ -37,7 +41,7 @@ extension LaunchListFlowTests {
             var state = start
             try await flow.openLaunchList(&state)
 
-            await state.inbox.post(.server(.error(Self.refusal)))
+            await state.inbox.post(.server(.error(Self.refusal.keyed(.request(1)))))
             await state.inbox.post(.inputClosed)
             await PickerFlowTests.loop(flow, &state)
 
@@ -58,7 +62,7 @@ extension LaunchListFlowTests {
 
             // The loop ends at the end of input, not at the refusal.
             await Flow.type(Flow.enter, state)
-            await state.inbox.post(.server(.error(Self.setupNeeded)))
+            await state.inbox.post(.server(.error(Self.setupNeeded.keyed(.request(2)))))
             await Flow.type(Flow.down, state)
             await state.inbox.post(.inputClosed)
             await PickerFlowTests.loop(flow, &state)
@@ -72,7 +76,7 @@ extension LaunchListFlowTests {
             #expect(pages[0].contains(String(Self.setupNeeded.message.prefix(40))))
             #expect(!pages[0].contains(Self.setupNeeded.message))
             #expect(state.launcher?.status == .listed)
-            #expect(await Flow.sent(fake, state) == [.appsRequest, Flow.launchNotes])
+            #expect(await Flow.sent(fake, state) == [.appsRequest(1), Flow.launchNotes(2)])
         }
 
         @Test("Launch… after Esc during a start opens a fresh list")
@@ -84,13 +88,13 @@ extension LaunchListFlowTests {
             try await Flow.openListed(flow, &state)
 
             // Enter on Notes, Esc, Enter on Launch…; the launch's late
-            // answer lets the held requests go, and their answers come.
+            // answer, then the answers to the requests that went out.
             await Flow.type(Flow.enter, state)
             await Flow.type(Flow.escape, state)
             await Flow.type(Flow.enter, state)
-            await state.inbox.post(.server(.launchReply(Flow.started)))
-            await state.inbox.post(.server(.listReply(PickerFlowTests.apps)))
-            await state.inbox.post(.server(.appsReply(Flow.installed)))
+            await state.inbox.post(.server(.launchReply(2, Flow.started)))
+            await state.inbox.post(.server(.listReply(3, PickerFlowTests.apps)))
+            await state.inbox.post(.server(.appsReply(4, Flow.installed)))
             await Flow.type(Flow.enter, state)
             await state.inbox.post(.inputClosed)
             await PickerFlowTests.loop(flow, &state)
@@ -102,12 +106,13 @@ extension LaunchListFlowTests {
             #expect(Array(terminal.written.suffix(3)) == pages.map { Data($0.utf8) })
             #expect(
                 await Flow.sent(fake, state) == [
-                    .appsRequest, Flow.launchNotes, .listRequest, .appsRequest, Flow.launchNotes,
+                    .appsRequest(1), Flow.launchNotes(2), .listRequest(3), .appsRequest(4),
+                    Flow.launchNotes(5),
                 ])
         }
 
         @Test(
-            "a launch's late answer while a window is shown is dropped, and what it held goes out",
+            "a launch's late answer while a window is shown is dropped",
             arguments: lateAnswers)
         func lateAnswerUnderWindow(answer: Message) async throws {
             let fake = FakeLink([], then: .staysOpen)
@@ -118,8 +123,8 @@ extension LaunchListFlowTests {
             try await Flow.openListed(flow, &state)
 
             // Enter on Notes, Esc back to the window list, whose list
-            // request is held, then Enter on its first row, window 42,
-            // whose show is held behind it.
+            // request goes out, then Enter on its first row, window 42,
+            // whose show goes out too.
             await Flow.type(Flow.enter, state)
             await Flow.type(Flow.escape, state)
             await Flow.type(Flow.enter, state)
@@ -131,7 +136,7 @@ extension LaunchListFlowTests {
             #expect(terminal.written.last == Data(PickerSwitchTests.titleWrite.utf8))
             #expect(
                 await Flow.sent(fake, state) == [
-                    .appsRequest, Flow.launchNotes, .listRequest, .show(ShowRig.pane),
+                    .appsRequest(1), Flow.launchNotes(2), .listRequest(3), .show(ShowRig.pane),
                 ])
         }
 
@@ -149,14 +154,14 @@ extension LaunchListFlowTests {
             await flow.ask(.apps, &state)
             await Flow.type(Flow.enter, state)
             await state.inbox.post(.server(answer))
-            await state.inbox.post(.server(.launchReply(Flow.started)))
+            await state.inbox.post(.server(.launchReply(3, Flow.started)))
             await state.inbox.post(.inputClosed)
             await PickerFlowTests.loop(flow, &state)
 
             #expect(state.shown?.window.window.id == 7)
             #expect(
                 await Flow.sent(fake, state) == [
-                    .appsRequest, .appsRequest, Flow.launchNotes, .show(Flow.notesPane),
+                    .appsRequest(1), .appsRequest(2), Flow.launchNotes(3), .show(Flow.notesPane),
                 ])
         }
 
@@ -170,7 +175,7 @@ extension LaunchListFlowTests {
             try await Flow.openListed(flow, &state)
 
             await Flow.type(Flow.enter, state)
-            await state.inbox.post(.server(.launchReply(Flow.started)))
+            await state.inbox.post(.server(.launchReply(2, Flow.started)))
             await state.inbox.post(.inputClosed)
             await PickerFlowTests.loop(flow, &state)
 
@@ -179,7 +184,7 @@ extension LaunchListFlowTests {
             #expect(terminal.written.last == Data(Flow.screen(failed, rows: 2).utf8))
             #expect(state.shown == nil)
             #expect(state.launcher?.status == .listed)
-            #expect(await Flow.sent(fake, state) == [.appsRequest, Flow.launchNotes])
+            #expect(await Flow.sent(fake, state) == [.appsRequest(1), Flow.launchNotes(2)])
         }
 
         @Test("a resize redraws the launch list")

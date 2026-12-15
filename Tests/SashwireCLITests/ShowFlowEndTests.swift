@@ -37,7 +37,7 @@ struct ShowFlowEndTests {
         "keys, frames, resizes, other messages, timeouts and ticks don't end the show by themselves",
         arguments: [
             ShowEvent.input(Data("x".utf8)), .input(Data("q".utf8)), .frame(frame),
-            .signal(.resize), .server(.status(status)), .server(.listReply([])), .timeout,
+            .signal(.resize), .server(.status(status)), .server(.listReply(1, [])), .timeout,
             .inputIdle(1), .server(.error(ShowRig.refusal)), .tick(1),
         ]
     )

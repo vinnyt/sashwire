@@ -75,7 +75,7 @@ struct PickerSwitchTests {
         #expect(await outcome == ShowRig.quit)
         #expect(
             Array(rig.link.sent.dropFirst(ShowRig.openingSends)) == [
-                .hide(windowID: 42), .listRequest,
+                .hide(windowID: 42), .listRequest(2),
             ])
         #expect(
             Array(rig.writtenText.dropFirst(4)) == [
@@ -119,7 +119,7 @@ struct PickerSwitchTests {
         rig.link.push(.frame(Loop.frame(1)))
         await rig.terminal.waitForWrites(6)
 
-        rig.link.push(.error(Errors.windowClosed))
+        rig.link.push(.error(Errors.windowClosed.keyed(.window(42))))
         await rig.link.waitForSent { PickerRig.listRequests($0) == 2 }
         rig.terminal.type("\u{1D}w")
         await rig.terminal.waitForWrites(9)
@@ -142,7 +142,7 @@ struct PickerSwitchTests {
         async let outcome = rig.run()
         await rig.showFrame(answer: ShowRig.ok)
 
-        rig.link.push(.error(Errors.windowClosed))
+        rig.link.push(.error(Errors.windowClosed.keyed(.window(42))))
         await rig.terminal.waitForWrites(5)
         rig.terminal.type("\u{1D}w")
         await rig.terminal.waitForWrites(7)
@@ -203,7 +203,7 @@ struct PickerSwitchTests {
         let rig = PickerRig()
         async let outcome = rig.run()
         await rig.open()
-        rig.link.push(.listReply(Self.apps))
+        rig.link.push(.listReply(1, Self.apps))
         await rig.terminal.waitForWrites(4)
         rig.terminal.resize(to: .size(short))
         await rig.terminal.waitForWrites(5)
@@ -228,7 +228,7 @@ struct PickerSwitchTests {
         try await flow.openPicker(notice: nil, returnTo: ShowRig.window, &state)
         let notes = [AppFixtures.notes(7, "Groceries")]
 
-        await state.inbox.post(.server(.listReply(notes)))
+        await state.inbox.post(.server(.listReply(1, notes)))
         await state.inbox.post(.input(Data(Self.kittyEscape.utf8)))
         await state.inbox.post(.inputClosed)
         let end = await Self.end(of: flow, &state)
@@ -254,7 +254,7 @@ struct PickerSwitchTests {
     // by then five writes were made, the title row last.
     static func choose(in rig: PickerRig) async {
         await rig.open()
-        rig.link.push(.listReply(apps))
+        rig.link.push(.listReply(1, apps))
         await rig.terminal.waitForWrites(4)
         rig.terminal.type("\r")
         await rig.link.waitForSent { $0.contains(where: ShowRig.isShow) }
@@ -277,7 +277,7 @@ extension PickerSwitchTests {
             async let outcome = rig.run()
             await PickerSwitchTests.choose(in: rig)
 
-            rig.link.push(.error(refusal))
+            rig.link.push(.error(refusal.keyed(.window(42))))
             await rig.terminal.waitForWrites(7)
             rig.terminal.type(ShowRig.quitKeys(.legacy))
 
@@ -296,7 +296,7 @@ extension PickerSwitchTests {
             async let outcome = rig.run()
             await rig.answerProbe()
 
-            rig.link.push(.error(refusal))
+            rig.link.push(.error(refusal.keyed(.window(42))))
 
             #expect(await outcome == ShowRig.failure(refusal.message))
             #expect(rig.writtenText == ShowFlowEntryTests.sessionWrites + [ShowRig.leave])
@@ -306,14 +306,15 @@ extension PickerSwitchTests {
 }
 
 extension PickerSwitchTests {
-    // Replies and errors carry no request id: the app answers in order, so
-    // one that comes while a window is shown first answers a list request
-    // the picker sent before Enter.
+    // An answer that comes while a window is shown can answer a list
+    // request the picker sent before Enter: it names that request.
     @Suite("Picker switch: late answers", .timeLimit(.minutes(1)))
     struct LateAnswers {
-        // The app's answers to a list request: the list, or a refusal.
+        // The app's answers to prefix w's list request, the run's second:
+        // the list, or a refusal.
         static let listAnswers: [Message] = [
-            .listReply(PickerSwitchTests.apps), .error(PickerSwitchTests.listRefusal),
+            .listReply(2, PickerSwitchTests.apps),
+            .error(PickerSwitchTests.listRefusal.keyed(.request(2))),
         ]
 
         @Test("an error answering a list request sent before Enter leaves the window shown")
@@ -322,7 +323,7 @@ extension PickerSwitchTests {
             async let outcome = rig.run()
             await Self.chooseAgain(in: rig)
 
-            rig.link.push(.error(PickerSwitchTests.listRefusal))
+            rig.link.push(.error(PickerSwitchTests.listRefusal.keyed(.request(2))))
             rig.link.push(.frame(Loop.frame(2)))
             await rig.terminal.waitForWrites(10)
             rig.terminal.type(ShowRig.quitKeys(.legacy))
@@ -344,7 +345,7 @@ extension PickerSwitchTests {
             await Self.chooseAgain(in: rig)
 
             rig.link.push(answer)
-            rig.link.push(.error(PickerSwitchTests.showRefusal))
+            rig.link.push(.error(PickerSwitchTests.showRefusal.keyed(.window(42))))
             await rig.terminal.waitForWrites(11)
             rig.terminal.type(ShowRig.quitKeys(.legacy))
 

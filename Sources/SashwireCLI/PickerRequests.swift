@@ -1,28 +1,33 @@
 import SashwireCore
 
-/// What the session has asked Sashwire.app that waits for an answer,
-/// oldest first, and what it holds back while a launch waits.
+/// What the session has asked Sashwire.app that waits for an answer, by
+/// request id.
 ///
-/// Replies and errors carry no request id, so each answers the oldest
-/// request still waiting. A launch's answer can't be told from what a
-/// message sent after it would get, so while a launch waits nothing is
-/// sent: every message the session sends meanwhile, a window's `show`,
-/// input, `resize` and `hide` as much as the picker's requests, is held,
-/// and goes out once the launch is answered, in the order it was sent.
+/// Each reply carries the id of the request it answers, and an error that
+/// refuses a request carries its id too (`ErrorKey.request`), so an answer
+/// takes off the request its id names, in whatever order answers come; an
+/// id that names none answers nothing. Nothing waits on another request:
+/// while a launch waits, everything else goes out as at any other time.
 ///
-/// A list or apps request isn't sent, or held, while one of its kind
-/// waits or is held: that one's answer serves the list up when it comes,
-/// so going in and out of a list asks a silent app nothing more.
+/// One request of each kind is out at a time, whatever its id: one list
+/// request, one apps request, and one launch of each app. While one of
+/// its kind waits, another isn't sent, and that one's answer serves when
+/// it comes: going in and out of a list asks a silent app nothing more,
+/// and an app chosen again while it starts shows when its first launch
+/// is answered. Such a request isn't given an id (`admits(_:)`). A
+/// launch of another app goes out, and the app refuses it while one
+/// starts.
 ///
-///     send(.listRequest)    -> true    waiting: list
-///     send(.launch(notes))  -> true    waiting: list, launch(notes)
-///     send(.appsRequest)    -> false   held: appsRequest
-///     send(.show(pane))     -> false   held: appsRequest, show(pane)
-///     send(.listRequest)    -> false   (a list request waits)
-///     answered()            -> list    waiting: launch(notes)
-///     answered()            -> launch(notes),
-///                              release [appsRequest, show(pane)]
-///                                      waiting: apps
+///     sent(1, as: .list)              waiting: 1 list
+///     sent(2, as: .launch(notes))     waiting: 1 list, 2 launch(notes)
+///     admits(.list)  -> false         (a list request waits)
+///     admits(.apps)  -> true
+///     admits(.launch(notes)) -> false (Notes's launch waits)
+///     admits(.launch(xcode)) -> true
+///     sent(3, as: .apps)              waiting: 1 list, 2 launch(notes), 3 apps
+///     answered(2)    -> launch(notes) waiting: 1 list, 3 apps
+///     answered(1)    -> list          waiting: 3 apps
+///     answered(9)    -> nil           (none waits as 9)
 struct PickerRequests {
     /// What a request asks for.
     enum Kind: Equatable, Sendable {
@@ -35,122 +40,49 @@ struct PickerRequests {
         /// Starting the app bundle `LaunchTarget` names (`launch`).
         case launch(LaunchTarget)
 
-        /// The request `message` makes; nil for a message with no answer
-        /// to wait for, such as `show` or `hide`.
-        init?(_ message: Message) {
-            switch message {
-            case .listRequest:
-                self = .list
-            case .appsRequest:
-                self = .apps
-            case .launch(let target):
-                self = .launch(target)
-            default:
-                return nil
-            }
-        }
-
-        /// The message that asks for it.
-        var message: Message {
+        /// The message that asks for it as request `id`.
+        func message(_ id: RequestID) -> Message {
             switch self {
             case .list:
-                .listRequest
+                .listRequest(id)
             case .apps:
-                .appsRequest
+                .appsRequest(id)
             case .launch(let target):
-                .launch(target)
+                .launch(id, target)
             }
-        }
-
-        /// Whether it starts an app.
-        var isLaunch: Bool {
-            guard case .launch = self else {
-                return false
-            }
-
-            return true
         }
     }
 
-    /// Requests sent and not yet answered, oldest first.
-    private var waiting: [Kind] = []
+    /// Requests sent and not yet answered, by id.
+    private var waiting: [RequestID: Kind] = [:]
 
-    /// Messages not sent because a launch waits, oldest first.
-    private var held: [Message] = []
-
-    /// Whether no request waits for an answer. Nothing is held then.
+    /// Whether no request waits for an answer.
     var isEmpty: Bool {
         waiting.isEmpty
     }
 
-    /// Whether a launch waits for its answer, so what is sent is held.
-    var holds: Bool {
-        waiting.contains(where: \.isLaunch)
+    /// Whether a request of `kind` was sent and waits for its answer.
+    func waits(_ kind: Kind) -> Bool {
+        waiting.values.contains(kind)
     }
 
-    /// The request the app's next reply or error answers: the oldest
-    /// waiting; nil when none waits.
-    var oldest: Kind? {
-        waiting.first
+    /// Whether a request of `kind` may go out now: only while none of its
+    /// kind waits, so a launch only while none of the same bundle waits.
+    /// Ask before giving a request its id, so ids count the requests that
+    /// go out.
+    func admits(_ kind: Kind) -> Bool {
+        !waits(kind)
     }
 
-    /// Whether a list request waits for its answer, or is held behind a
-    /// launch: while a window is shown, the hint's ticker asks for no
-    /// other, so one list request is out at a time.
-    var asksForList: Bool {
-        isOut(.listRequest)
+    /// Notes request `id`, of `kind`, going to the app: it waits for its
+    /// answer from then on.
+    mutating func sent(_ id: RequestID, as kind: Kind) {
+        waiting[id] = kind
     }
 
-    /// Notes `message` going to the app. True: send it now; a request
-    /// waits for its answer from then on. False: it isn't sent now. A list
-    /// or apps request while one of its kind waits or is held is dropped;
-    /// anything else, while a launch waits, is held until its answer.
-    mutating func send(_ message: Message) -> Bool {
-        if let kind = Kind(message), !kind.isLaunch, isOut(message) {
-            return false
-        }
-        guard holds else {
-            if let kind = Kind(message) {
-                waiting.append(kind)
-            }
-            return true
-        }
-
-        held.append(message)
-        return false
-    }
-
-    /// Takes the oldest waiting request off as answered and returns its
-    /// kind, nil when none waits. When it was a launch, `release` is what
-    /// was held, oldest first, to send now; its requests wait from then
-    /// on. A launch among it holds back what came after it in turn.
-    mutating func answered() -> (kind: Kind?, release: [Message]) {
-        guard !waiting.isEmpty else {
-            return (nil, [])
-        }
-
-        let kind = waiting.removeFirst()
-        guard kind.isLaunch else {
-            return (kind, [])
-        }
-
-        var release: [Message] = []
-        while !held.isEmpty, !holds {
-            let next = held.removeFirst()
-            if let request = Kind(next) {
-                waiting.append(request)
-            }
-            release.append(next)
-        }
-        return (kind, release)
-    }
-
-    // Whether the request `message` makes waits for its answer or is held.
-    private func isOut(_ message: Message) -> Bool {
-        guard let kind = Kind(message) else {
-            return false
-        }
-
-        return waiting.contains(kind) || held.contains(message)
+    /// Takes the request `id` names off as answered and returns its kind;
+    /// nil, and nothing taken off, when none waits as `id`.
+    mutating func answered(_ id: RequestID) -> Kind? {
+        waiting.removeValue(forKey: id)
     }
 }

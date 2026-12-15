@@ -16,12 +16,11 @@ extension ShowFlow {
     /// A resize measures the terminal again and redraws what changed.
     /// The ticker's ticks ask for the list (`tick(_:_:)`): the picker's,
     /// or while a window is shown the hint's, or while the session waits
-    /// for the app's new window the follow's. While the picker
-    /// is up, the app's messages go to it (`handlePickerMessage(_:_:)`);
-    /// while a window is shown, to `handleWindowMessage(_:_:)`, which
-    /// answers requests still waiting first, then can take the pane back
-    /// to the picker. A probe timeout that fired after the answer changes
-    /// nothing. Each event's wait in the inbox goes into `state.timings`,
+    /// for the app's new window the follow's. The app's messages go to
+    /// `handleServerMessage(_:_:)`, whatever the pane shows: a reply
+    /// answers the request its id names, and an error the request or
+    /// window its key names. A probe timeout that fired after the answer
+    /// changes nothing. Each event's wait in the inbox goes into `state.timings`,
     /// and so do the frames written since the last event (`FrameOutput`
     /// writes them while the loop goes on); after each event a summary
     /// that is due goes to the timing log.
@@ -84,10 +83,8 @@ extension ShowFlow {
             try await resize(&state)
         case .tick(let token):
             try await tick(token, &state)
-        case .server(let message) where state.shown == nil:
-            try await handlePickerMessage(message, &state)
         case .server(let message):
-            try await handleWindowMessage(message, &state)
+            try await handleServerMessage(message, &state)
         default:
             break
         }
