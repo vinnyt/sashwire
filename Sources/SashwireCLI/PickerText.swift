@@ -81,10 +81,10 @@ enum PickerText {
         return Array(texts.prefix(max(rows, 0)))
     }
 
-    /// Draws every row of `page` over the whole screen.
-    static func screen(_ page: PickerPage, columns: Int, rows: Int) -> String {
-        rowTexts(page, columns: columns, rows: rows).enumerated()
-            .map { TerminalControl.drawRow($0.offset, $0.element) }
+    /// Draws every row of `page` on `canvas`, the pane's, at its size.
+    static func screen(_ page: PickerPage, on canvas: PaneCanvas) -> String {
+        rowTexts(page, columns: canvas.columns, rows: canvas.rows).enumerated()
+            .map { canvas.row($0.offset, $0.element) }
             .joined()
     }
 

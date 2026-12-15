@@ -46,12 +46,12 @@ import SashwireCore
 // list, start the ticker.
 extension ShowFlow {
     /// Shows `window` in the pane in place of the picker; `origin` says
-    /// where it came from. With no usable pane (`ShowGeometry.paneSize`
+    /// where it came from. With no usable pane (`ShowState.paneSize`
     /// nil) the picker stays, with `WindowPicker.tooSmall` in its header:
     /// the launch list's start, whose app's window it was, ends with it.
     ///
     /// Otherwise the launch list goes, the inbox keeps only the window's
-    /// frames, the screen is cleared under its title row (once the help
+    /// frames, the pane is cleared under its title row (once the help
     /// closes, when a launch's answer comes under it), and the app is
     /// asked to share it at the pane's size through `send(_:_:)`, so
     /// nothing waits for the app. While a launch waits, the `show` is held
@@ -69,8 +69,7 @@ extension ShowFlow {
         _ state: inout ShowState
     ) async throws(ShowEnd) {
         let windowID = window.window.id
-        guard let pane = ShowGeometry.paneSize(windowID: windowID, terminal: state.terminal)
-        else {
+        guard let pane = state.paneSize(windowID: windowID, in: state.terminal) else {
             if state.launcher == nil {
                 state.picker.note(PickerNotice(text: WindowPicker.tooSmall))
             } else {
@@ -81,13 +80,13 @@ extension ShowFlow {
         }
 
         state.launcher = nil
-        await state.inbox.showFrames(of: windowID)
+        await state.inbox.showFrames(of: [windowID])
         let forwarder = InputForwarder(windowID: windowID, keyboard: state.modes.keyboard)
         var shown = ShownWindow(window: window, origin: origin, forwarder: forwarder, pane: pane)
         shown.follow = followNotice.map { .followed(notice: $0, ticks: 0) }
         if !state.helpOpen {
-            try await write(
-                TerminalControl.clearScreen + shown.titleRow(columns: state.terminal.columns))
+            let canvas = state.canvas(in: state.terminal)
+            try await write(canvas.clear + shown.titleRow(on: canvas))
         }
         await send(.show(pane), &state)
         state.shown = shown
@@ -136,8 +135,7 @@ extension ShowFlow {
     func showFollowed(
         _ window: ResolvedWindow, after closed: ShownWindow, _ state: inout ShowState
     ) async throws(ShowEnd) {
-        guard ShowGeometry.paneSize(windowID: window.window.id, terminal: state.terminal) != nil
-        else {
+        guard state.paneSize(windowID: window.window.id, in: state.terminal) != nil else {
             let notice = PickerNotice(text: WindowPicker.tooSmall)
             try await backToPicker(from: closed, notice: notice, &state)
             return
@@ -342,7 +340,7 @@ extension ShowFlow {
             return
         }
 
-        try await write(shown.titleRow(columns: state.terminal.columns))
+        try await write(shown.titleRow(on: state.canvas(in: state.terminal)))
     }
 
     // Takes `shown`, which the app won't show, off the pane and opens the
@@ -356,17 +354,18 @@ extension ShowFlow {
 
     // Takes `shown` off the pane: asks the app to stop sharing it, keeps
     // none of its frames from then on, a late one included, forgets it so
-    // the cleanup doesn't hide it again, and deletes its images. `hide`
-    // gets no answer, so it can't be taken for a request's; while a
-    // launch waits it is held, behind the window's held `show`. After an
-    // error the app has usually stopped sharing already, and the hide
-    // then does nothing.
+    // the cleanup doesn't hide it again, and deletes its images as the
+    // pane clears them (`ShowPane.clearing(on:)`). `hide` gets no answer,
+    // so it can't be taken for a request's; while a launch waits it is
+    // held, behind the window's held `show`. After an error the app has
+    // usually stopped sharing already, and the hide then does nothing.
     private func leaveWindow(_ shown: ShownWindow, _ state: inout ShowState)
         async throws(ShowEnd)
     {
         await send(.hide(windowID: shown.window.window.id), &state)
-        await state.inbox.showFrames(of: nil)
+        await state.inbox.showFrames(of: [])
+        let clearing = state.focusedPane.clearing(on: state.canvas(in: state.terminal))
         state.shown = nil
-        try await write(FrameDrawing.deleteImages)
+        try await write(clearing.command)
     }
 }

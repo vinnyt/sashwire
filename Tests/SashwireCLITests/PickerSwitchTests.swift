@@ -163,7 +163,7 @@ struct PickerSwitchTests {
         let terminal = FakeTerminal(.size(ShowRig.fullSize))
         let (flow, start) = PickerRig.steps(in: terminal)
         var state = start
-        await state.inbox.showFrames(of: 42)
+        await state.inbox.showFrames(of: [42])
         state.shown = ShownWindow(
             window: ShowRig.window, origin: .command,
             forwarder: InputForwarder(windowID: 42, keyboard: .legacy), pane: ShowRig.pane)

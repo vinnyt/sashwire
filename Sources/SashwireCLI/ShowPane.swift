@@ -1,0 +1,88 @@
+import SashwireCore
+
+/// One pane of the session: the window it shows, or its picker. Where it
+/// is drawn comes from the session's layout (`ShowState.layout`).
+struct ShowPane {
+    /// The id of the pane a session starts with.
+    static let firstID = PaneID(1)
+
+    /// The pane's id in the session's layout.
+    let id: PaneID
+
+    /// The image ids the pane draws its frames' tiles with, apart from
+    /// every other pane's.
+    let images: ImageBand
+
+    /// The window the pane shows; nil while it shows none. The session
+    /// sets it once the app is asked to share the window and drops it when
+    /// the pane goes back to the picker; the cleanup hides one still set.
+    var shown: ShownWindow?
+
+    /// The window picker: the windows listed, the filter and the
+    /// selection. The pane shows it while no window is shown.
+    var picker = WindowPicker()
+
+    /// The launch list, while the pane shows it in place of the window
+    /// list; nil otherwise. A fresh one each time Launch… is chosen.
+    var launcher: LaunchPicker?
+
+    /// How the pane deletes its images on `canvas`, its own, before it
+    /// draws a frame whole or as it leaves its window: every image while
+    /// it fills the terminal, as 1.1 does; else only the ids of the frame
+    /// it drew last, none when it drew none, so other panes' images stay.
+    /// Read it before `shown.sent` changes.
+    func clearing(on canvas: PaneCanvas) -> ImageClearing {
+        guard !canvas.fillsTerminal else {
+            return .all
+        }
+
+        return .ids(images.ids(tiles: shown?.sent?.tileCount ?? 0))
+    }
+}
+
+// What the session shows is its focused pane's, which is drawn where the
+// layout puts it.
+extension ShowState {
+    /// The window the focused pane shows (`ShowPane.shown`).
+    var shown: ShownWindow? {
+        get { focusedPane.shown }
+        set { focusedPane.shown = newValue }
+    }
+
+    /// The focused pane's window picker (`ShowPane.picker`).
+    var picker: WindowPicker {
+        get { focusedPane.picker }
+        set { focusedPane.picker = newValue }
+    }
+
+    /// The focused pane's launch list (`ShowPane.launcher`).
+    var launcher: LaunchPicker? {
+        get { focusedPane.launcher }
+        set { focusedPane.launcher = newValue }
+    }
+
+    /// Where the focused pane is drawn in `terminal`: its frame in the
+    /// layout. Nil only when the layout lacks the pane.
+    func paneFrame(in terminal: TerminalSize) -> PaneFrame? {
+        layout.frames(in: terminal).first { $0.id == focusedPane.id }
+    }
+
+    /// The cells the focused pane draws text on in `terminal`: its title
+    /// row and content (`paneFrame(in:)`). Without a frame, a canvas of no
+    /// cells.
+    func canvas(in terminal: TerminalSize) -> PaneCanvas {
+        guard let frame = paneFrame(in: terminal) else {
+            let none = CellRect(column: 0, row: 0, columns: 0, rows: 0)
+            return PaneCanvas(cells: none, in: terminal)
+        }
+
+        return PaneCanvas(frame, in: terminal)
+    }
+
+    /// The focused pane's content size in pixels in `terminal`, which the
+    /// window `windowID` is resized to match; nil when the pane can't show
+    /// a window (`ShowGeometry.paneSize(windowID:in:)`).
+    func paneSize(windowID: UInt32, in terminal: TerminalSize) -> PaneSize? {
+        paneFrame(in: terminal).flatMap { ShowGeometry.paneSize(windowID: windowID, in: $0) }
+    }
+}

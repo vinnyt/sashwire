@@ -208,7 +208,7 @@ struct HelpTests {
         var state = start
         state.modes = modes
         state.keys = PickerKeys(modes: modes)
-        await state.inbox.showFrames(of: 42)
+        await state.inbox.showFrames(of: [42])
         let forwarder = InputForwarder(windowID: 42, keyboard: modes.keyboard)
         var shown = ShownWindow(
             window: ShowRig.window, origin: origin, forwarder: forwarder, pane: ShowRig.pane)

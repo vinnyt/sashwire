@@ -18,11 +18,16 @@ import SashwireCore
 ///   `show` and `hide` always go: the session waits for a request's
 ///   answer, and the app must know what is shown. They are few, one a
 ///   key press at most.
-/// - a resize always goes in; a resize still waiting is replaced by the
-///   newer one, wherever the queue stands.
+/// - a resize always goes in. A newer one takes the place of its
+///   window's last waiting resize, wherever the queue stands, unless a
+///   `show` or `hide` of that window waits after it. Then the newer one
+///   joins the end, behind them, so it never goes ahead of them and the
+///   app ends at the newer size. So one resize waits per window, plus
+///   one more behind each of that window's waiting shows and hides.
 ///
 ///     queue(m) --> waiting (pendingLimit, + held ups, + requests,
-///                           show and hide, + one resize)
+///                           show and hide, + a resize per window,
+///                           + one behind each of its shows and hides)
 ///              --> one send at a time
 actor LinkSender {
     /// Most messages that wait behind the one being sent: two whole
@@ -102,7 +107,7 @@ actor LinkSender {
             return
         }
 
-        if Self.isResize(message), let index = waiting.firstIndex(where: Self.isResize) {
+        if case .resize(let size) = message, let index = replaceableResize(of: size.windowID) {
             waiting[index] = message
             return
         }
@@ -173,6 +178,32 @@ actor LinkSender {
         }
 
         return false
+    }
+
+    // Where window `windowID`'s resize waits, for a newer one to take its
+    // place. Nil when none waits, or a show or hide of that window waits
+    // after it: then the newer one joins the end.
+    private func replaceableResize(of windowID: UInt32) -> Int? {
+        guard let index = waiting.lastIndex(where: { Self.sizedWindow($0) == windowID }),
+            Self.isResize(waiting[index])
+        else {
+            return nil
+        }
+
+        return index
+    }
+
+    // The window whose pane `message` sizes, shows or hides; nil for any
+    // other message.
+    private static func sizedWindow(_ message: Message) -> UInt32? {
+        switch message {
+        case .resize(let size), .show(let size):
+            size.windowID
+        case .hide(let windowID):
+            windowID
+        default:
+            nil
+        }
     }
 
     // Sends what waits, oldest first, until nothing does or the sender

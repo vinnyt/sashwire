@@ -120,7 +120,7 @@ extension WindowFollowTests {
 
             let size = TerminalSize(columns: 80, rows: 20, cellWidth: 10, cellHeight: 20)
             let placement = try #require(
-                ShowGeometry.placement(frameWidth: 16, frameHeight: 10, terminal: size))
+                ShowGeometry.placement(frameWidth: 16, frameHeight: 10, in: .onePane(in: size)))
             let top = FrameDrawing.deleteImages + TerminalControl.clearScreen + Follow.closedRow
             let frame = try Loop.drawing(Loop.frame(1), at: placement)
             #expect(Array(terminal.written.dropFirst()) == [Data(top.utf8), frame])

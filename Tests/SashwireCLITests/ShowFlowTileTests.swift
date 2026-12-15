@@ -72,7 +72,7 @@ struct ShowFlowTileTests {
         await Self.show([Loop.frame(1), changed], flow, &state)
 
         #expect(terminal.written.count == 2)
-        #expect(terminal.written.last == FrameDrawing.tiles([tile], of: changed))
+        #expect(terminal.written.last == FrameDrawing.tiles([tile], of: changed, band: .lowest))
         let text = String(bytes: terminal.written.last ?? Data(), encoding: .utf8) ?? ""
         #expect(text.components(separatedBy: "a=T").count == 2)
     }
@@ -88,7 +88,8 @@ struct ShowFlowTileTests {
             windowID: 42, sequence: 2, width: 32, height: 10, bytesPerRow: 128, dirtyRects: [],
             pixels: Data(repeating: 1, count: 1280))
         let placement = try #require(
-            ShowGeometry.placement(frameWidth: 32, frameHeight: 10, terminal: state.terminal))
+            ShowGeometry.placement(
+                frameWidth: 32, frameHeight: 10, in: .onePane(in: state.terminal)))
 
         await Self.show([Loop.frame(1), wide], flow, &state)
 

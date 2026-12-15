@@ -75,22 +75,26 @@ struct ShownWindow {
         return true
     }
 
-    /// The title row at `columns`, the first of these there is: the closed
-    /// notice while the session waits for the app's new window, its
-    /// `closed` never cut; the follow notice; the window's title with the
-    /// hint (`WindowTitle.row`). Each is fitted where it is drawn.
-    func titleRow(columns: Int) -> String {
+    /// The title row, drawn on the first row of `canvas`, the pane's. It is
+    /// the first of these there is: the closed notice while the session
+    /// waits for the app's new window, its `closed` never cut; the follow
+    /// notice; the window's title with the hint (`WindowTitle.row`). Each
+    /// is fitted to the canvas's columns.
+    func titleRow(on canvas: PaneCanvas) -> String {
+        canvas.row(0, titleText(columns: canvas.columns))
+    }
+
+    /// The title row's text at `columns`, as `titleRow(on:)` says.
+    private func titleText(columns: Int) -> String {
         if waitsForFollow {
-            let row = WindowTitle.row(
+            return WindowTitle.row(
                 window.title, suffix: WindowPicker.closedSuffix, columns: columns)
-            return TerminalControl.drawRow(0, row)
         }
         if case .followed(let followNotice, _)? = follow {
-            return TerminalControl.titleRow(followNotice, columns: columns)
+            return TerminalText.fitted(followNotice, toCells: columns)
         }
 
-        let row = WindowTitle.row(window.title, extra: extraWindows, columns: columns)
-        return TerminalControl.drawRow(0, row)
+        return WindowTitle.row(window.title, extra: extraWindows, columns: columns)
     }
 }
 
@@ -101,6 +105,14 @@ struct SentFrame: Equatable {
 
     /// Where it was placed.
     let placement: Placement
+
+    /// How many tiles it was drawn as, each an image of its pane's band
+    /// (`TileGrid`).
+    var tileCount: Int {
+        TileGrid.tiles(
+            frameWidth: Int(frame.width), frameHeight: Int(frame.height), placement: placement
+        ).count
+    }
 
     /// This frame, to compare `next` with, if `next` is the same size and
     /// goes in the same place; else nil, and `next` is drawn whole, as its

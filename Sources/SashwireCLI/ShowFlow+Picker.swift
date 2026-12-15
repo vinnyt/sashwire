@@ -45,7 +45,7 @@ extension ShowFlow {
 
         state.stage = .session
         state.terminal = size
-        await state.inbox.showFrames(of: nil)
+        await state.inbox.showFrames(of: [])
         try await write(TerminalControl.enterSession + TerminalControl.enableInput(state.modes))
         await send(.clientInfo(client), &state)
         try await enterWindowList(&state)
@@ -62,22 +62,23 @@ extension ShowFlow {
     }
 
     /// Draws the page of the list that is up, the launch list or the
-    /// window list, over the whole terminal, scrolled to show the
-    /// selection. `PickerText` fits every string it draws. While the help
-    /// is open nothing is drawn: closing it draws the page.
+    /// window list, on the pane's canvas (`ShowState.canvas(in:)`),
+    /// scrolled to show the selection. `PickerText` fits every string it
+    /// draws. While the help is open nothing is drawn: closing it draws
+    /// the page.
     func drawPicker(_ state: inout ShowState) async throws(ShowEnd) {
         guard !state.helpOpen else {
             return
         }
 
-        let size = state.terminal
+        let canvas = state.canvas(in: state.terminal)
         let page: PickerPage
-        if let launchPage = state.launcher?.page(terminalRows: size.rows) {
+        if let launchPage = state.launcher?.page(terminalRows: canvas.rows) {
             page = launchPage
         } else {
-            page = state.picker.page(terminalRows: size.rows)
+            page = state.picker.page(terminalRows: canvas.rows)
         }
-        try await write(PickerText.screen(page, columns: size.columns, rows: size.rows))
+        try await write(PickerText.screen(page, on: canvas))
     }
 
     /// Carries out the picker commands `inputs` make, in order, each in the
@@ -222,7 +223,10 @@ extension ShowFlow {
     private func pickStep(_ command: PickerCommand, _ state: inout ShowState)
         async throws(ShowEnd) -> PickStep
     {
-        if let outcome = state.launcher?.handle(command, terminalRows: state.terminal.rows) {
+        // Read first: `launcher` forwards to the focused pane, so changing
+        // it holds all of `state`, which can't be read then.
+        let rows = state.canvas(in: state.terminal).rows
+        if let outcome = state.launcher?.handle(command, terminalRows: rows) {
             return try await launchStep(outcome, &state)
         }
 
@@ -233,7 +237,9 @@ extension ShowFlow {
     private func windowCommand(_ command: PickerCommand, _ state: inout ShowState)
         async throws(ShowEnd) -> PickStep
     {
-        switch state.picker.handle(command, terminalRows: state.terminal.rows) {
+        // Read first, as in `pickStep(_:_:)`.
+        let rows = state.canvas(in: state.terminal).rows
+        switch state.picker.handle(command, terminalRows: rows) {
         case .redraw:
             return .changed
         case .quit:

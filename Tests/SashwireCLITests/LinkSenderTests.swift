@@ -32,9 +32,9 @@ struct LinkSenderTests {
                     scrollY: 0, modifiers: [])))
     }
 
-    // The pane of window 42, `width` pixels wide.
-    static func resize(_ width: UInt32) -> Message {
-        .resize(PaneSize(windowID: 42, pixelWidth: width, pixelHeight: 460))
+    // The pane of window `window`, `width` pixels wide.
+    static func resize(_ width: UInt32, window: UInt32 = 42) -> Message {
+        .resize(PaneSize(windowID: window, pixelWidth: width, pixelHeight: 460))
     }
 
     // A sender over an app that stays connected and whose sends do as

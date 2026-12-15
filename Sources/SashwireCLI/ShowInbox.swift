@@ -69,14 +69,16 @@ public struct TimedEvent: Equatable, Sendable {
 
 /// Frames the inbox never handed out, counted since it was made.
 public struct InboxCounts: Equatable, Sendable {
-    /// Frames replaced by a newer one before `next()` took them. Frames
-    /// discarded by `close()` or as another window's aren't counted.
+    /// Frames replaced by a newer one of their window before `next()` took
+    /// them. Frames discarded by `close()` or as a window's not shown
+    /// aren't counted.
     public var replaced: Int
 
     /// Frames the app numbered but that never arrived: gaps in the
-    /// sequence numbers of the kept frames of one window. A frame of
-    /// another window, or one whose number doesn't go up, as a new share's
-    /// first frame, starts counting again.
+    /// sequence numbers of one window's kept frames, counted per window. A
+    /// frame whose number doesn't go up, as a new share's first frame,
+    /// starts its window's count again. A window no longer shown is
+    /// forgotten: shown again, it counts from its new frames.
     public var skippedByApp: Int
 
     /// `replaced` replaced frames and `skippedByApp` skipped by the app.
@@ -90,29 +92,31 @@ public struct InboxCounts: Equatable, Sendable {
 /// loop takes them from. The session runs `sashwire` and `sashwire show`;
 /// its pane shows the picker or a window.
 ///
-/// Frames are lossy: a new frame replaces one not yet taken, so a slow
-/// terminal only ever has the latest frame waiting. Every other event is
-/// kept, in order, and comes out before the waiting frame:
+/// Frames are lossy: each window has one slot, where a new frame replaces
+/// the one not yet taken, so a slow terminal only ever has each window's
+/// latest frame waiting, and a busy window can't starve another. Every
+/// other event is kept, in order, and comes out before the waiting
+/// frames, which come out in the order their slots were filled:
 ///
 ///     post: frame 1, frame 2, input "q"  ->  next: input "q", frame 2
 ///
 /// This holds however a frame arrives: `.server(.frame(f))` is posted as
 /// `.frame(f)`, so `next()` only ever returns frames as `.frame`.
 ///
-/// Once `showFrames(of:)` names the window shown, frames of any other
+/// Once `showFrames(of:)` names the windows shown, frames of any other
 /// window, such as the last of a share that was replaced, are dropped as
-/// they are posted, so they can't replace one of the shown window's
-/// waiting; with no window shown, every frame is. Until the first call,
-/// every frame is kept.
+/// they are posted; with no window shown, every frame is. A window no
+/// longer shown loses its waiting frame and has its frame numbers
+/// forgotten. Until the first call, every frame is kept.
 ///
 /// While a frame is being written, `holdFrames()` keeps frames back: other
-/// events still come out, and the newest frame waits until
+/// events still come out, and each window's newest frame waits until
 /// `releaseFrames()`, replacing older ones as usual. Holds add up: frames
 /// come out once each hold is released.
 ///
 /// Each event is stamped with `Stopwatch.now()` when it is posted, so
 /// `nextTimed()` can say how long it waited; `counts` says how many frames
-/// were never handed out.
+/// were never handed out, with gaps in frame numbers counted per window.
 ///
 /// There is one consumer. A `next()` called while another `next()` waits
 /// is a programming error; it returns `nil` at once and leaves the first
@@ -126,50 +130,16 @@ public actor ShowInbox {
         case closed
     }
 
-    // Which windows' frames the inbox keeps.
-    private enum FrameFilter {
-        // Every window's: `showFrames(of:)` wasn't called yet.
-        case everyWindow
-
-        // Only the window with this id's.
-        case window(UInt32)
-
-        // No window's: none is shown.
-        case noWindow
-
-        // Whether `frame` is kept.
-        func keeps(_ frame: Frame) -> Bool {
-            switch self {
-            case .everyWindow:
-                true
-            case .window(let id):
-                frame.windowID == id
-            case .noWindow:
-                false
-            }
-        }
-    }
-
     // An event and the stopwatch's reading when it was posted.
     private struct Stamped {
         let event: ShowEvent
         let postedAt: Duration
     }
 
-    // A frame and the stopwatch's reading when it was posted.
-    private struct StampedFrame {
-        let frame: Frame
-        let postedAt: Duration
-    }
-
-    // The window and sequence number of a kept frame.
-    private struct FrameNumber {
-        let windowID: UInt32
-        let sequence: UInt64
-    }
-
     /// The frames never handed out so far.
-    public private(set) var counts = InboxCounts(replaced: 0, skippedByApp: 0)
+    public var counts: InboxCounts {
+        slots.counts
+    }
 
     // Stamps each event as it is posted.
     private let stopwatch: any Stopwatch
@@ -177,21 +147,16 @@ public actor ShowInbox {
     // Events other than frames, oldest first.
     private var queue: [Stamped] = []
 
-    // The latest frame `next()` hasn't taken yet.
-    private var pendingFrame: StampedFrame?
-
-    // The last kept frame's number, which the next one's is compared with.
-    private var lastKeptFrame: FrameNumber?
+    // The frames `next()` hasn't taken yet, and which windows' it keeps.
+    private var slots = FrameSlots()
 
     // The suspended `next()`, if any. Set only while `queue` is empty and
-    // there is no pending frame it may take (one may wait while frames are
+    // there is no waiting frame it may take (some may wait while frames are
     // held); resumed exactly once, by `post(_:)`, `releaseFrames()` or
     // `close()`.
     private var waiter: CheckedContinuation<TimedEvent?, Never>?
 
     private var state = State.open
-
-    private var frameFilter = FrameFilter.everyWindow
 
     // How many holds keep frames back; frames come out at zero.
     private var holds = 0
@@ -212,21 +177,17 @@ public actor ShowInbox {
     }
 
     /// Hands `event` to the waiting `next()`, or keeps it for the next
-    /// call. A frame, including one in `.server(.frame(_:))`, replaces the
-    /// one already waiting; a frame of a window not shown is dropped.
-    /// Ignored after `close()`.
+    /// call. A frame, including one in `.server(.frame(_:))`, replaces its
+    /// window's one already waiting; a frame of a window not shown is
+    /// dropped. Ignored after `close()`.
     public func post(_ event: ShowEvent) {
         let event = Self.normalised(event)
         guard state == .open else {
             return
         }
 
-        if case .frame(let frame) = event {
-            guard frameFilter.keeps(frame) else {
-                return
-            }
-
-            countSkipped(before: frame)
+        if case .frame(let frame) = event, !slots.admit(frame) {
+            return
         }
 
         let isFrame = if case .frame = event { true } else { false }
@@ -242,15 +203,12 @@ public actor ShowInbox {
             return
         }
 
-        if pendingFrame != nil {
-            counts.replaced += 1
-        }
-        pendingFrame = StampedFrame(frame: frame, postedAt: postedAt)
+        slots.store(frame, postedAt: postedAt)
     }
 
-    /// The oldest event other than a frame, else the pending frame unless
-    /// frames are held, else the next event posted. `nil` once the inbox
-    /// is closed, or when another `next()` is already waiting.
+    /// The oldest event other than a frame, else the frame of the oldest
+    /// slot unless frames are held, else the next event posted. `nil` once
+    /// the inbox is closed, or when another `next()` is already waiting.
     public func next() async -> ShowEvent? {
         await nextTimed()?.event
     }
@@ -271,8 +229,8 @@ public actor ShowInbox {
     }
 
     /// Keeps frames back until a matching `releaseFrames()`, as while one
-    /// is being written: `next()` hands out other events, and the newest
-    /// frame waits.
+    /// is being written: `next()` hands out other events, and each window's
+    /// newest frame waits.
     func holdFrames() {
         holds += 1
     }
@@ -289,14 +247,12 @@ public actor ShowInbox {
         waiter.resume(returning: event)
     }
 
-    /// From now on keeps only frames of window `windowID`, or none when it
-    /// is nil, as no window is shown. A waiting frame of another window is
-    /// discarded now.
-    func showFrames(of windowID: UInt32?) {
-        frameFilter = windowID.map(FrameFilter.window) ?? .noWindow
-        if let pending = pendingFrame, !frameFilter.keeps(pending.frame) {
-            pendingFrame = nil
-        }
+    /// From now on keeps only frames of the windows `windowIDs` names, or
+    /// none when it is empty, as no window is shown. A waiting frame of
+    /// another window is discarded now, and that window's frame numbers
+    /// are forgotten.
+    func showFrames(of windowIDs: Set<UInt32>) {
+        slots.keep(only: windowIDs)
     }
 
     /// Discards pending events, ends a waiting `next()` with `nil`, and
@@ -304,7 +260,7 @@ public actor ShowInbox {
     public func close() {
         state = .closed
         queue.removeAll()
-        pendingFrame = nil
+        slots.removeAll()
 
         let waiter = self.waiter
         self.waiter = nil
@@ -329,25 +285,10 @@ public actor ShowInbox {
             return TimedEvent(event: stamped.event, waited: stopwatch.now() - stamped.postedAt)
         }
 
-        guard !framesHeld, let pending = pendingFrame else {
+        guard !framesHeld, let taken = slots.takeFirst() else {
             return nil
         }
 
-        pendingFrame = nil
-        return TimedEvent(event: .frame(pending.frame), waited: stopwatch.now() - pending.postedAt)
-    }
-
-    // Adds the numbers the app skipped between the last kept frame and
-    // `frame`, a kept one, when both are one window's and the number went
-    // up; then remembers `frame`'s. The sums saturate rather than trap.
-    private func countSkipped(before frame: Frame) {
-        if let last = lastKeptFrame, last.windowID == frame.windowID,
-            frame.sequence > last.sequence
-        {
-            let gap = Int(clamping: frame.sequence - last.sequence - 1)
-            let (sum, overflow) = counts.skippedByApp.addingReportingOverflow(gap)
-            counts.skippedByApp = overflow ? .max : sum
-        }
-        lastKeptFrame = FrameNumber(windowID: frame.windowID, sequence: frame.sequence)
+        return TimedEvent(event: .frame(taken.frame), waited: stopwatch.now() - taken.postedAt)
     }
 }

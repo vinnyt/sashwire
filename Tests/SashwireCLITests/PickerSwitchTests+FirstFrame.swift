@@ -224,7 +224,7 @@ extension PickerSwitchTests {
         static func choosing(_ start: ShowState, modes: InputModes) async -> ShowState {
             var state = start
             state.modes = modes
-            await state.inbox.showFrames(of: 42)
+            await state.inbox.showFrames(of: [42])
             let forwarder = InputForwarder(windowID: 42, keyboard: modes.keyboard)
             state.shown = ShownWindow(
                 window: ShowRig.window, origin: .picker, forwarder: forwarder, pane: ShowRig.pane)

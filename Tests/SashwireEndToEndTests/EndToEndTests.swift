@@ -1,10 +1,11 @@
 import Foundation
 import SashwireAppCore
-import SashwireCLI
 import SashwireCore
 import SashwireMac
 import SashwireTestSupport
 import Testing
+
+@testable import SashwireCLI
 
 // The CLI against an `AppSession` over a real socket pair, full duplex:
 // the app end is SashwireMac's `SocketConnection`. Only the edges are
@@ -43,7 +44,7 @@ struct EndToEndTests {
         #expect(result.exitCode == .success)
         #expect(result.standardError.isEmpty)
         let drawing = try #require(
-            FrameDrawing.whole(Rig.frame, at: Rig.placement))
+            FrameDrawing.whole(Rig.frame, at: Rig.placement, band: .lowest, clearing: .all))
         #expect(Array(rig.terminal.written.dropFirst(Rig.openingWrites)) == [drawing, Rig.leave])
         #expect(start.stream.stopCount == 1)
         #expect(await rig.registry.current().isEmpty)

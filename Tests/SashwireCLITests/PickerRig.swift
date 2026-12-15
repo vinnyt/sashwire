@@ -103,7 +103,8 @@ struct PickerRig {
     // The page `picker` draws on a terminal of `rows` rows by 80 columns.
     static func screen(_ picker: WindowPicker, rows: Int = 24) -> String {
         var picker = picker
-        return PickerText.screen(picker.page(terminalRows: rows), columns: 80, rows: rows)
+        return PickerText.screen(
+            picker.page(terminalRows: rows), on: .whole(columns: 80, rows: rows))
     }
 
     // A picker that lists `apps`.
