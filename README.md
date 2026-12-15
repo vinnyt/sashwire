@@ -156,11 +156,12 @@ both on, every `sashwire` command that talks to the Mac (all but
 menu › **Set Up Sashwire…**), and Sashwire brings its setup window forward
 on the Mac.
 
-**The menu.** Sashwire's menu bar icon fills in while anything is
-shared, and its menu lists each shared window with its app and the SSH
-session viewing it: the address that session connects from, as the SSH
-server's own connection shows it. *(via this Mac)* marks a session that
-came through this Mac itself, which anyone who can SSH in can arrange
+**The menu.** Sashwire's menu bar icon, a circle usually near the clock,
+fills in while anything is shared, and its menu lists each shared window
+with its app and the SSH session viewing it: the address that session
+connects from, as the SSH server's own connection shows it.
+*(via this Mac)* marks a session that came through this Mac itself,
+which anyone who can SSH in can arrange
 (for example with `ssh -J you@mac you@localhost`), so it doesn't mean
 someone at the Mac. If Sashwire can't read that connection, it shows
 the address the session reports instead, marked *(unverified)*. Above
@@ -192,6 +193,16 @@ update, it says so, with a little confetti. Below the shared windows:
   disabled there.
 
 While anything is shared, Sashwire keeps the display awake.
+
+**Can't see the icon?** When the menu bar is full, macOS hides the icons
+that don't fit, without saying so; on a Mac with a notch, no icon shows
+behind it. Sashwire can't tell when its icon is hidden. Make room: quit
+another menu bar app or hide its icon. Then hold ⌘ and drag Sashwire's
+icon right, toward the clock, so it stays visible once the others come
+back. On macOS 26, also check that Sashwire is on under **Allow in the
+Menu Bar**, in System Settings › Menu Bar. Opening Sashwire again while
+it runs, from Finder, Spotlight or `open -a Sashwire`, brings its setup
+window forward, and its Ready step says the same.
 
 **Updates.** A released Sashwire checks for a new version every 5
 minutes, and asks before installing it. When it finds one, it waits
@@ -418,11 +429,13 @@ shell-integration-features = ssh-terminfo
 OpenSSH 9.5 and later send what you type on a 20 ms clock while little
 else is being sent, with decoy keystrokes for a while after the last
 real one, so someone watching the network can't learn your typing
-rhythm (`ObscureKeystrokeTiming`, on by default). Each key can wait up
-to 20 ms for that clock, about 10 ms on average: small next to drawing
-a frame, so check the [timings](#timings) before turning it off.
-Compare the terminal round trips with the setting on and off, while
-typing the same way; the difference is what it costs you.
+rhythm (`ObscureKeystrokeTiming`, on by default). Each key, except the
+first after a pause of 1 to 3 seconds, can wait up to about 22 ms for
+that clock, about 10 ms on average: small next to drawing a frame, so
+check the [timings](#timings) before turning it off. Compare the average
+terminal round trip with the setting on and off, typing the same way:
+the difference usually comes out near a key's 10 ms average wait, but on
+a quiet, steady link it can be anything from 0 to about 20 ms.
 
 To turn it off for connections to the Mac only, add this to
 `~/.ssh/config` on the machine you sit at, under the name you give
@@ -437,6 +450,13 @@ Host my-mac
 The trade-off: in those sessions, someone watching the network can again
 see when you type, passwords included. Sashwire never changes SSH
 settings.
+
+If you share connections with `ControlMaster`, a changed setting applies
+once the shared connection has closed. And since OpenSSH 10.1, keys
+don't wait for the clock while a forwarded connection, even an idle one,
+is open over the same SSH connection, or while an `sftp` session shares
+it through `ControlMaster`; 10.1 to 10.3 may differ. Both are inferred
+from OpenSSH's code, not tested.
 
 ### Keeping the Mac awake
 
@@ -462,8 +482,10 @@ it can't be used until this is on either; **Not now** only closes the
 window. A Remote Login step
 makes sure the Mac accepts SSH connections. An optional last step offers the
 command-line tool; **Skip**, or closing the window, leaves it to
-**Install Command-Line Tool…** in the menu. **Set Up Sashwire…** in the menu
-opens the window again.
+**Install Command-Line Tool…** in the menu. Ready, at the end, shows how to
+connect and where to find Sashwire's menu bar icon. **Set Up Sashwire…** in
+the menu opens the window again, and so does opening Sashwire again while it
+runs.
 
 | Permission | Why |
 |---|---|
@@ -489,15 +511,22 @@ around macOS's own checks:
   read again after the walk so a reused PID can't pass.
 - **Hardened runtime with library validation**, so code can't be injected
   into the signed command-line tool.
-- **Always visible.** The menu bar icon fills in while anything is shared.
+- **Sharing shows in the menu bar.** The menu bar icon fills in while
+  anything is shared. It isn't always visible: a full menu bar can hide
+  it, worst on a Mac with a notch, and on macOS 26 it can be turned off
+  in System Settings › Menu Bar. Sashwire can't tell either. If you can't
+  see it, make room and ⌘-drag it toward the clock, or turn it back on
+  under **Allow in the Menu Bar** (see **Can't see the icon?** under
+  [Usage](#usage)).
 - **An off switch for `sashwire`.** Turning off **Allow remote viewing**
   stops `sashwire` sessions, the running ones and new ones. It doesn't
   stop someone with a shell as you. They can change the stored setting
-  and restart Sashwire. You may notice: the icon leaves the menu bar for
-  about a second, and the menu shows the switch on when you open it. A
-  changed setting also takes effect whenever Sashwire next starts, such
-  as at login, after a restart, or when an update or setup restarts it,
-  and then nothing looks unusual.
+  and restart Sashwire. If the icon is visible (see **Can't see the
+  icon?**), you may notice: it leaves the menu bar for about a second,
+  and the menu shows the switch on when you open it. A changed setting
+  also takes effect whenever Sashwire next starts, such as at login,
+  after a restart, or when an update or setup restarts it, and then
+  nothing looks unusual.
 - **Nothing sensitive in logs.** Sashwire never logs keystrokes (they can
   be passwords) or window contents.
 - **Safe text.** Window titles and app names are cleaned of escape sequences

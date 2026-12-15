@@ -151,6 +151,10 @@ public struct SetupPanel: Equatable, Sendable {
     /// every other step.
     public let commands: [String]
 
+    /// On Ready, where Sashwire's menu bar icon is and how to make it
+    /// visible; nil on every other step.
+    public let iconNote: String?
+
     /// The step's buttons, in order.
     public let buttons: [SetupButton]
 

@@ -69,6 +69,18 @@ public enum SetupText {
     // Under Ready's message, above the commands that connect.
     static let connectDetail = "Connect from another computer:"
 
+    // On Ready, under the commands. The notch or a full menu bar can hide
+    // the icon, and macOS 26 lets people turn it off; Sashwire can't tell
+    // either (docs/research/2026-12-12-menu-bar-icon.md), so this says it
+    // every time. A hidden icon can't be dragged, so room comes first.
+    static let iconNote = """
+        Sashwire's icon, a circle, is usually in the menu bar near the clock. \
+        If you can't see it, the menu bar may be full: quit another menu bar app \
+        or hide its icon, then hold ⌘ and drag Sashwire's icon right, toward the \
+        clock. On macOS 26, also check that Sashwire is on in System Settings › \
+        Menu Bar, under Allow in the Menu Bar. To see this again, open Sashwire again.
+        """
+
     private static let unnamedMac = "<this Mac's name>"
     private static let localDomain = ".local"
     private static let showExample = " show Safari"
