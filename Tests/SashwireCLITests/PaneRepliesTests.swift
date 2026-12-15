@@ -74,7 +74,8 @@ struct PaneRepliesTests {
         let frame = try #require(state.layout.frames(in: size).first { $0.id == Self.two })
         let canvas = PaneCanvas(frame, in: size)
         var listing = PickerRig.listing(apps)
-        let page = PickerText.screen(listing.page(terminalRows: canvas.rows), on: canvas)
+        let page = PaneTitle.pickerScreen(
+            listing.page(terminalRows: canvas.rows), on: canvas, mark: .unfocused)
         let title = try #require(writes.first)
         #expect(state.latestList == apps)
         #expect(state.panes.pane(Self.two)?.picker.list.rows == listing.list.rows)

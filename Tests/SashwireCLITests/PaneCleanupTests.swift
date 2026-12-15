@@ -89,6 +89,26 @@ struct PaneCleanupTests {
         #expect(fake.sent == [.hide(windowID: 42)])
     }
 
+    // Pin: the cleanup walks `layout.panes` first. Pane 3, split below
+    // pane 1, comes before pane 2 in reading order, though not by number.
+    @Test("the run's end hides the windows in the layout's reading order")
+    func hidesInReadingOrder() async throws {
+        let fake = FakeLink([], then: .staysOpen)
+        let (flow, start) = PickerRig.steps(over: fake)
+        var state = try await Self.twoPanes(start)
+        let three = PaneID(3)
+        let split = state.layout.split(.below, newPane: three, in: PickerRig.fullTerminal)
+        let added = state.panes.add(three)
+        try #require(split == .split && added)
+        let workLog = ResolvedWindow(app: Self.notes.app, window: AppFixtures.window(8, "Work log"))
+        try Self.show(workLog, in: three, &state)
+
+        await flow.cleanUp(state)
+
+        #expect(state.layout.panes == [Ticks.one, three, Ticks.two])
+        #expect(fake.sent == [.hide(windowID: 42), .hide(windowID: 8), .hide(windowID: 7)])
+    }
+
     // The layout and the panes agree after every split and close; the
     // cleanup doesn't rest on that to put every window back.
     @Test("a pane the layout lacks has its window hidden last")

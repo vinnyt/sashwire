@@ -44,6 +44,23 @@ struct PaneRedrawTests {
         PaneSize(windowID: 7, pixelWidth: 400, pixelHeight: 460),
     ]
 
+    // 4 rows by 80 columns, split below: each half, of 2 rows, is too
+    // small for a pane. Pane 1 has rows 0 and 1, pane 2 rows 2 and 3.
+    private static let short = TerminalWindowSize(
+        rows: 4, columns: 80, pixelWidth: 800, pixelHeight: 80)
+    private static let shortSize = TerminalSize(columns: 80, rows: 4, cellWidth: 10, cellHeight: 20)
+    private static let shortPanes = [
+        CellRect(column: 0, row: 0, columns: 80, rows: 2),
+        CellRect(column: 0, row: 2, columns: 80, rows: 2),
+    ]
+
+    // The windows' sizes in the halves of `PickerRig.fullTerminal` split
+    // below: 80 columns by 11 rows under each title row.
+    private static let stackedPanes = [
+        PaneSize(windowID: 42, pixelWidth: 800, pixelHeight: 220),
+        PaneSize(windowID: 7, pixelWidth: 800, pixelHeight: 220),
+    ]
+
     // Every image deleted and the screen cleared, in one write.
     private static let wiped = Data((FrameDrawing.deleteImages + TerminalControl.clearScreen).utf8)
 
@@ -70,6 +87,29 @@ struct PaneRedrawTests {
         #expect(Loop.Resize.resizes(sent) == Self.widerPanes)
         #expect(try Self.placedLive(state, terminal, in: size))
         #expect(state.panes.current.id == Self.one)
+    }
+
+    // Pin: `redrawPanes` zeroes each pane's tiles on screen before it
+    // draws the pane, so no frame's whole draw deletes every image again.
+    @Test("where delete by id fails, a resize deletes every image once and draws each pane once")
+    func wholeTerminalResize() async throws {
+        let terminal = FakeTerminal(.size(ShowRig.fullSize))
+        let (flow, start) = PickerRig.steps(in: terminal)
+        var state = try await Self.twoPanes(flow, start)
+        state.deletes = .wholeTerminal
+        let before = terminal.written.count
+
+        terminal.resize(to: .size(Self.wider))
+        await Self.handle(.signal(.resize), flow, &state)
+
+        let writes = Array(terminal.written.dropFirst(before))
+        let size = Self.widerSize
+        let deletesAll = writes.filter {
+            String(bytes: $0, encoding: .utf8)?.contains(FrameDrawing.deleteImages) == true
+        }
+        #expect(deletesAll.count == 1)
+        #expect(writes == (try Self.redrawn(state, in: size)))
+        #expect(try Self.placedLive(state, terminal, in: size))
     }
 
     @Test("opening the help deletes every image once and forgets every pane's frame")
@@ -141,7 +181,10 @@ struct PaneRedrawTests {
         let right = try #require(state.layout.frames(in: size).first { $0.id == Self.two })
         let canvas = PaneCanvas(right, in: size)
         var listing = PickerRig.listing(apps)
-        let page = Data(PickerText.screen(listing.page(terminalRows: canvas.rows), on: canvas).utf8)
+        let page = Data(
+            PaneTitle.pickerScreen(
+                listing.page(terminalRows: canvas.rows), on: canvas, mark: .unfocused
+            ).utf8)
         let writes = Array(terminal.written.dropFirst(opened))
         #expect(underHelp == opened)
         #expect(writes == (try Self.redrawn(state, in: size)))
@@ -205,6 +248,37 @@ struct PaneRedrawTests {
         #expect(state.panes.ids.allSatisfy { (state.panes.pane($0)?.placedTiles ?? 0) > 0 })
     }
 
+    // Review Focus 5, stacked: the halves run short of rows, not columns.
+    @Test("stacked, resized below the split minimum, no pane sends a resize, and growing refits")
+    func stackedBelowSplitMinimum() async throws {
+        let fake = FakeLink([], then: .staysOpen)
+        let terminal = FakeTerminal(.size(ShowRig.fullSize))
+        let (flow, start) = PickerRig.steps(over: fake, in: terminal)
+        var state = try await Self.twoPanes(flow, start, .below)
+        let before = terminal.written.count
+
+        terminal.resize(to: .size(Self.short))
+        await Self.handle(.signal(.resize), flow, &state)
+        let shrunk = Array(terminal.written.dropFirst(before))
+        let sentShrunk = await LaunchListFlowTests.sent(fake, state)
+        let placedShrunk = try Self.placedLive(state, terminal, in: Self.shortSize)
+        terminal.resize(to: .size(ShowRig.fullSize))
+        await Self.handle(.signal(.resize), flow, &state)
+
+        // Shrunk: the screen wiped, then each pane's title row in its
+        // cells, and no frame.
+        #expect(Loop.Resize.resizes(sentShrunk).isEmpty)
+        #expect(shrunk.first == Self.wiped)
+        #expect(shrunk.count == 3)
+        #expect(Self.eachPaneIn(Self.shortPanes, Array(shrunk.dropFirst()), Self.shortSize))
+        #expect(placedShrunk)
+        // Grown: every shown window refitted, and every frame drawn again.
+        let sent = await LaunchListFlowTests.sent(fake, state)
+        #expect(Loop.Resize.resizes(sent) == Self.stackedPanes)
+        #expect(try Self.placedLive(state, terminal, in: PickerRig.fullTerminal))
+        #expect(state.panes.ids.allSatisfy { (state.panes.pane($0)?.placedTiles ?? 0) > 0 })
+    }
+
     // Pin: a pane leaving its window deletes only its own tiles
     // (`ShowPane.clearing(on:)`), so this holds already; it guards
     // against a whole-terminal redraw there.
@@ -228,15 +302,15 @@ struct PaneRedrawTests {
 }
 
 extension PaneRedrawTests {
-    // `start` split right: pane 1 shows 42 and pane 2 shows 7, each with
+    // `start` split `axis`: pane 1 shows 42 and pane 2 shows 7, each with
     // frame 1 drawn whole in its pane: in the state (`PaneRig.showing`)
     // and in the terminal, as the flow draws a pane's first frame, with
     // none of its images to delete. Focus is on pane 1, the current pane.
-    private static func twoPanes(_ flow: ShowFlow, _ start: ShowState) async throws
-        -> ShowState
-    {
+    private static func twoPanes(
+        _ flow: ShowFlow, _ start: ShowState, _ axis: SplitAxis = .right
+    ) async throws -> ShowState {
         var state = await PaneRig.showing(
-            ShowRig.window, in: one, PaneRig.split(start), frame: Loop.frame(1))
+            ShowRig.window, in: one, PaneRig.split(start, axis), frame: Loop.frame(1))
         state = await PaneRig.showing(
             PaneRig.notes, in: two, state, frame: Loop.frame(1, windowID: 7))
         for id in state.panes.ids {
@@ -254,14 +328,17 @@ extension PaneRedrawTests {
     // image deleted and the screen cleared, then each pane in reading
     // order on its blank cells: a picker's page; a window's title row,
     // then its last frame drawn whole, with none of its images to delete.
+    // Each title row takes its pane's mark (`PaneRig.mark(of:in:)`).
     private static func redrawn(_ state: ShowState, in size: TerminalSize) throws -> [Data] {
         var writes = [wiped]
         for frame in state.layout.frames(in: size) {
             let pane = try #require(state.panes.pane(frame.id))
             let canvas = PaneCanvas(frame, in: size)
+            let mark = PaneRig.mark(of: frame.id, in: state)
             guard let shown = pane.shown else {
                 var picker = pane.picker
-                let page = PickerText.screen(picker.page(terminalRows: canvas.rows), on: canvas)
+                let page = PaneTitle.pickerScreen(
+                    picker.page(terminalRows: canvas.rows), on: canvas, mark: mark)
                 writes.append(Data(page.utf8))
                 continue
             }
@@ -272,7 +349,7 @@ extension PaneRedrawTests {
                     frameWidth: Int(last.width), frameHeight: Int(last.height), in: frame))
             let drawing = FrameDrawing.whole(
                 last, at: placement, band: pane.images, clearing: .ids(pane.images.ids(tiles: 0)))
-            writes += [Data(shown.titleRow(on: canvas).utf8), try #require(drawing)]
+            writes += [Data(shown.titleRow(on: canvas, mark: mark).utf8), try #require(drawing)]
         }
         return writes
     }

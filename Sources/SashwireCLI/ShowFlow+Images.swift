@@ -12,6 +12,8 @@ import SashwireCore
 //     where delete by id fails (`ImageDeletes.wholeTerminal`) --> every
 //         image deleted instead, and every other pane's last frame
 //         drawn again (`paneClearing(_:)`)
+//     a pane closes --> every image deleted once, and every pane
+//         forgets its own (`forgetAllImages(_:)`, ShowFlow+Panes)
 extension ShowFlow {
     /// Tells the inbox to keep only the frames of the windows the panes
     /// have (`PaneSet.framedWindows`), and of `windowID`, a window about to
@@ -39,6 +41,19 @@ extension ShowFlow {
         }
 
         try await write(command)
+    }
+
+    /// Every pane forgets its images, as all are deleted: its tiles on
+    /// screen (`ShowPane.placedTiles`), the frame it drew and the mouse's
+    /// mapping over it. It ends acting on the pane it started on.
+    static func forgetAllImages(_ state: inout ShowState) {
+        let acting = state.panes.current.id
+        for id in state.panes.ids where state.panes.act(on: id) {
+            state.panes.current.placedTiles = 0
+            state.shown?.sent = nil
+            state.shown?.pointer = nil
+        }
+        _ = state.panes.act(on: acting)
     }
 
     /// How the current pane deletes its images before it draws a frame

@@ -2,22 +2,28 @@ import Foundation
 import SashwireCore
 
 // The window picker in the pane: its page, its keys, the list it asks the
-// app for, and the ticker that asks again.
+// app for, and the ticks on which it asks again.
 //
-//     enter: draw the page -> ask for the list -> start the ticker
+//     enter: draw the page -> ask for the list -> the pane needs ticks
 //     tick (no list request waiting) -> ask for the list; in the launch
 //         list refused for setup (no apps request waiting), for the apps
 //         (ShowFlow+Launch)
-//         (while a window is shown, the hint's ticker asks once its first
+//         (while a window is shown, the hint's tick asks once its first
 //         frame came and no list request is out: ShowFlow+Switch)
 //     listReply -> list the windows, draw      error -> refusal, draw
+//     input, while the window list asks whether to move a window another
+//         pane shows --> y, n, Esc answer, prefix q quits, the rest does
+//         nothing (ShowFlow+SameWindow)
 //     input --PickerKeys--> commands --WindowPicker--> redraw | quit
+//         | leave: the pane closes, or in the last pane the run ends
+//           (ShowFlow+Panes)
 //         | show: the window in the pane (ShowFlow+Switch)
 //         | Launch…: the launch list in its place (ShowFlow+Launch)
 //         | help: the help covers the page (ShowFlow+Help)
+//         | a pane key: the page drawn, then the key acts (ShowFlow+Panes)
 //
 // Nothing here waits for the app: requests go through the sender, so Esc
-// and Ctrl-C quit whatever waits.
+// and Ctrl-C act whatever waits.
 
 /// What carrying out one picker command did to the pane.
 enum PickStep: Equatable, Sendable {
@@ -29,6 +35,26 @@ enum PickStep: Equatable, Sendable {
 
     /// A window took the pane: the read's later commands are dropped.
     case left
+
+    /// The pane closed (`closePane(_:)`): the read's later inputs go to
+    /// the pane focused then.
+    case closed
+}
+
+// What one input's picker commands did to the read (`pick(_:_:)`).
+private enum PickRead: Equatable {
+    /// The read goes on with the next input.
+    case goesOn
+
+    /// A window took the pane: the read's later inputs are dropped.
+    case left
+
+    /// The pane closed: the read's later inputs go to the pane focused
+    /// then.
+    case closed
+
+    /// A pane key came, not yet carried out: the page is drawn first.
+    case pane(PaneCommand)
 }
 
 extension ShowFlow {
@@ -52,20 +78,30 @@ extension ShowFlow {
         try await enterWindowList(&state)
     }
 
-    /// Puts the window list up: draws its page, asks the app for the list
-    /// and starts the ticker, which asks again every
-    /// `WindowPicker.refreshInterval` while the list is up. With a list
-    /// request already out, none is sent: that one's answer lists here.
+    /// Puts the window list up: draws its page, then asks for the list
+    /// (`refreshWindowList(_:)`).
     func enterWindowList(_ state: inout ShowState) async throws(ShowEnd) {
         try await drawPicker(&state)
+        await refreshWindowList(&state)
+    }
+
+    /// Asks the app for the window list, for the current pane, and sets
+    /// the pane's need of ticks, so the pane asks again every
+    /// `WindowPicker.refreshInterval` while the list is up. With a list
+    /// request already out, none is sent: that one's answer lists here.
+    func refreshWindowList(_ state: inout ShowState) async {
         await ask(.list, &state)
         startTicker(every: WindowPicker.refreshInterval, &state)
     }
 
     /// Draws the page of the list that is up, the launch list or the
     /// window list, on the pane's canvas (`ShowState.canvas(in:)`),
-    /// scrolled to show the selection. `PickerText` fits every string it
-    /// draws. `before` goes at the front of the page's write
+    /// scrolled to show the selection, its header marked as the pane's
+    /// title row (`PaneTitle.pickerScreen(_:on:mark:)`). While the pane has
+    /// a question (`ShowPane.question`), its notice takes the window list's
+    /// own, sized to the header's cells (`PaneTitle.textCells(columns:mark:)`),
+    /// so a resize fits it again. `PickerText` fits every string it draws.
+    /// `before` goes at the front of the page's write
     /// (`drawPane(_:before:)`). While the help is open nothing is drawn:
     /// closing it draws the page.
     func drawPicker(_ state: inout ShowState, before: String = "") async throws(ShowEnd) {
@@ -74,47 +110,64 @@ extension ShowFlow {
         }
 
         let canvas = state.canvas(in: state.terminal)
-        let page: PickerPage
+        var page: PickerPage
         if let launchPage = state.launcher?.page(terminalRows: canvas.rows) {
             page = launchPage
         } else {
             page = state.picker.page(terminalRows: canvas.rows)
         }
-        try await write(before + PickerText.screen(page, on: canvas))
+        if let question = state.panes.current.question {
+            let cells = PaneTitle.textCells(columns: canvas.columns, mark: state.titleMark)
+            page.notice = question.notice(cells: cells)
+        }
+        try await write(before + PaneTitle.pickerScreen(page, on: canvas, mark: state.titleMark))
     }
 
     /// Carries out the picker commands `inputs` make, in order, each in the
     /// list up when it comes, then draws the page once if any changed it.
-    /// Quitting throws `.quit` at once. Enter on a window, or Esc back to
-    /// one, shows it in the pane (`showWindow(_:origin:_:)`), dropping the
-    /// commands after it; when it has no room the picker stays, drawn
-    /// with the notice. Launch… puts the launch list up
+    /// While the pane has a question, it reads the answer first
+    /// (`readQuestion(_:_:)`), and only the inputs after it, if any, here.
+    /// An input that opens a question returns the inputs after it, so the
+    /// question reads them, and none acts in the list.
+    /// Quitting throws `.quit` at once. Esc with no window to go back to,
+    /// and Ctrl-C, close the pane (`closePane(_:)`), which in the last
+    /// pane throws `.quit`, and return the inputs after the key, for the
+    /// pane focused then. Enter on a window, or Esc back to one, shows it
+    /// in the pane (`showWindow(_:origin:_:)`), dropping the commands
+    /// after it; when it has no room the picker stays, drawn with the
+    /// notice. Launch… puts the launch list up
     /// (`openLaunchList(_:)`), where the commands after it go. Prefix `?`
     /// opens the help over either list (`openHelp(_:)`) and returns the
-    /// inputs after it, for the help to read; otherwise none.
+    /// inputs after it, for the help to read. A pane key, which neither
+    /// list sees, draws the page first if the read changed it, then acts
+    /// (`paneCommand(_:_:)`), and returns the inputs after it, for
+    /// the pane focused then. Otherwise none. The mouse outside the pane
+    /// does nothing, and a click counts rows from the pane's top.
     func pick(_ inputs: [TerminalInput], _ state: inout ShowState)
         async throws(ShowEnd) -> [TerminalInput]
     {
+        let inputs = try await readQuestion(inputs, &state)
         var changed = false
         for (index, input) in inputs.enumerated() {
-            for command in state.keys.commands(for: input, cell: state.cell) {
-                switch try await pickStep(command, &state) {
-                case .changed:
-                    changed = true
-                case .drawn:
-                    changed = false
-                case .left:
-                    return []
-                }
+            switch try await pickInput(input, changed: &changed, &state) {
+            case .goesOn:
+                break
+            case .left:
+                return []
+            case .closed:
+                return Array(inputs.dropFirst(index + 1))
+            case .pane(let command):
+                try await drawPicker(if: changed, &state)
+                try await paneCommand(command, &state)
+                return Array(inputs.dropFirst(index + 1))
             }
-            if state.helpOpen {
+            // The help, or a question the input opened, reads the rest.
+            if state.helpOpen || state.panes.current.question != nil {
                 return Array(inputs.dropFirst(index + 1))
             }
         }
 
-        if changed {
-            try await drawPicker(&state)
-        }
+        try await drawPicker(if: changed, &state)
         return []
     }
 
@@ -211,6 +264,66 @@ extension ShowFlow {
         return shown.lastFrame != nil && !state.requests.waits(.list)
     }
 
+    // Draws the page of the list that is up when `changed`.
+    private func drawPicker(if changed: Bool, _ state: inout ShowState) async throws(ShowEnd) {
+        if changed {
+            try await drawPicker(&state)
+        }
+    }
+
+    // Carries out the picker commands `input` makes, in order, each in the
+    // list up when it comes, as `pick(_:_:)` describes. `changed` says
+    // whether the page needs drawing once the read is done: a command
+    // that changed it sets it, one that drew it clears it. A pane key is
+    // caught ahead of either list, and left for `pick` to carry out. The
+    // mouse stays in the pane (`paneCommands(for:_:)`).
+    private func pickInput(
+        _ input: TerminalInput, changed: inout Bool, _ state: inout ShowState
+    ) async throws(ShowEnd) -> PickRead {
+        for command in Self.paneCommands(for: input, &state) {
+            if case .pane(let paneCommand) = command {
+                return .pane(paneCommand)
+            }
+            switch try await pickStep(command, &state) {
+            case .changed:
+                changed = true
+            case .drawn:
+                changed = false
+            case .left:
+                return .left
+            case .closed:
+                return .closed
+            }
+        }
+        return .goesOn
+    }
+
+    // The picker commands `input` makes in the current pane, whose cells
+    // hold the mouse: a report outside them makes none, and a click's row
+    // is counted from the pane's top, as its page is drawn. A pane that
+    // fills the terminal takes every report, as 1.1's one pane does, even
+    // one past the terminal's cells, as a pixel report from its padding
+    // can be.
+    private static func paneCommands(for input: TerminalInput, _ state: inout ShowState)
+        -> [PickerCommand]
+    {
+        let canvas = state.canvas(in: state.terminal)
+        let cells = canvas.cells
+        if case .mouse(let report) = input, !canvas.fillsTerminal,
+            !PaneMouse.lies(report, in: cells, encoding: state.modes.mouse, cell: state.cell)
+        {
+            return []
+        }
+
+        return state.keys.commands(for: input, cell: state.cell).map { command in
+            guard case .click(let row) = command else {
+                return command
+            }
+
+            return .click(row: row - cells.row)
+        }
+    }
+
     // Carries out `command` in the list up when it comes: the launch list,
     // or the window list.
     private func pickStep(_ command: PickerCommand, _ state: inout ShowState)
@@ -237,9 +350,13 @@ extension ShowFlow {
             return .changed
         case .quit:
             throw .quit
+        case .leave:
+            try await closePane(&state)
+            return .closed
         case .show(let window):
             try await showWindow(window, origin: .picker, &state)
-            // No room: the page was drawn with the notice.
+            // No room, or another pane shows it: the page was drawn with
+            // the notice, or the question.
             return state.shown == nil ? .drawn : .left
         case .help:
             try await openHelp(&state)

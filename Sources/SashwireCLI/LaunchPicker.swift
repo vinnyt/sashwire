@@ -20,8 +20,12 @@ enum LaunchOutcome: Equatable, Sendable {
     /// Draws the launch list again.
     case redraw
 
-    /// Ends the session.
+    /// Ends the session: prefix `q`.
     case quit
+
+    /// Leaves the pane: Ctrl-C. The session closes the pane, and in the
+    /// last pane ends (`ShowFlow.closePane(_:)`).
+    case leave
 
     /// Opens the key help.
     case help
@@ -140,6 +144,12 @@ struct LaunchPicker {
         status = .listed
     }
 
+    /// Shows `message`, the CLI's own words, in place of the header until
+    /// the next command; an app starting goes on starting.
+    mutating func note(_ message: String) {
+        notice = message
+    }
+
     /// Carries out `command` on a terminal of `terminalRows` rows. Every
     /// command first clears the notice, then edits the list if it is a
     /// filter edit or a move.
@@ -217,7 +227,7 @@ struct LaunchPicker {
             list.moveToFirst()
         case .last:
             list.moveToLast()
-        case .choose, .click, .back, .quit, .help:
+        case .choose, .click, .back, .quit, .interrupt, .help, .pane:
             return
         }
     }
@@ -233,9 +243,12 @@ struct LaunchPicker {
             return .back
         case .quit:
             return .quit
+        case .interrupt:
+            return .leave
         case .help:
             return .help
-        case .type, .deleteBackward, .clearQuery, .move, .pageUp, .pageDown, .first, .last:
+        case .type, .deleteBackward, .clearQuery, .move, .pageUp, .pageDown, .first, .last,
+            .pane:
             return .redraw
         }
     }
