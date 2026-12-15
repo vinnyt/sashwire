@@ -12,14 +12,7 @@ struct SessionStateTests {
         let state = SessionState(
             connection: FakeConnection([]), registry: ShareRegistry { _ in }, log: RecordingLog())
         for id in UInt64(1)...3 {
-            let (sink, _) = FrameSink.make()
-            let wakeup = TrackerWakeup()
-            let fitter = WindowFitterTests.fitter(FakeResizer(), wakeup: wakeup)
-            let share = ActiveShare(
-                id: id, windowID: 42, stream: FakeStream(), sink: sink, wakeup: wakeup,
-                input: InjectorRig().injector, picture: SharePicture(backdrops: FakeBackdrops()),
-                fitter: fitter, pane: PixelSize(width: 800, height: 460))
-            _ = await state.install(share) { _ in [{}, {}] }
+            _ = await state.install(Self.share(id, of: 42)) { _ in [{}, {}] }
             let installed = try #require(await state.take(.share(id)))
             for worker in installed.workers {
                 await worker.value
@@ -50,6 +43,73 @@ struct SessionStateTests {
         await stopped
 
         #expect(resizer.targets.isEmpty)
+    }
+
+    // MARK: - Several shares
+
+    @Test("shares of two windows are both kept, and taking one leaves the other")
+    func twoWindowsKept() async {
+        let state = Self.state()
+        _ = await state.install(Self.share(1, of: 42)) { _ in [] }
+        _ = await state.install(Self.share(2, of: 43)) { _ in [] }
+
+        #expect(await state.share(of: 42)?.id == 1)
+        #expect(await state.share(of: 43)?.id == 2)
+        #expect(await state.take(.window(42))?.id == 1)
+        #expect(await state.share(of: 42) == nil)
+        #expect(await state.share(of: 43)?.id == 2)
+    }
+
+    // Defensive: `ShareController.show(_:)` sends a show of a window the
+    // session shares to that share's resize first.
+    @Test("a second share of a window the session shares comes back to be stopped")
+    func secondShareOfWindowRefused() async {
+        let state = Self.state()
+        let started = WaitableList<UInt64>()
+        _ = await state.install(Self.share(1, of: 42)) { _ in [] }
+
+        let refused = await state.install(Self.share(2, of: 42)) { share in
+            started.append(share.id)
+            return []
+        }
+
+        #expect(refused?.id == 2)
+        #expect(started.elements.isEmpty)
+        #expect(await state.share(of: 42)?.id == 1)
+    }
+
+    // A capture that started as the session began ending, after its show
+    // found the session going on.
+    @Test("once the session is ending, a share installed comes back to be stopped")
+    func installWhileEnding() async {
+        let state = Self.state()
+        await state.finish(.peerClosed)
+
+        let refused = await state.install(Self.share(1, of: 42)) { _ in [] }
+
+        #expect(refused?.id == 1)
+        #expect(await state.share(of: 42) == nil)
+    }
+
+    // Each stop waits at its stream's gate: both arrive before either is
+    // let through, so neither waits for the other.
+    @Test("the session ending stops every share side by side")
+    func endStopsEveryShare() async {
+        let state = Self.state()
+        let streamA = FakeStream(stops: .held)
+        let streamB = FakeStream(stops: .held)
+        _ = await state.install(Self.share(1, of: 42, streaming: streamA)) { _ in [] }
+        _ = await state.install(Self.share(2, of: 43, streaming: streamB)) { _ in [] }
+
+        async let ended: Void = state.finish(.peerClosed)
+        await streamA.stopGate.waitForArrivals(1)
+        await streamB.stopGate.waitForArrivals(1)
+        streamA.stopGate.release()
+        streamB.stopGate.release()
+        await ended
+
+        #expect(streamA.stopCount == 1)
+        #expect(streamB.stopCount == 1)
     }
 
     // MARK: - Launches
@@ -169,5 +229,19 @@ struct SessionStateTests {
     private static func state() -> SessionState {
         SessionState(
             connection: FakeConnection([]), registry: ShareRegistry { _ in }, log: RecordingLog())
+    }
+
+    // Share `id` of window `windowID`, capturing through `stream`, with an
+    // injector and a fitter that touch nothing.
+    private static func share(
+        _ id: UInt64, of windowID: UInt32, streaming stream: FakeStream = FakeStream()
+    ) -> ActiveShare {
+        let (sink, _) = FrameSink.make()
+        let wakeup = TrackerWakeup()
+        return ActiveShare(
+            id: id, windowID: windowID, stream: stream, sink: sink, wakeup: wakeup,
+            input: InjectorRig().injector, picture: SharePicture(backdrops: FakeBackdrops()),
+            fitter: WindowFitterTests.fitter(FakeResizer(), wakeup: wakeup),
+            pane: PixelSize(width: 800, height: 460))
     }
 }

@@ -2,8 +2,8 @@ import SashwireCore
 
 // What an `AppSession` changes while it runs. The session's tasks (the
 // request loop, each share's frame and tracking tasks, a launch, and
-// cancellation) race to stop the share and to end the session, so every
-// change here is atomic: whoever takes the share from `SessionState` stops
+// cancellation) race to stop shares and to end the session, so every
+// change here is atomic: whoever takes a share from `SessionState` stops
 // it, and no one else; the first `finish(_:)` tears the session down and
 // every other waits for it.
 
@@ -54,9 +54,6 @@ struct ActiveShare: Sendable {
 
 // Which share `SessionState.take(_:)` takes.
 enum ShareMatch: Sendable {
-    // Whichever is shared.
-    case any
-
     // The share with this ID.
     case share(UInt64)
 
@@ -76,13 +73,15 @@ enum LaunchStart: Sendable {
     case ending
 }
 
-// The client label, the share, the run of refusals and how the session
+// The client label, the shares, the run of refusals and how the session
 // ends.
 actor SessionState {
     private let connection: any Connection
     private let registry: ShareRegistry
     private let log: any SessionLog
-    private var share: ActiveShare?
+
+    // The session's shares, by window ID: one share per window.
+    private var shares: [UInt32: ActiveShare] = [:]
 
     // Every share and launch task still running, by key, so the session
     // can wait for them. Each lets go of itself as it returns, so shares
@@ -154,20 +153,21 @@ actor SessionState {
         missingNoticed = false
     }
 
-    // Makes `share` the share and starts, as its tasks, the work
-    // `startWorkers` gives. Once the session is ending nothing starts:
-    // `share` comes back for the caller to stop.
+    // Makes `share` its window's share and starts, as its tasks, the work
+    // `startWorkers` gives. Once the session is ending, or while it shares
+    // that window already, nothing starts: `share` comes back for the
+    // caller to stop.
     func install(
         _ share: ActiveShare,
         startWorkers: @Sendable (ActiveShare) -> [@Sendable () async -> Void]
     ) -> ActiveShare? {
-        guard teardown == nil else {
+        guard teardown == nil, shares[share.windowID] == nil else {
             return share
         }
 
         var installed = share
         installed.workers = startWorkers(share).map(start)
-        self.share = installed
+        shares[share.windowID] = installed
         return nil
     }
 
@@ -203,46 +203,42 @@ actor SessionState {
         return .started
     }
 
-    // Takes the share if it matches; the caller must stop it.
+    // Takes the share `match` names, if there is one; the caller must stop
+    // it.
     func take(_ match: ShareMatch) -> ActiveShare? {
-        guard let share, Self.matches(share, match) else {
-            return nil
-        }
+        switch match {
+        case .share(let id):
+            guard let windowID = share(withID: id)?.windowID else {
+                return nil
+            }
 
-        self.share = nil
-        return share
+            return shares.removeValue(forKey: windowID)
+        case .window(let windowID):
+            return shares.removeValue(forKey: windowID)
+        }
     }
 
-    // The share, now shown in `pane`, if it is window `windowID`'s.
+    // Window `windowID`'s share, now shown in `pane`; nil when that window
+    // isn't shared now.
     func resize(_ windowID: UInt32, to pane: PixelSize) -> ActiveShare? {
-        guard share?.windowID == windowID else {
-            return nil
-        }
-
-        share?.pane = pane
-        return share
+        shares[windowID]?.pane = pane
+        return shares[windowID]
     }
 
     // The share of window `windowID`; nil when that window isn't shared
     // now.
     func share(of windowID: UInt32) -> ActiveShare? {
-        guard let share, share.windowID == windowID else {
-            return nil
-        }
-
-        return share
+        shares[windowID]
     }
 
-    // The pane share `shareID` is shown in; nil once it has stopped.
+    // The pane share `shareID` is shown in; nil once it has stopped. A
+    // later share of the same window has another ID, so a stopped share's
+    // tracker never reads the later one's pane.
     func pane(of shareID: UInt64) -> PixelSize? {
-        guard let share, share.id == shareID else {
-            return nil
-        }
-
-        return share.pane
+        share(withID: shareID)?.pane
     }
 
-    // Ends the session for `end` unless it is already ending: stops the
+    // Ends the session for `end` unless it is already ending: stops every
     // share, logs the end and closes the connection. Every caller returns
     // once that is done, and only the first one's `end` is logged.
     func finish(_ end: SessionEnd) async {
@@ -274,6 +270,11 @@ actor SessionState {
         workers[key] = nil
     }
 
+    // Share `id`, if it still runs.
+    private func share(withID id: UInt64) -> ActiveShare? {
+        shares.values.first { $0.id == id }
+    }
+
     // Frees the launch slot; false once the session is ending, when the
     // connection is closing and a launch answers nothing.
     private func launchEnded() -> Bool {
@@ -281,28 +282,32 @@ actor SessionState {
         return teardown == nil
     }
 
+    // Takes every share, so no one else stops them, and stops them side by
+    // side: their captures stop, and their put-backs wait between tries,
+    // at the same time. Their Accessibility reads and writes still go one
+    // at a time, on one app-wide queue (`AXWindowResizer`), so slow apps'
+    // put-backs add up against the app's 2 s stop limit at quit
+    // (`AppServer.stopLimit`). A share whose capture is still starting
+    // isn't among them: once its start returns, its show finds the session
+    // ending, or `install(_:startWorkers:)` refuses it, and the show stops
+    // it.
     private func startTeardown(_ end: SessionEnd) -> Task<Void, Never> {
-        let stopping = share
-        share = nil
+        let stopping = Array(shares.values)
+        shares = [:]
         // A launch waiting for a window stops waiting and answers nothing.
         launch?.cancel()
         let task = Task { [connection, registry, log] in
-            await stopping?.stop(registry: registry, log: log)
+            await withDiscardingTaskGroup { group in
+                for share in stopping {
+                    group.addTask {
+                        await share.stop(registry: registry, log: log)
+                    }
+                }
+            }
             log.record(.ended(end))
             await connection.close()
         }
         teardown = task
         return task
-    }
-
-    private static func matches(_ share: ActiveShare, _ match: ShareMatch) -> Bool {
-        switch match {
-        case .any:
-            true
-        case .share(let id):
-            share.id == id
-        case .window(let windowID):
-            share.windowID == windowID
-        }
     }
 }

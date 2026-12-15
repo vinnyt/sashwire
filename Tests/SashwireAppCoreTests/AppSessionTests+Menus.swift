@@ -116,21 +116,6 @@ extension AppSessionTests {
             await served
         }
 
-        // `raise` is accepted and does nothing yet: the session doesn't
-        // end, answer or move focus.
-        @Test("raise is accepted and changes nothing")
-        func raiseIgnored() async {
-            let rig = Rig([.show(Rig.pane), .raise(windowID: 42)])
-            await rig.session.run()
-            #expect(rig.connection.sent == [.hello(.current)])
-            #expect(rig.focus.calls.isEmpty)
-            #expect(
-                rig.log.events == [
-                    .started, .sharing(windowID: 42), .stoppedSharing(windowID: 42),
-                    .ended(.peerClosed),
-                ])
-        }
-
         // A pixel of the window alone's picture, in the document.
         static let inWindow = Point(x: 200, y: 200)
 

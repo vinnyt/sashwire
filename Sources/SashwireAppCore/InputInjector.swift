@@ -47,6 +47,9 @@ import SashwireCore
 /// repeat: check ─ focused ─▶ post; not ─▶ drop (the key stays held)
 /// ```
 ///
+/// `raise()`, for the CLI's `raise`, takes a press's steps within the
+/// same budget, and posts nothing.
+///
 /// `stop()` releases every key and button held, once; from then on all
 /// input is dropped. `releaseHeld()` releases them and goes on taking
 /// input; both may first ask the window server, waiting for the main
@@ -55,18 +58,6 @@ import SashwireCore
 /// landing is being decided then is dropped when the decision ends. Callers
 /// inject one event at a time, awaiting each, so events keep their order.
 actor InputInjector {
-    /// One step of confirming the window is focused.
-    private enum FocusStep {
-        /// Ask whether the window is focused.
-        case check
-
-        /// Raise the window.
-        case raise
-
-        /// Wait `focusInterval`.
-        case pause
-    }
-
     /// Where a button press or scroll maps to.
     private enum PressPoint: Equatable {
         /// The event isn't a button press or scroll.
@@ -102,13 +93,6 @@ actor InputInjector {
         /// The raise or a pause failed: drop.
         case failed
     }
-
-    /// A press's steps: check, raise, then `focusChecks` × (pause, check).
-    private static let pressSteps: [FocusStep] =
-        [.check, .raise] + (0..<focusChecks).flatMap { _ in [FocusStep.pause, .check] }
-
-    /// A repeat's one step: it never raises the window or waits.
-    private static let repeatSteps: [FocusStep] = [.check]
 
     private let target: FocusTarget
     private let dependencies: InputDependencies
@@ -160,9 +144,8 @@ actor InputInjector {
         }
 
         let deadline = dependencies.clock.now() + Self.focusBudget
-        if let steps = Self.steps(for: inputState.focusCheck(for: event)),
-            let reason = await focusRefusal(taking: steps, by: deadline)
-        {
+        let steps = inputState.focusCheck(for: event).steps
+        if !steps.isEmpty, let reason = await focusRefusal(taking: steps, by: deadline) {
             return .dropped(reason)
         }
 
@@ -195,6 +178,18 @@ actor InputInjector {
         dependencies.poster.post(inputs)
         isReportArmed = true
         return .posted
+    }
+
+    /// Raises the window and confirms it focused, taking a press's focus
+    /// steps within `focusBudget`, and posts nothing: nil once it is
+    /// focused, otherwise why not. Reporting stays as it is.
+    func raise() async -> DropReason? {
+        guard !isStopped else {
+            return .stopped
+        }
+
+        let deadline = dependencies.clock.now() + Self.focusBudget
+        return await focusRefusal(taking: FocusCheck.untilFocused.steps, by: deadline)
     }
 
     /// Releases everything held, then drops all later input. Stopping
@@ -333,18 +328,6 @@ actor InputInjector {
 
         let point = geometry.screenPoint(Point(x: mouse.x, y: mouse.y), clamp: .inside)
         return point.map(PressPoint.mapped) ?? .nowhere
-    }
-
-    /// The focus steps for `check`; `nil` when none are needed.
-    private static func steps(for check: FocusCheck) -> [FocusStep]? {
-        switch check {
-        case .notNeeded:
-            nil
-        case .once:
-            repeatSteps
-        case .untilFocused:
-            pressSteps
-        }
     }
 
     /// `nil` once `steps` confirm the window focused by `deadline`;

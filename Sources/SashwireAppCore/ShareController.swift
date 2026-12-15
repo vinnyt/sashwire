@@ -1,9 +1,9 @@
 import SashwireCore
 
-// Starts, changes and ends a session's share: the window it captures and
-// fits to the pane, the task sending its frames, the task following the
-// window and the injector posting the CLI's input into it. Each share is
-// stopped once, by whoever takes it from `SessionState`.
+// Starts, changes and ends a session's shares, one per window: the window
+// each captures and fits to its pane, the task sending its frames, the
+// task following the window and the injector posting the CLI's input into
+// it. Each share is stopped once, by whoever takes it from `SessionState`.
 struct ShareController: Sendable {
     private let connection: any Connection
     private let dependencies: SessionDependencies
@@ -22,13 +22,17 @@ struct ShareController: Sendable {
         planner = SharePlanner(dependencies: dependencies, gate: gate)
     }
 
-    // Shares the requested window, replacing any share, or throws why not.
-    // A show that fails its checks leaves a running share as it is; once
-    // they pass, the running share stops before the new capture starts, so
-    // two never run at once.
+    // Shares the requested window, or throws why not. A session shares any
+    // number of windows, one share each: a show of a window it shares is
+    // that share's `resize(_:)`. A show of any other window starts its
+    // share once its checks pass, and no share stops.
     func show(_ request: PaneSize) async throws(Refusal) {
+        guard await state.share(of: request.windowID) == nil else {
+            try await resize(request)
+            return
+        }
+
         let plan = try await planner.plan(request)
-        await stopSharing(.any)
         try await startSharing(plan)
     }
 
@@ -36,8 +40,8 @@ struct ShareController: Sendable {
     // wakes the share's tracker, which reads it and the window at once and
     // applies what changed, then fits the window (`WindowFitter`). A pane
     // with no pixels is refused and the capture keeps its configuration. A
-    // resize for a window other than the shared one is ignored: the CLI may
-    // have sent it before its `show` of another window arrived.
+    // resize for a window the session doesn't share is ignored: the CLI may
+    // have sent it before that window's share ended.
     func resize(_ request: PaneSize) async throws(Refusal) {
         let pane = try SharePlanner.usableSize(of: request)
         guard let share = await state.resize(request.windowID, to: pane) else {
@@ -53,8 +57,8 @@ struct ShareController: Sendable {
         await stopSharing(.window(windowID))
     }
 
-    // Posts `event` into the shared window, if it is that window's: input
-    // for any other window is dropped without a reply. While remote
+    // Posts `event` into the window it names, if the session shares it:
+    // input for any other window is dropped without a reply. While remote
     // viewing is off it is refused instead, and the share goes on; while
     // setup isn't finished the share stops. A posted event wakes the
     // share's tracker as it asks (`TrackerWakeup.posted(_:)`). Returns
@@ -82,14 +86,30 @@ struct ShareController: Sendable {
         return nil
     }
 
+    // Raises window `windowID` and confirms it focused, as before a key
+    // (`InputInjector.raise()`), posting nothing. It acts only under
+    // input's gates: if the session shares the window, remote viewing is
+    // on and setup is finished. Otherwise it does nothing: unlike input,
+    // a raise is never refused and stops no share, and it gets no reply.
+    func raise(_ windowID: UInt32) async {
+        guard let share = await state.share(of: windowID),
+            dependencies.settings.remoteViewing() == .allowed, gate.isFinished
+        else {
+            return
+        }
+
+        _ = await share.input.raise()
+    }
+
     // MARK: - Starting a share
 
     // Starts capturing the planned window, adds it to the registry and
-    // makes it the share, with a task sending its frames, one following
-    // the window and an injector for its input; then fits the window to
-    // the pane. If the session ends meanwhile, the share stops at once; if
-    // the registry stopped it, or remote viewing went off, meanwhile, it
-    // stops once installed, and the CLI is told why.
+    // makes it the window's share, with a task sending its frames, one
+    // following the window and an injector for its input; then fits the
+    // window to the pane. If the session ends meanwhile, or shares the
+    // window already, the share stops at once; if the registry stopped it,
+    // or remote viewing went off, meanwhile, it stops once installed, and
+    // the CLI is told why.
     private func startSharing(_ plan: SharePlan) async throws(Refusal) {
         let windowID = plan.window.id
         let (sink, events) = FrameSink.make()

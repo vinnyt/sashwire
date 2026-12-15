@@ -344,7 +344,9 @@ ship in one bundle (decided in this design).
   (`SessionState.swift:284-296`). Now shares are kept by window id,
   `show` adds one, and a `show` of a window the session already shares
   is that share's `resize`. The teardown stops every share side by side,
-  so the 2 s stop limit (`AppServer.swift:44`) covers every put-back.
+  but their windows are put back one Accessibility call at a time, so
+  slow apps' put-backs add up against the 2 s stop limit
+  (`AppServer.swift:44`).
   `ShareController.swift` is at 400 lines: split it first.
 - **Keyed errors.** A share's end is unkeyed today
   (`ShareController.swift:294-306`; `SessionReplies.swift:27-30`,

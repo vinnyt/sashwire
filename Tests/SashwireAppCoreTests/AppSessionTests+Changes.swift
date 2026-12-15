@@ -4,38 +4,10 @@ import SashwireTestSupport
 import Testing
 
 extension AppSessionTests {
-    // A running share: replaced by another show, resized and hidden.
-    @Suite("App session: replace, resize and hide", .timeLimit(.minutes(1)))
+    // A running share: resized and hidden. A second show of another window
+    // adds a share: see AppSessionTests+Shares.swift.
+    @Suite("App session: resize and hide", .timeLimit(.minutes(1)))
     struct Changes {
-        @Test("a second show stops the first share and starts the new one")
-        func secondShowReplacesFirst() async throws {
-            let notes = Fixtures.window(
-                id: 43, pid: 200, bundleID: "com.apple.Notes", appName: "Notes", title: "Groceries")
-            let second = PaneSize(windowID: 43, pixelWidth: 800, pixelHeight: 460)
-            let rig = Rig(
-                [.clientInfo(Rig.client), .show(Rig.pane), .show(second)], then: .staysOpen,
-                catalog: FakeCatalog([Fixtures.w42, notes]))
-            async let served: Void = rig.session.run()
-
-            await rig.log.wait(for: .sharing(windowID: 43))
-
-            let streams = rig.capture.started.map(\.stream)
-            #expect(rig.capture.started.map(\.windowID) == [42, 43])
-            #expect(streams.map(\.stopCount) == [1, 0])
-            let share = Share(
-                id: 0, appName: "Notes", windowTitle: "Groceries", sshClient: .reported("10.0.0.12")
-            )
-            #expect(await rig.shareLabels() == [share])
-            #expect(
-                rig.log.events == [
-                    .started, .sharing(windowID: 42), .stoppedSharing(windowID: 42),
-                    .sharing(windowID: 43),
-                ])
-            rig.connection.hangUp()
-            await served
-            #expect(streams.map(\.stopCount) == [1, 1])
-        }
-
         @Test("a resized pane reconfigures the capture for it")
         func resizeReconfigures() async throws {
             let resized = PaneSize(windowID: 42, pixelWidth: 1000, pixelHeight: 580)

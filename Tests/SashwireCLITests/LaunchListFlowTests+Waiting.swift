@@ -11,8 +11,9 @@ private typealias Loop = ShowFlowLoopTests
 extension LaunchListFlowTests {
     // While a launch waits the CLI sends as it does at any other time: a
     // window chosen then is shown, and its show, input and hide go out at
-    // once; the lists' tickers ask again, and a second launch goes out.
-    // The launch's answer, when it comes, answers the launch alone.
+    // once; the lists' tickers ask again, and a launch of another app goes
+    // out, while the same app isn't launched again. The launch's answer,
+    // when it comes, answers the launch alone.
     @Suite("Launch list flow: while a launch waits", .timeLimit(.minutes(1)))
     struct Waiting {
         // Kitty-mode keys, from ghostty-1.4.0-macos-kitty.tsv: Ctrl-C, from
@@ -174,7 +175,7 @@ extension LaunchListFlowTests {
             flow.stopTicker(&state)
         }
 
-        // Owner default: a second launch goes out.
+        // Owner default: a launch of another app goes out.
         @Test(
             "a launch of another app while one starts goes out; its refusal shows in the header")
         func secondLaunch() async throws {
