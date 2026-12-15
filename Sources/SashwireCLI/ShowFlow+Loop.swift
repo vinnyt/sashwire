@@ -11,9 +11,11 @@ extension ShowFlow {
     /// prefix `q` quits (see `forward(_:_:)`), or the picker (see
     /// `pick(_:_:)`), or the key help while it is open (see
     /// `readHelp(_:_:)`); the terminal's replies are read and dropped. A
-    /// frame is drawn letterboxed in the content, or skipped while it
-    /// can't be; under the help it is kept, to draw once the help closes.
-    /// A resize measures the terminal again and redraws what changed.
+    /// frame goes to the pane that has its window's frames, focused or not
+    /// (`frameArrived(_:_:)`), and is drawn letterboxed in its content, or
+    /// skipped while it can't be; under the help it is kept, to draw once
+    /// the help closes.
+    /// A resize measures the terminal again and redraws every pane.
     /// The ticker's ticks ask for the list (`tick(_:_:)`): the picker's,
     /// or while a window is shown the hint's, or while the session waits
     /// for the app's new window the follow's. The app's messages go to
@@ -59,9 +61,11 @@ extension ShowFlow {
         }
     }
 
-    // Handles one event, whatever the pane shows. An event that ends the
-    // session because the terminal's input ended is noted for the cleanup.
+    // Handles one event, whatever the pane shows, starting on the focused
+    // pane (`PaneSet.act(on:)`). An event that ends the session because
+    // the terminal's input ended is noted for the cleanup.
     private func handle(_ event: ShowEvent, _ state: inout ShowState) async throws(ShowEnd) {
+        _ = state.panes.act(on: state.layout.focused)
         if let end = Self.end(for: event) {
             state.inputEnded = Self.endsInput(event)
             throw end
@@ -73,12 +77,7 @@ extension ShowFlow {
         case .inputIdle(let token):
             try await handleIdle(token, &state)
         case .frame(let frame):
-            // Read first: `shown` forwards to the focused pane, so writing
-            // through it holds all of `state`, which can't be read then.
-            let arrivedAt = state.eventPostedAt
-            state.shown?.lastFrame = frame
-            state.shown?.lastFrameArrivedAt = arrivedAt
-            try await draw(frame, arrivedAt: arrivedAt, &state)
+            try await frameArrived(frame, &state)
         case .signal(.resize):
             try await resize(&state)
         case .tick(let token):
@@ -90,13 +89,34 @@ extension ShowFlow {
         }
     }
 
+    // Acts on `frame` in the pane that has its window's frames
+    // (`PaneSet.framing(_:)`), wherever focus is: it becomes the window's
+    // last frame and is drawn. A frame no pane has, such as a late one of
+    // a window that left its pane or closed and waits for the app's new
+    // one, is dropped.
+    private func frameArrived(_ frame: Frame, _ state: inout ShowState) async throws(ShowEnd) {
+        guard let id = state.panes.framing(frame.windowID), state.panes.act(on: id) else {
+            return
+        }
+
+        // Read first: `shown` forwards to the current pane, so writing
+        // through it holds all of `state`, which can't be read then.
+        let arrivedAt = state.eventPostedAt
+        state.shown?.lastFrame = frame
+        state.shown?.lastFrameArrivedAt = arrivedAt
+        try await draw(frame, arrivedAt: arrivedAt, &state)
+    }
+
     // Draws `frame` of the shown window letterboxed in the pane's content
     // with the pane's image ids (`ShowPane.images`), sending only the
     // tiles that changed since the frame drawn before, or else the whole
-    // frame after clearing the pane's images (`ShowPane.clearing(on:)`),
-    // and maps the mouse over it from then on. A frame is skipped while no
-    // window is shown, while the help covers the pane, while the pane is
-    // too small to use, when no tile changed, or when it can't be encoded.
+    // frame after clearing the pane's images (`paneClearing(_:)`, which
+    // may draw the other panes' images again first), and maps the mouse
+    // over it from then on. A whole frame's tiles are the pane's on
+    // screen from then on (`ShowPane.placedTiles`). A frame is skipped
+    // while no window is shown, while the help covers the pane, while the
+    // pane is too small to use, when no tile changed, or when it can't be
+    // encoded.
     // `arrivedAt` is when the frame reached the inbox, which decides the
     // keys it answers.
     // The write goes on while the loop handles what comes next (see
@@ -115,8 +135,13 @@ extension ShowFlow {
         }
 
         let drawnAt = stopwatch.now()
-        let band = state.focusedPane.images
-        let clearing = state.focusedPane.clearing(on: state.canvas(in: state.terminal))
+        let band = state.panes.current.images
+        let isWhole = Self.drawsWhole(frame, at: placement, over: shown.sent)
+        // Only a whole draw deletes images; changed tiles replace theirs.
+        var clearing = ImageClearing.ids(band.ids(tiles: 0))
+        if isWhole {
+            clearing = try await paneClearing(&state)
+        }
         guard
             let bytes = Self.drawing(
                 frame, at: placement, over: shown.sent, band: band, clearing: clearing)
@@ -128,28 +153,34 @@ extension ShowFlow {
             width: Int(frame.width), height: Int(frame.height), arrivedAt: arrivedAt,
             drawnAt: drawnAt)
         await output.start(bytes, drawing: drawing, holding: state.inbox)
-        shown.sent = SentFrame(frame: frame, placement: placement)
+        let sent = SentFrame(frame: frame, placement: placement)
+        shown.sent = sent
         shown.pointer = PointerGeometry(
             placement: placement, cell: state.cell, frameWidth: Int(frame.width),
             frameHeight: Int(frame.height), encoding: state.modes.mouse)
         state.shown = shown
+        // Tiles drawn over the last frame replace its images in place.
+        if isWhole {
+            state.panes.current.placedTiles = sent.tileCount
+        }
     }
 
     // The bytes that draw `frame` at `placement` over `sent` with `band`'s
     // ids: the tiles that changed since, or the whole frame, after
-    // `clearing`, when there is nothing to compare with. Nil when no tile
-    // changed, or the frame can't be encoded.
+    // `clearing`, when there is nothing to compare with
+    // (`drawsWhole(_:at:over:)`). Nil when no tile changed, or the frame
+    // can't be encoded.
     private static func drawing(
         _ frame: Frame, at placement: Placement, over sent: SentFrame?, band: ImageBand,
         clearing: ImageClearing
     ) -> Data? {
-        guard let base = sent?.base(for: frame, at: placement) else {
+        guard !drawsWhole(frame, at: placement, over: sent), let sent else {
             return FrameDrawing.whole(frame, at: placement, band: band, clearing: clearing)
         }
 
         let tiles = TileGrid.tiles(
             frameWidth: Int(frame.width), frameHeight: Int(frame.height), placement: placement)
-        let changed = TileDiff.changed(tiles, in: frame, since: base)
+        let changed = TileDiff.changed(tiles, in: frame, since: sent.frame)
         guard !changed.isEmpty else {
             return nil
         }
@@ -157,24 +188,89 @@ extension ShowFlow {
         return FrameDrawing.tiles(changed, of: frame, band: band)
     }
 
+    // Whether `frame` at `placement` is drawn whole: with nothing on
+    // screen to compare it with (`sent` nil, as before the first frame or
+    // after the images were deleted), or when `sent` was another size or
+    // placed elsewhere (`SentFrame.base(for:at:)`).
+    private static func drawsWhole(_ frame: Frame, at placement: Placement, over sent: SentFrame?)
+        -> Bool
+    {
+        sent?.base(for: frame, at: placement) == nil
+    }
+
+    /// Deletes every image in place of a pane's delete by id, where that
+    /// fails (`ImageDeletes.wholeTerminal`), and draws every other pane's
+    /// images again; text stays. First every pane forgets its images: its
+    /// tiles on screen (`ShowPane.placedTiles`), the frame it drew and the
+    /// mouse's mapping over it. Then each other pane with a last frame, in
+    /// the layout's reading order, draws it whole again in its own
+    /// content, with none of its images left to delete, so none of these
+    /// draws comes back here. It ends acting on the pane it started on,
+    /// which has nothing on screen until it draws again.
+    ///
+    /// Reached only with the help closed: under the help no pane has tiles
+    /// on screen (`openHelp(_:)`), so no clear needs it. Called there, it
+    /// would draw nothing, as `draw` skips frames under the help, and
+    /// leave every pane with no tiles on screen and no frame drawn, as
+    /// opening the help does.
+    func clearAllImages(_ state: inout ShowState) async throws(ShowEnd) {
+        let acting = state.panes.current.id
+        try await write(FrameDrawing.deleteImages)
+        for id in state.panes.ids where state.panes.act(on: id) {
+            state.panes.current.placedTiles = 0
+            state.shown?.sent = nil
+            state.shown?.pointer = nil
+        }
+
+        for id in state.layout.panes where id != acting && state.panes.act(on: id) {
+            if let shown = state.shown, let frame = shown.lastFrame {
+                try await draw(frame, arrivedAt: shown.lastFrameArrivedAt, &state)
+            }
+        }
+        _ = state.panes.act(on: acting)
+    }
+
+    /// Draws every pane again over the whole terminal, at the size last
+    /// measured, as a resize and the help closing do. With one pane it is
+    /// `drawContent(_:)`, 1.1's redraw. Beside other panes, every image is
+    /// deleted and the screen cleared in one write; then each pane, in the
+    /// layout's reading order, is drawn on its blank cells
+    /// (`drawPane(_:before:)`), with none of its tiles on screen until its
+    /// frame is drawn whole again. It ends acting on the focused pane.
+    func redrawPanes(_ state: inout ShowState) async throws(ShowEnd) {
+        guard state.layout.panes.count > 1 else {
+            try await drawContent(&state)
+            return
+        }
+
+        try await write(FrameDrawing.deleteImages + TerminalControl.clearScreen)
+        for id in state.layout.panes where state.panes.act(on: id) {
+            state.panes.current.placedTiles = 0
+            try await drawPane(&state)
+        }
+        _ = state.panes.act(on: state.layout.focused)
+    }
+
     /// Draws what the pane shows again over the whole terminal, at the
-    /// size last measured: the picker's whole page, or the shown window's
-    /// title row and last frame, telling the app the pane's size if it
-    /// changed. Closing the help draws the pane with it.
+    /// size last measured: the picker's whole page, or, after deleting
+    /// every image and clearing the screen in the title row's write, the
+    /// shown window (`drawPane(_:before:)`).
     func drawContent(_ state: inout ShowState) async throws(ShowEnd) {
-        guard let shown = state.shown else {
+        guard state.shown != nil else {
             try await drawPicker(&state)
             return
         }
 
-        try await redraw(shown, &state)
+        // Every image goes: none of the pane's tiles is on screen until its
+        // frame is drawn whole again.
+        state.panes.current.placedTiles = 0
+        try await drawPane(&state, before: FrameDrawing.deleteImages + TerminalControl.clearScreen)
     }
 
-    // Measures the terminal again. When its size changed, what the pane
-    // shows is drawn again at the new size: the help while it is open, the
-    // pane once it closes; else the shown window, or the picker's whole
-    // page. A size that didn't change, as in a storm of signals, does
-    // nothing.
+    // Measures the terminal again. When its size changed, the terminal is
+    // drawn again at the new size: the help while it is open, whose close
+    // draws every pane; else every pane (`redrawPanes(_:)`). A size that
+    // didn't change, as in a storm of signals, does nothing.
     private func resize(_ state: inout ShowState) async throws(ShowEnd) {
         let size = try measure(&state)
         guard size != state.terminal else {
@@ -187,22 +283,27 @@ extension ShowFlow {
             return
         }
 
-        try await drawContent(&state)
+        try await redrawPanes(&state)
     }
 
-    // Draws `shown` again in the resized terminal: deletes every image,
-    // clears the screen and redraws the title row
-    // (`ShownWindow.titleRow(on:)`); tells the app the pane's new
-    // size if it changed and is usable; then draws the last frame again
-    // where it now fits, as the app sends nothing while the window doesn't
-    // change. Until a frame is drawn again, nothing maps the mouse.
-    private func redraw(_ shown: ShownWindow, _ state: inout ShowState) async throws(ShowEnd) {
+    /// Draws the current pane in place, its cells taken as blank, with
+    /// `before` at the front of its first write. A picker or launch list:
+    /// its page. A window: `before` and its title row
+    /// (`ShownWindow.titleRow(on:)`) in one write; the app told the pane's
+    /// size if it changed and is usable; then the last frame drawn whole
+    /// where it now fits, as the app sends nothing while the window doesn't
+    /// change. Until a frame is drawn again, nothing maps the mouse. Called
+    /// with the help closed.
+    func drawPane(_ state: inout ShowState, before: String = "") async throws(ShowEnd) {
+        guard let shown = state.shown else {
+            try await drawPicker(&state, before: before)
+            return
+        }
+
         let size = state.terminal
         state.shown?.sent = nil
         state.shown?.pointer = nil
-        try await write(
-            FrameDrawing.deleteImages + TerminalControl.clearScreen
-                + shown.titleRow(on: state.canvas(in: size)))
+        try await write(before + shown.titleRow(on: state.canvas(in: size)))
 
         let pane = state.paneSize(windowID: shown.window.window.id, in: size)
         if let pane, pane != shown.pane {

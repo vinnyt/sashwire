@@ -8,7 +8,8 @@ import SashwireCore
 //         refused for setup (permissionMissing) -> a ticker asks again
 //         every WindowPicker.refreshInterval until the apps come
 //     Enter -> launch; the banner and the row read Starting…, but no
-//              launch while that app's launch waits: its answer serves
+//              launch while this pane's launch of that app waits: its
+//              answer serves; another pane's doesn't hold it
 //         launchReply -> the first window, shown (ShowFlow+Switch)
 //         error -> the message in the header; the list stays
 //     Esc -> the window list, even while an app starts: that launch's
@@ -33,8 +34,9 @@ extension ShowFlow {
     /// Does what the launch list's `outcome` of a command says. Esc drops
     /// the list, even while an app starts, and enters the window list;
     /// Enter on an app sends its launch, while another app's waits too,
-    /// but not while its own waits: that launch's answer shows its window
-    /// (`ask(_:_:)`); prefix `?` opens the help over the list
+    /// or the same app's from another pane, but not while this pane's
+    /// launch of it waits: that launch's answer shows its window
+    /// (`ask(_:by:_:)`); prefix `?` opens the help over the list
     /// (`openHelp(_:)`).
     func launchStep(_ outcome: LaunchOutcome, _ state: inout ShowState)
         async throws(ShowEnd) -> PickStep
@@ -87,7 +89,7 @@ extension ShowFlow {
     /// list's rows with the app's message, unless none is up or an app
     /// starts in it. Refused for setup (`.permissionMissing`), the list
     /// asks again on a ticker, as the window list does, until the apps
-    /// come (`handleTick(_:_:)`). A failed launch, a setup refusal among
+    /// come (`tickAsk(_:)`). A failed launch, a setup refusal among
     /// them, shows the message in the header and the list stays, when the
     /// launch list is starting the bundle that launch named; otherwise it
     /// is dropped. A list request's refusal isn't this list's: nothing.
@@ -101,9 +103,11 @@ extension ShowFlow {
             }
 
             state.launcher?.refused(reply.message)
-            // Launch… stopped the window list's ticker: one running is
-            // this list's, started by an earlier refusal.
-            if reply.code == .permissionMissing, state.ticker == nil {
+            // Launch… dropped the window list's need of ticks: a need the
+            // pane has is this list's, set by an earlier refusal. Other
+            // panes' needs don't count.
+            let pane = state.panes.current.id
+            if reply.code == .permissionMissing, state.schedule.need(of: pane) == nil {
                 startTicker(every: WindowPicker.refreshInterval, &state)
             }
         case .launch(let target):
@@ -118,25 +122,29 @@ extension ShowFlow {
         try await drawLaunchList(&state)
     }
 
-    /// Asks the app for what `kind` names, through `send(_:_:)`; not at
-    /// all while a request of its kind waits, whose answer serves, a launch
-    /// of the same bundle included. Only a request that goes out takes the
-    /// link's next id, so ids count those sent; it waits for its answer
-    /// from then on.
-    func ask(_ kind: PickerRequests.Kind, _ state: inout ShowState) async {
-        guard state.requests.admits(kind) else {
+    /// Asks the app for what `kind` names, for pane `pane`, the current
+    /// one when nil, through `send(_:_:)`; not at all while a request of
+    /// its kind waits, whose answer serves, a launch of the same bundle
+    /// from that pane included (`PickerRequests.admits(_:by:)`). Only a
+    /// request that goes out takes the link's next id, so ids count those
+    /// sent; it waits for its answer from then on, as `pane`'s.
+    func ask(_ kind: PickerRequests.Kind, by pane: PaneID? = nil, _ state: inout ShowState)
+        async
+    {
+        let asker = pane ?? state.panes.current.id
+        guard state.requests.admits(kind, by: asker) else {
             return
         }
 
         let id = await link.nextRequestID()
-        state.requests.sent(id, as: kind)
+        state.requests.sent(id, as: kind, by: asker)
         await send(kind.message(id), &state)
     }
 
     /// Sends `message` to the app. Every message the running session
-    /// sends goes through here; requests come through `ask(_:_:)`. Queued,
-    /// so a send stuck on an app that stopped reading never holds the
-    /// session: Esc and Ctrl-C never wait on the link.
+    /// sends goes through here; requests come through `ask(_:by:_:)`.
+    /// Queued, so a send stuck on an app that stopped reading never holds
+    /// the session: Esc and Ctrl-C never wait on the link.
     func send(_ message: Message, _ state: inout ShowState) async {
         await state.sender.queue(message)
     }

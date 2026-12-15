@@ -21,30 +21,29 @@ import SashwireCore
 //     followed window --hint tick--> the notice ends at the first tick at
 //         least WindowFollow.noticeTime after the window's first frame
 //
-// Every request goes through `ask(_:_:)`: one list request is out at a
-// time, whether or not a launch waits.
+// Every request goes through `ask(_:by:_:)`: one list request is out at
+// a time, whether or not a launch waits.
 extension ShowFlow {
-    /// Acts on a tick when `token` is the running ticker's: while the
-    /// session waits for the app's new window, the follow's tick;
-    /// otherwise the follow notice's end, when due, then the picker's or
-    /// the hint's tick (`handleTick(_:_:)`). A tick of an earlier ticker is
-    /// ignored.
+    /// Acts on a tick when `token` is the running ticker's: acts on each
+    /// pane it is due for (`TickSchedule.tick()`), in order, and runs that
+    /// pane's tick (`paneTick(_:)`). A due pane's tick runs even when an
+    /// earlier pane's started a ticker, which moves the token on. A tick of
+    /// an earlier ticker is ignored.
     func tick(_ token: UInt64, _ state: inout ShowState) async throws(ShowEnd) {
         guard token == state.tickToken else {
             return
         }
 
-        if let shown = state.shown, case .waiting(let ticks)? = shown.follow {
-            try await waitTick(ticks + 1, after: shown, &state)
-            return
+        // `act(on:)` makes each due pane current; one the set lacks is
+        // skipped.
+        for pane in state.schedule.tick() where state.panes.act(on: pane) {
+            try await paneTick(&state)
         }
-
-        try await ageNotice(&state)
-        await handleTick(token, &state)
     }
 
     /// Starts the wait for the app's new window once `shown` closed after
-    /// its first frame. The inbox keeps none of its frames; the last stays
+    /// its first frame. The inbox keeps none of its frames, while other
+    /// panes' windows keep theirs (`admitFrames(_:plus:)`); the last stays
     /// on screen under the closed notice, drawn now, or once the help
     /// closes while it is open. The list is asked for, unless a list
     /// request is out already, whose answer comes first, and the follow's
@@ -55,7 +54,7 @@ extension ShowFlow {
         var closed = shown
         closed.follow = .waiting(ticks: 0)
         state.shown = closed
-        await state.inbox.showFrames(of: [])
+        await admitFrames(state)
         if !state.helpOpen {
             try await write(closed.titleRow(on: state.canvas(in: state.terminal)))
         }
@@ -93,9 +92,23 @@ extension ShowFlow {
         }
     }
 
+    // The current pane's tick: while it waits for the app's new window,
+    // the follow's tick; otherwise the follow notice's end, when due, then
+    // the picker's or the hint's tick (`tickAsk(_:)`).
+    private func paneTick(_ state: inout ShowState) async throws(ShowEnd) {
+        if let shown = state.shown, case .waiting(let ticks)? = shown.follow {
+            try await waitTick(ticks + 1, after: shown, &state)
+            return
+        }
+
+        try await ageNotice(&state)
+        await tickAsk(&state)
+    }
+
     // The follow ticker's `ticks`-th tick since `closed` closed. Once the
     // wait is over the picker opens with the closed notice; until then the
-    // list is asked for again, unless a list request is out.
+    // list is asked for again, unless a list request is out, as the
+    // waiting pane's, which the tick acted on.
     private func waitTick(_ ticks: Int, after closed: ShownWindow, _ state: inout ShowState)
         async throws(ShowEnd)
     {
@@ -105,7 +118,7 @@ extension ShowFlow {
         }
 
         state.shown?.follow = .waiting(ticks: ticks)
-        await ask(.list, &state)
+        await ask(.list, by: state.panes.current.id, &state)
     }
 
     // Counts a hint tick after the followed window's first frame. At the

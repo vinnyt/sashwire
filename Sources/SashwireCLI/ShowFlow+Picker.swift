@@ -46,7 +46,7 @@ extension ShowFlow {
 
         state.stage = .session
         state.terminal = size
-        await state.inbox.showFrames(of: [])
+        await admitFrames(state)
         try await write(TerminalControl.enterSession + TerminalControl.enableInput(state.modes))
         await send(.clientInfo(client), &state)
         try await enterWindowList(&state)
@@ -65,9 +65,10 @@ extension ShowFlow {
     /// Draws the page of the list that is up, the launch list or the
     /// window list, on the pane's canvas (`ShowState.canvas(in:)`),
     /// scrolled to show the selection. `PickerText` fits every string it
-    /// draws. While the help is open nothing is drawn: closing it draws
-    /// the page.
-    func drawPicker(_ state: inout ShowState) async throws(ShowEnd) {
+    /// draws. `before` goes at the front of the page's write
+    /// (`drawPane(_:before:)`). While the help is open nothing is drawn:
+    /// closing it draws the page.
+    func drawPicker(_ state: inout ShowState, before: String = "") async throws(ShowEnd) {
         guard !state.helpOpen else {
             return
         }
@@ -79,7 +80,7 @@ extension ShowFlow {
         } else {
             page = state.picker.page(terminalRows: canvas.rows)
         }
-        try await write(PickerText.screen(page, on: canvas))
+        try await write(before + PickerText.screen(page, on: canvas))
     }
 
     /// Carries out the picker commands `inputs` make, in order, each in the
@@ -117,30 +118,67 @@ extension ShowFlow {
         return []
     }
 
-    /// Asks for the list again when `token` is the running ticker's: in
-    /// the picker when no list request waits; while a window is shown, for
-    /// the new-window hint, once the window's first frame came and when no
-    /// list request waits. In the launch list it asks for the apps instead,
-    /// while they are refused and no apps request waits. A launch waiting
-    /// stops none of them.
-    /// Either way one list request waits at a time however slow the app
-    /// is. Before the first frame the hint asks nothing: the app may still
-    /// refuse the `show`, and a list refused then is the picker's, from
-    /// before Enter (`listRefused(_:_:)`). A tick of an earlier ticker is
-    /// ignored.
+    /// Asks for the list again, as `tickAsk(_:)` does, when `token` is the
+    /// running ticker's. A tick of an earlier ticker is ignored.
     func handleTick(_ token: UInt64, _ state: inout ShowState) async {
-        guard token == state.tickToken, Self.asksOnTick(state) else {
+        guard token == state.tickToken else {
             return
         }
 
-        await ask(state.launcher == nil ? .list : .apps, &state)
+        await tickAsk(&state)
     }
 
-    /// Starts a ticker in place of the one running: a task that posts
-    /// `.tick` with its token every `interval` on the session's sleeper,
-    /// until it is cancelled.
+    /// The current pane's tick asks for the list again: in the picker when
+    /// no list request waits; while a window is shown, for the new-window
+    /// hint, once the window's first frame came and when no list request
+    /// waits. In the launch list it asks for the apps instead, while they
+    /// are refused and no apps request waits. A launch waiting stops none
+    /// of them.
+    /// Either way one list request waits at a time however slow the app
+    /// is. Before the first frame the hint asks nothing: the app may still
+    /// refuse the `show`, and a list refused then is the picker's, from
+    /// before Enter (`listRefused(_:_:)`). The tick's token was checked
+    /// already (`tick(_:_:)`): an earlier pane's tick may have moved it.
+    /// The request is the current pane's, the due one the tick acted on,
+    /// focused or not: a refusal of it acts there only.
+    func tickAsk(_ state: inout ShowState) async {
+        guard Self.asksOnTick(state) else {
+            return
+        }
+
+        let kind: PickerRequests.Kind = state.launcher == nil ? .list : .apps
+        await ask(kind, by: state.panes.current.id, &state)
+    }
+
+    /// Sets the current pane's need to a tick every `interval`, counted
+    /// from now (`TickSchedule`), and starts the one ticker again at the
+    /// fastest need of any pane (`restartTicker(_:)`).
     func startTicker(every interval: Duration, _ state: inout ShowState) {
-        stopTicker(&state)
+        state.schedule.need(interval, for: state.panes.current.id)
+        restartTicker(&state)
+    }
+
+    /// Drops the current pane's need of ticks, then starts the ticker again
+    /// at the other panes' fastest need, or stops it when no pane needs
+    /// ticks. A tick the old one already posted is ignored: the token moves
+    /// on.
+    func stopTicker(_ state: inout ShowState) {
+        state.schedule.drop(state.panes.current.id)
+        restartTicker(&state)
+    }
+
+    // Stops the running ticker, if any, moving the token on, then starts
+    // one in its place unless no pane needs ticks: a task that posts
+    // `.tick` with its token every `schedule.interval` on the session's
+    // sleeper, until it is cancelled.
+    private func restartTicker(_ state: inout ShowState) {
+        state.ticker?.cancel()
+        state.ticker = nil
+        state.tickToken += 1
+        guard let interval = state.schedule.interval else {
+            return
+        }
+
         let token = state.tickToken
         let inbox = state.inbox
         let sleeper = sleeper
@@ -157,16 +195,7 @@ extension ShowFlow {
         }
     }
 
-    /// Stops the running ticker, if any. A tick it already posted is
-    /// ignored: the token moves on.
-    func stopTicker(_ state: inout ShowState) {
-        state.ticker?.cancel()
-        state.ticker = nil
-        state.tickToken += 1
-    }
-
-    // Whether a tick asks for the list in `state`, as `handleTick(_:_:)`
-    // says.
+    // Whether a tick asks for the list in `state`, as `tickAsk(_:)` says.
     private static func asksOnTick(_ state: ShowState) -> Bool {
         if let launcher = state.launcher {
             guard case .refused = launcher.status else {
@@ -187,7 +216,7 @@ extension ShowFlow {
     private func pickStep(_ command: PickerCommand, _ state: inout ShowState)
         async throws(ShowEnd) -> PickStep
     {
-        // Read first: `launcher` forwards to the focused pane, so changing
+        // Read first: `launcher` forwards to the current pane, so changing
         // it holds all of `state`, which can't be read then.
         let rows = state.canvas(in: state.terminal).rows
         if let outcome = state.launcher?.handle(command, terminalRows: rows) {

@@ -1,22 +1,24 @@
 import SashwireCore
 
-// The key help over the pane, whatever it shows: the picker or a window.
+// The key help over every pane, whatever each shows: a picker or a
+// window. It is read in the pane it opened from, the focused one.
 //
-//     prefix ? --> open: a window's images deleted, the help drawn
+//     prefix ? --> open: with any pane showing a window, every image
+//         deleted; the help drawn
 //     while open, each input:
 //         Ctrl-C where it quits without the help --> quit
 //             (the picker, a window before its first frame, the wait for
 //             the app's new window)
-//         a key going down, a modifier alone aside --> close: what the
-//             pane shows drawn again; the key goes nowhere
+//         a key going down, a modifier alone aside --> close: every pane
+//             drawn again (`redrawPanes(_:)`); the key goes nowhere
 //         Ctrl-], the prefix --> close, and the prefix is armed: Ctrl-] w,
 //             q or ? after the help does what the help says
 //         a key's or a button's release, focus lost --> the shown
 //             window's forwarder, so what it sent down goes up
 //         anything else --> dropped
 //
-// Underneath, the pane goes on: frames, the app's answers and a window
-// closing change what it shows, and none of it is drawn until the help
+// Underneath, the panes go on: frames, the app's answers and a window
+// closing change what they show, and none of it is drawn until the help
 // closes. A resize draws the help again.
 extension ShowFlow {
     // What an input does while the help is open.
@@ -28,15 +30,34 @@ extension ShowFlow {
         case dropped
     }
 
-    /// Opens the help over what the pane shows; over a window its images
-    /// are deleted first.
+    /// Opens the help over every pane. When any pane shows a window,
+    /// every image is deleted first, so no pane has tiles on screen or a
+    /// frame to draw changes over until it is drawn again.
     func openHelp(_ state: inout ShowState) async throws(ShowEnd) {
         state.helpOpen = true
-        if state.shown != nil {
-            state.shown?.sent = nil
+        if Self.showsWindow(state) {
+            Self.forgetImages(&state)
             try await write(FrameDrawing.deleteImages)
         }
         try await drawHelp(state)
+    }
+
+    // Whether any pane shows a window, one before its first frame or
+    // waiting for the app's new one included.
+    private static func showsWindow(_ state: ShowState) -> Bool {
+        state.panes.ids.contains { state.panes.pane($0)?.shown != nil }
+    }
+
+    // Every pane forgets its images, all deleted: its tiles on screen
+    // (`ShowPane.placedTiles`) and the frame it drew. It ends acting on
+    // the pane it started on.
+    private static func forgetImages(_ state: inout ShowState) {
+        let acting = state.panes.current.id
+        for id in state.panes.ids where state.panes.act(on: id) {
+            state.shown?.sent = nil
+            state.panes.current.placedTiles = 0
+        }
+        _ = state.panes.act(on: acting)
     }
 
     /// Draws the help over the whole terminal, at the size `state` last
@@ -67,7 +88,7 @@ extension ShowFlow {
                 throw .quit
             case .close, .closeArming:
                 state.helpOpen = false
-                try await drawContent(&state)
+                try await redrawPanes(&state)
                 // The prefix goes on to what reads next, to arm it there.
                 let next = action == .closeArming ? index : index + 1
                 return Array(inputs.dropFirst(next))
