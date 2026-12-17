@@ -60,10 +60,13 @@ extension ShowFlow {
     /// gives way to the hint's, every `ShownWindow.hintInterval`; the
     /// hint's count starts at 0. A window followed to after the shown one
     /// closed has `followNotice` (`WindowFollow`) as its title row from
-    /// the start, until the notice ends.
+    /// the start, until the notice ends. The show request carries
+    /// `bringHere`, `.agreed` only when the person agreed in the picker's
+    /// ask; the pane kept for the resize check (`ShownWindow.pane`) is
+    /// without it, so no resize carries it.
     func showWindow(
         _ window: ResolvedWindow, origin: ShowOrigin, followNotice: String? = nil,
-        _ state: inout ShowState
+        bringHere: BringHere? = nil, _ state: inout ShowState
     ) async throws(ShowEnd) {
         let windowID = window.window.id
         guard let pane = state.paneSize(windowID: windowID, in: state.terminal) else {
@@ -85,7 +88,10 @@ extension ShowFlow {
             let canvas = state.canvas(in: state.terminal)
             try await write(canvas.clear + shown.titleRow(on: canvas))
         }
-        await send(.show(pane), &state)
+        let request = PaneSize(
+            windowID: pane.windowID, pixelWidth: pane.pixelWidth,
+            pixelHeight: pane.pixelHeight, bringHere: bringHere)
+        await send(.show(request), &state)
         state.shown = shown
         startTicker(every: ShownWindow.hintInterval, &state)
     }

@@ -91,7 +91,9 @@ extension ShowFlow {
     /// with the notice. Launch… puts the launch list up
     /// (`openLaunchList(_:)`), where the commands after it go. Prefix `?`
     /// opens the help over either list (`openHelp(_:)`) and returns the
-    /// inputs after it, for the help to read; otherwise none.
+    /// inputs after it, for the help to read; otherwise none. A window
+    /// that isn't on screen is shown only once the person agreed in the
+    /// ask (`WindowPicker.asking`).
     func pick(_ inputs: [TerminalInput], _ state: inout ShowState)
         async throws(ShowEnd) -> [TerminalInput]
     {
@@ -238,9 +240,9 @@ extension ShowFlow {
         case .quit:
             throw .quit
         case .show(let window):
-            try await showWindow(window, origin: .picker, &state)
-            // No room: the page was drawn with the notice.
-            return state.shown == nil ? .drawn : .left
+            return try await shown(window, bringHere: nil, &state)
+        case .bringHere(let window):
+            return try await shown(window, bringHere: .agreed, &state)
         case .help:
             try await openHelp(&state)
             return .drawn
@@ -248,5 +250,16 @@ extension ShowFlow {
             try await openLaunchList(&state)
             return .drawn
         }
+    }
+
+    // Shows `window`, chosen in the window list, with `bringHere` in its
+    // show request: `.agreed` only for the window the person agreed, in
+    // the ask, to bring onto the Mac's screen.
+    private func shown(
+        _ window: ResolvedWindow, bringHere: BringHere?, _ state: inout ShowState
+    ) async throws(ShowEnd) -> PickStep {
+        try await showWindow(window, origin: .picker, bringHere: bringHere, &state)
+        // No room: the page was drawn with the notice.
+        return state.shown == nil ? .drawn : .left
     }
 }
