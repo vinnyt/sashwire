@@ -230,9 +230,10 @@ struct ShowFlow {
     private func startReaders(_ state: inout ShowState) {
         let inbox = state.inbox
         let terminal = terminal
+        let stopwatch = stopwatch
         let link = link
         state.readers = [
-            Task { await Self.readInput(terminal.input(), into: inbox) },
+            Task { await Self.readInput(terminal.input(stampedBy: stopwatch), into: inbox) },
             Task { await Self.readReplies(from: link, into: inbox) },
         ]
     }
@@ -264,14 +265,15 @@ struct ShowFlow {
         startTicker(every: ShownWindow.hintInterval, &state)
     }
 
-    // Posts each read of typed bytes, then `.inputClosed` when the input
-    // ends. A read that fails means the terminal is lost.
+    // Posts each read of typed bytes with the time it returned, then
+    // `.inputClosed` when the input ends. A read that fails means the
+    // terminal is lost.
     private static func readInput(
-        _ input: AsyncThrowingStream<Data, any Error>, into inbox: ShowInbox
+        _ input: AsyncThrowingStream<TerminalRead, any Error>, into inbox: ShowInbox
     ) async {
         do {
-            for try await bytes in input {
-                await inbox.post(.input(bytes))
+            for try await read in input {
+                await inbox.post(.input(read.bytes), readAt: read.readAt)
             }
             await inbox.post(.inputClosed)
         } catch {

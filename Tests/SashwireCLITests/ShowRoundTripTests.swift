@@ -49,6 +49,24 @@ struct ShowRoundTripTests {
         #expect(summary.roundTrip.max == .milliseconds(20))
     }
 
+    @Test("an answer is timed from when its read returned, not from when the loop took it")
+    func timedFromTheRead() async throws {
+        let rig = ShowRig()
+        async let outcome = rig.run()
+        await rig.showFrame()
+        await Self.typeKey(rig, inputs: 1)
+        await rig.terminal.waitForWrites(Self.firstFrameWrite + 1)
+
+        // The read returned at 20 ms; the loop takes it 30 ms later.
+        rig.stopwatch.advance(by: .milliseconds(50))
+        rig.terminal.type(Self.statusAnswer, readAt: .milliseconds(20))
+        rig.terminal.type(ShowRig.quitKeys(.kitty))
+
+        #expect(await outcome == ShowRig.quit)
+        let summary = try #require(rig.timingLog.summaries.last)
+        #expect(summary.roundTrip.max == .milliseconds(20))
+    }
+
     // Over a congested link the question's write can block until SSH
     // drains what came before it; keys must still go to the app.
     @Test("keys go on to the app while the question's write is stuck")

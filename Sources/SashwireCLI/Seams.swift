@@ -124,6 +124,22 @@ public struct TerminalWindowSize: Equatable, Sendable {
     }
 }
 
+/// One read of the terminal's input, and when it returned.
+public struct TerminalRead: Equatable, Sendable {
+    /// The bytes read.
+    public let bytes: Data
+
+    /// The stopwatch's reading as the read returned, which can be well
+    /// before the session takes the bytes.
+    public let readAt: Duration
+
+    /// `bytes`, read at `readAt`.
+    public init(bytes: Data, readAt: Duration) {
+        self.bytes = bytes
+        self.readAt = readAt
+    }
+}
+
 /// The terminal the CLI runs in.
 public protocol TerminalIO: Sendable {
     /// The terminal's current size. Throws when standard input or output
@@ -139,8 +155,10 @@ public protocol TerminalIO: Sendable {
     /// Writes `bytes` to the terminal.
     func write(_ bytes: Data) async throws
 
-    /// The bytes typed, as they arrive. Ends when the input ends.
-    func input() -> AsyncThrowingStream<Data, any Error>
+    /// The bytes typed, as they arrive, each read stamped with
+    /// `stopwatch`'s reading as the read returned. Ends when the input
+    /// ends.
+    func input(stampedBy stopwatch: any Stopwatch) -> AsyncThrowingStream<TerminalRead, any Error>
 
     /// The signals the CLI acts on, as they arrive.
     func signals() -> AsyncStream<TerminalSignal>
