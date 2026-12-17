@@ -366,8 +366,11 @@ seconds: frames drawn and skipped, bytes sent, how long frames took to
 encode and write, how long frames and input from the terminal (keys,
 mouse and focus reports, and the terminal's answers) waited, how long a
 key press took to show, and how long the terminal took to answer a
-status question Sashwire asks while you type. Numbers only, never keys,
-titles or pixels, and no count of inputs, key presses or round trips.
+status question Sashwire asks while you type, and how far apart it
+answered two such questions asked 10 ms apart. Pairs whose questions
+went out 12 ms or more apart are left out. Numbers only, never keys,
+titles or pixels, and no count of inputs, key presses, round trips or
+answers.
 
 The summary is logged at debug level, so macOS doesn't keep it on disk:
 it is captured only while someone watches for it. Even without counts,

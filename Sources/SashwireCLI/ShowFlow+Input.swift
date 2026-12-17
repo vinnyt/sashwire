@@ -18,7 +18,7 @@ import SashwireCore
 // came for its window, ahead of the help, the picker and the forwarder
 // alike, and of the probe (ShowFlow+Detection): a paste whose text holds
 // the end marker can't press shortcuts, the prefix or the mouse, or
-// choose in the picker. A read is judged by when it reached the inbox, a
+// choose in the picker. A read is judged by when its read returned, a
 // flush by when its read did, and both for what reads them then
 // (`pasteReader(_:)`).
 //

@@ -22,6 +22,29 @@ struct FileDescriptorStreamTests {
         reader.close()
     }
 
+    @Test("chunks(maxLength:_:) makes each element as its read returns, before anyone takes it")
+    func chunksMakeAsReadReturns() async throws {
+        let (readEnd, writeEnd) = try makePipe()
+        let reader = FileDescriptorStream(fileDescriptor: readEnd, ownership: .owned)
+        let writer = FileDescriptorStream(fileDescriptor: writeEnd, ownership: .owned)
+        let (made, madeFeed) = AsyncStream.makeStream(of: Void.self)
+        try await writer.write([Data("ab".utf8)])
+
+        let chunks = reader.chunks { (bytes: Data) -> Int in
+            madeFeed.yield()
+            return bytes.count
+        }
+
+        // `make` has run although nothing iterated the chunks yet.
+        for await _ in made {
+            break
+        }
+        var iterator = chunks.makeAsyncIterator()
+        #expect(try await iterator.next() == 2)
+        writer.close()
+        reader.close()
+    }
+
     @Test("chunks are at most maxLength bytes")
     func chunksRespectMaxLength() async throws {
         let (readEnd, writeEnd) = try makePipe()

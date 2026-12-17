@@ -49,7 +49,7 @@ extension ShowFlow {
                 throw end
             }
 
-            state.eventPostedAt = stopwatch.now() - timed.waited
+            state.eventPostedAt = timed.readAt ?? stopwatch.now() - timed.waited
             switch event {
             case .input(let bytes):
                 if let result = try Self.read(bytes, into: &probe, &state) {

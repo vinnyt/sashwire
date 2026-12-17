@@ -194,9 +194,10 @@ final class StandardTerminal: TerminalIO {
         try await outputStream.write([bytes])
     }
 
-    /// Standard input's bytes as they arrive.
-    func input() -> AsyncThrowingStream<Data, any Error> {
-        inputStream.chunks()
+    /// Standard input's bytes as they arrive, each read stamped as it
+    /// returns.
+    func input(stampedBy stopwatch: any Stopwatch) -> AsyncThrowingStream<TerminalRead, any Error> {
+        inputStream.chunks { TerminalRead(bytes: $0, readAt: stopwatch.now()) }
     }
 
     /// The signals `SignalStream` watches, as terminal signals. Watching

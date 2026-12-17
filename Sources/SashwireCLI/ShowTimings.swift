@@ -100,12 +100,18 @@ public struct TimingSummary: Equatable, Sendable {
     /// client holds what the terminal sends.
     public let roundTrip: DurationStats
 
+    /// How far apart the answers to a pair of status questions were
+    /// read; zero when one read held both.
+    public let pairGaps: DurationStats
+
     /// The summary as one line, for example:
     ///
     ///     5.0 s: frames drawn 2, skipped here 4, skipped by app 12,
     ///     last 1512×980 px, sent 18.4 MB; encode avg 41 ms, max 42 ms;
     ///     write avg 130 ms, max 160 ms; input wait avg 95 ms, max 95 ms;
-    ///     key to picture avg 130 ms, max 130 ms
+    ///     key to picture avg 130 ms, max 130 ms;
+    ///     terminal round trips min 20 ms, avg 24 ms, max 31 ms;
+    ///     answer pair gaps min 9 ms, max 21 ms
     ///
     /// (on one line). Parts with nothing to report are left out.
     public var line: String {
@@ -133,6 +139,11 @@ public struct TimingSummary: Equatable, Sendable {
             line +=
                 "; terminal round trips min \(Self.milliseconds(roundTrip.min)) ms, "
                 + Self.spread(roundTrip)
+        }
+        if !pairGaps.isEmpty {
+            line +=
+                "; answer pair gaps min \(Self.milliseconds(pairGaps.min)) ms, "
+                + "max \(Self.milliseconds(pairGaps.max)) ms"
         }
         return line
     }
@@ -210,6 +221,7 @@ struct ShowTimings {
         var inputWait = DurationStats()
         var keyToPicture = DurationStats()
         var roundTrip = DurationStats()
+        var pairGaps = DurationStats()
     }
 
     // Keys not yet answered by a frame, oldest first. They can outlive a
@@ -232,6 +244,11 @@ struct ShowTimings {
     /// Adds the round trip of a status question to the terminal.
     mutating func roundTrip(_ duration: Duration) {
         period.roundTrip.add(duration)
+    }
+
+    /// Adds how far apart a pair's answers were read.
+    mutating func pairGap(_ gap: Duration) {
+        period.pairGaps.add(gap)
     }
 
     /// Notes a key press read at `readAt` and sent to the app at `sentAt`.
@@ -302,7 +319,8 @@ struct ShowTimings {
         let skippedByApp = counts.skippedByApp - baseline.skippedByApp
         let happened =
             period.framesDrawn > 0 || !period.frameWait.isEmpty || !period.inputWait.isEmpty
-            || !period.roundTrip.isEmpty || skippedHere != 0 || skippedByApp != 0
+            || !period.roundTrip.isEmpty || !period.pairGaps.isEmpty || skippedHere != 0
+            || skippedByApp != 0
         guard happened else {
             return nil
         }
@@ -320,7 +338,8 @@ struct ShowTimings {
             frameWait: period.frameWait,
             inputWait: period.inputWait,
             keyToPicture: period.keyToPicture,
-            roundTrip: period.roundTrip
+            roundTrip: period.roundTrip,
+            pairGaps: period.pairGaps
         )
     }
 }

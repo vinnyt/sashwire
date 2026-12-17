@@ -85,6 +85,13 @@ public protocol Sleeper: Sendable {
     func sleep(for duration: Duration) async throws
 }
 
+/// Gives the wait before each pair of status questions the session asks
+/// the terminal.
+public protocol QuestionLead: Sendable {
+    /// The wait before the next pair, from zero to 20 ms, both included.
+    func next() -> Duration
+}
+
 /// Reads a clock that only goes forward, to time what the session does.
 public protocol Stopwatch: Sendable {
     /// The time since a start that stays fixed for the run.
@@ -124,6 +131,22 @@ public struct TerminalWindowSize: Equatable, Sendable {
     }
 }
 
+/// One read of the terminal's input, and when it returned.
+public struct TerminalRead: Equatable, Sendable {
+    /// The bytes read.
+    public let bytes: Data
+
+    /// The stopwatch's reading as the read returned, which can be well
+    /// before the session takes the bytes.
+    public let readAt: Duration
+
+    /// `bytes`, read at `readAt`.
+    public init(bytes: Data, readAt: Duration) {
+        self.bytes = bytes
+        self.readAt = readAt
+    }
+}
+
 /// The terminal the CLI runs in.
 public protocol TerminalIO: Sendable {
     /// The terminal's current size. Throws when standard input or output
@@ -139,8 +162,10 @@ public protocol TerminalIO: Sendable {
     /// Writes `bytes` to the terminal.
     func write(_ bytes: Data) async throws
 
-    /// The bytes typed, as they arrive. Ends when the input ends.
-    func input() -> AsyncThrowingStream<Data, any Error>
+    /// The bytes typed, as they arrive, each read stamped with
+    /// `stopwatch`'s reading as the read returned. Ends when the input
+    /// ends.
+    func input(stampedBy stopwatch: any Stopwatch) -> AsyncThrowingStream<TerminalRead, any Error>
 
     /// The signals the CLI acts on, as they arrive.
     func signals() -> AsyncStream<TerminalSignal>
@@ -194,6 +219,13 @@ public struct CLIEnvironment: Sendable {
     /// session's waits.
     public let answerTimer: any Sleeper
 
+    /// Times the waits of the status questions a session asks the
+    /// terminal in pairs: before a pair, and between its questions.
+    public let questionTimer: any Sleeper
+
+    /// Gives the wait before each pair.
+    public let questionLead: any QuestionLead
+
     /// Times what a session does, for its timing log.
     public let stopwatch: any Stopwatch
 
@@ -218,6 +250,8 @@ public struct CLIEnvironment: Sendable {
         runner: any CommandRunner,
         sleeper: any Sleeper,
         answerTimer: any Sleeper,
+        questionTimer: any Sleeper,
+        questionLead: any QuestionLead,
         stopwatch: any Stopwatch,
         timingLog: any TimingLog,
         terminal: any TerminalIO,
@@ -229,6 +263,8 @@ public struct CLIEnvironment: Sendable {
         self.runner = runner
         self.sleeper = sleeper
         self.answerTimer = answerTimer
+        self.questionTimer = questionTimer
+        self.questionLead = questionLead
         self.stopwatch = stopwatch
         self.timingLog = timingLog
         self.terminal = terminal

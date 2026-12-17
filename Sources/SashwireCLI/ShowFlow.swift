@@ -70,6 +70,9 @@ struct ShowFlow {
     /// cleanup's hide timeout and drain.
     let sleeper: any Sleeper
 
+    /// Gives the wait before each pair of status questions.
+    let questionLead: any QuestionLead
+
     /// Stamps the inbox's events and times each frame's drawing.
     let stopwatch: any Stopwatch
 
@@ -78,21 +81,25 @@ struct ShowFlow {
     let timingLog: any TimingLog
 
     /// Writes frames and status questions to `terminal` without holding up
-    /// the loop. Every other write waits for them first.
+    /// the loop. Every other write waits for the writes under way first.
     let output: FrameOutput
 
     /// A show over `link` in `terminal`, timed with `sleeper` and
-    /// `stopwatch`, logging its timings to `timingLog`.
+    /// `stopwatch`, logging its timings to `timingLog`. Its question
+    /// pairs wait `questionLead`'s leads, and their spacing, on
+    /// `questionTimer`.
     init(
-        link: AppLink, terminal: any TerminalIO, sleeper: any Sleeper, stopwatch: any Stopwatch,
+        link: AppLink, terminal: any TerminalIO, sleeper: any Sleeper,
+        questionTimer: any Sleeper, questionLead: any QuestionLead, stopwatch: any Stopwatch,
         timingLog: any TimingLog
     ) {
         self.link = link
         self.terminal = terminal
         self.sleeper = sleeper
+        self.questionLead = questionLead
         self.stopwatch = stopwatch
         self.timingLog = timingLog
-        output = FrameOutput(terminal: terminal, stopwatch: stopwatch)
+        output = FrameOutput(terminal: terminal, stopwatch: stopwatch, timer: questionTimer)
     }
 
     // Runs the session from `opening`, telling the app it comes from
@@ -230,9 +237,10 @@ struct ShowFlow {
     private func startReaders(_ state: inout ShowState) {
         let inbox = state.inbox
         let terminal = terminal
+        let stopwatch = stopwatch
         let link = link
         state.readers = [
-            Task { await Self.readInput(terminal.input(), into: inbox) },
+            Task { await Self.readInput(terminal.input(stampedBy: stopwatch), into: inbox) },
             Task { await Self.readReplies(from: link, into: inbox) },
         ]
     }
@@ -264,14 +272,15 @@ struct ShowFlow {
         startTicker(every: ShownWindow.hintInterval, &state)
     }
 
-    // Posts each read of typed bytes, then `.inputClosed` when the input
-    // ends. A read that fails means the terminal is lost.
+    // Posts each read of typed bytes with the time it returned, then
+    // `.inputClosed` when the input ends. A read that fails means the
+    // terminal is lost.
     private static func readInput(
-        _ input: AsyncThrowingStream<Data, any Error>, into inbox: ShowInbox
+        _ input: AsyncThrowingStream<TerminalRead, any Error>, into inbox: ShowInbox
     ) async {
         do {
-            for try await bytes in input {
-                await inbox.post(.input(bytes))
+            for try await read in input {
+                await inbox.post(.input(read.bytes), readAt: read.readAt)
             }
             await inbox.post(.inputClosed)
         } catch {
@@ -339,6 +348,7 @@ extension ShowFlow {
 
         let flow = ShowFlow(
             link: link, terminal: environment.terminal, sleeper: environment.sleeper,
+            questionTimer: environment.questionTimer, questionLead: environment.questionLead,
             stopwatch: environment.stopwatch, timingLog: environment.timingLog)
         let client = ClientInfo(sshConnection: environment.sshConnection)
         return await flow.run(opening, client: client)

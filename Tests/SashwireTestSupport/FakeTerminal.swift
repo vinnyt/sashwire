@@ -42,7 +42,7 @@ public final class FakeTerminal: TerminalIO {
         /// `restoreMode()`.
         case restoreMode
 
-        /// `input()`.
+        /// `input(stampedBy:)`.
         case input
 
         /// `signals()`.
@@ -70,6 +70,9 @@ public final class FakeTerminal: TerminalIO {
         var attemptCount = 0
         var typedCount = 0
         var typedBeforeRestore: Int?
+
+        // The stopwatch `input(stampedBy:)` was last given.
+        var stopwatch: (any Stopwatch)?
     }
 
     private let rawMode: Outcome
@@ -84,8 +87,8 @@ public final class FakeTerminal: TerminalIO {
 
     // Every call other than a write, in order.
     private let journal = WaitableList<Call>()
-    private let inputStream: AsyncThrowingStream<Data, any Error>
-    private let inputFeed: AsyncThrowingStream<Data, any Error>.Continuation
+    private let inputStream: AsyncThrowingStream<TerminalRead, any Error>
+    private let inputFeed: AsyncThrowingStream<TerminalRead, any Error>.Continuation
     private let signalStream: AsyncStream<TerminalSignal>
     private let signalFeed: AsyncStream<TerminalSignal>.Continuation
 
@@ -144,10 +147,17 @@ public final class FakeTerminal: TerminalIO {
         journal.elements
     }
 
-    /// The person types `text`.
+    /// The person types `text`, read as of the stopwatch last passed to
+    /// `input(stampedBy:)`, or `.zero` before that.
     public func type(_ text: String) {
+        let stopwatch = state.withLock { $0.stopwatch }
+        type(text, readAt: stopwatch?.now() ?? .zero)
+    }
+
+    /// The person types `text`, read as of `readAt`.
+    public func type(_ text: String, readAt: Duration) {
         state.withLock { $0.typedCount += 1 }
-        inputFeed.yield(Data(text.utf8))
+        inputFeed.yield(TerminalRead(bytes: Data(text.utf8), readAt: readAt))
     }
 
     /// The terminal's input ends, as when the SSH connection closes.
@@ -262,8 +272,12 @@ public final class FakeTerminal: TerminalIO {
         writes.append(bytes)
     }
 
-    /// The one stream of typed input. There is a single consumer.
-    public func input() -> AsyncThrowingStream<Data, any Error> {
+    /// The one stream of typed input. There is a single consumer. Notes
+    /// `stopwatch` for `type(_:)` to stamp with.
+    public func input(stampedBy stopwatch: any Stopwatch) -> AsyncThrowingStream<
+        TerminalRead, any Error
+    > {
+        state.withLock { $0.stopwatch = stopwatch }
         journal.append(.input)
         return inputStream
     }

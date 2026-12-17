@@ -37,7 +37,7 @@ extension ShowFlow {
             }
 
             state.timings.taken(timed)
-            state.eventPostedAt = stopwatch.now() - timed.waited
+            state.eventPostedAt = timed.readAt ?? stopwatch.now() - timed.waited
             try await handle(timed.event, &state)
             await addWrittenFrames(to: &state.timings)
             await askRoundTrip(&state)

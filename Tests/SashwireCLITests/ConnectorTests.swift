@@ -38,6 +38,8 @@ struct ConnectorTests {
                 runner: runner,
                 sleeper: sleeper,
                 answerTimer: answerTimer,
+                questionTimer: FakeSleeper(.never),
+                questionLead: FixedQuestionLead(.zero),
                 stopwatch: FakeStopwatch(),
                 timingLog: RecordingTimingLog(),
                 terminal: FakeTerminal(.notATerminal),

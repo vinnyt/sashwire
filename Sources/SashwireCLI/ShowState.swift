@@ -116,8 +116,9 @@ struct ShowState {
     /// What the session's pane did since the last timing summary.
     var timings: ShowTimings
 
-    /// When the event being handled reached the inbox, a stopwatch
-    /// reading: when a key was read, or a frame arrived.
+    /// When the event being handled happened, a stopwatch reading: for
+    /// input, when its terminal read returned; otherwise when the event
+    /// reached the inbox, as a frame arrived.
     var eventPostedAt: Duration = .zero
 
     /// The status questions asked of the terminal, to time round trips.
