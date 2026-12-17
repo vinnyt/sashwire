@@ -34,6 +34,12 @@ extension AppSessionTests {
             // before these checks.
             #expect(rig.bringing.calls == [.unminimise(7)])
             #expect(rig.capture.started.map(\.windowID) == [7])
+            #expect(
+                await rig.shareLabels() == [
+                    Share(
+                        id: 0, appName: "Notes", windowTitle: "Groceries",
+                        sshClient: .reported(nil), origin: .dock)
+                ])
             rig.connection.hangUp()
             await served
         }

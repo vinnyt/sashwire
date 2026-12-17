@@ -193,6 +193,7 @@ struct ShareController: Sendable {
         let client = await state.client
         return await dependencies.registry.add(
             appName: window.appName, windowTitle: window.title ?? "", sshClient: client,
+            origin: window.place,
             onStop: { [self] reply in
                 guard let id = slot.stop(with: reply) else {
                     return

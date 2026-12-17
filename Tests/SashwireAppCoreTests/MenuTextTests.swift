@@ -24,6 +24,22 @@ struct MenuTextTests {
     // MARK: - Status
 
     @Test(
+        "a share's line says where its window came from",
+        arguments: [
+            (WindowPlace.dock, #"Notes — "Groceries" from the Dock   ssh 10.0.0.12"#),
+            (.hiddenApp, #"Notes — "Groceries" from a hidden app   ssh 10.0.0.12"#),
+            (.otherSpace, #"Notes — "Groceries" from another Space   ssh 10.0.0.12"#),
+        ])
+    func originNote(place: WindowPlace, line: String) {
+        // The verified laptop: a reported client would add " (unverified)".
+        let share = Share(
+            id: 1, appName: "Notes", windowTitle: "Groceries", sshClient: Self.laptop,
+            origin: place)
+
+        #expect(MenuText.shareLine(share) == line)
+    }
+
+    @Test(
         "the status line counts shared windows",
         arguments: [(0, "Not sharing"), (1, "Sharing 1 window"), (2, "Sharing 2 windows")]
     )

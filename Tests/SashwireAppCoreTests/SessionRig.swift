@@ -154,7 +154,7 @@ struct SessionRig {
         await registry.current().map { share in
             Share(
                 id: 0, appName: share.appName, windowTitle: share.windowTitle,
-                sshClient: share.sshClient)
+                sshClient: share.sshClient, origin: share.origin)
         }
     }
 
