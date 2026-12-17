@@ -23,9 +23,11 @@ extension AppSessionTests {
         func listNamesRequest(
             accessibility: Permission, catalog: FakeCatalog, reply: ErrorReply
         ) async {
-            let rig = Rig([.listRequest(7)], catalog: catalog, accessibility: accessibility)
+            let rig = Rig(
+                [.listRequest(7)], then: .staysOpen, catalog: catalog,
+                accessibility: accessibility)
 
-            await rig.session.run()
+            await rig.serve(untilSent: 2)
 
             #expect(rig.connection.sent == [.hello(.current), .error(reply.keyed(.request(7)))])
         }

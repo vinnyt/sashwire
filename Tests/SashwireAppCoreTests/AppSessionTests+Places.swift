@@ -15,10 +15,11 @@ extension AppSessionTests {
                 id: 7, pid: 200, bundleID: "com.apple.Notes", appName: "Notes",
                 title: "Groceries", place: .otherSpace)
             let rig = Rig(
-                [.listRequest(1)], catalog: FakeCatalog([Fixtures.w42, groceries]),
+                [.listRequest(1)], then: .staysOpen,
+                catalog: FakeCatalog([Fixtures.w42, groceries]),
                 places: FakePlaces(minimised: [7: .minimised]))
 
-            await rig.session.run()
+            await rig.serve(untilSent: 2)
 
             let apps = [
                 AppEntry(

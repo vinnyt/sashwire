@@ -1,11 +1,11 @@
 import SashwireCore
 
 // What an `AppSession` changes while it runs. The session's tasks (the
-// request loop, each share's frame and tracking tasks, a launch, and
-// cancellation) race to stop shares and to end the session, so every
-// change here is atomic: whoever takes a share from `SessionState` stops
-// it, and no one else; the first `finish(_:)` tears the session down and
-// every other waits for it.
+// request loop, each share's frame and tracking tasks, a launch, a list
+// read, and cancellation) race to stop shares and to end the session, so
+// every change here is atomic: whoever takes a share from `SessionState`
+// stops it, and no one else; the first `finish(_:)` tears the session
+// down and every other waits for it.
 
 // A window being shared, and the tasks that serve it.
 struct ActiveShare: Sendable {
@@ -84,6 +84,13 @@ enum LaunchStart: Sendable {
     case ending
 }
 
+// A list request waiting in `SessionState.queueList(_:answer:)`: the read
+// that gives its answer, and what sends that answer.
+struct QueuedList: Sendable {
+    let read: @Sendable () async -> Message
+    let answer: @Sendable (Message) async -> Void
+}
+
 // The client label, the shares, the run of refusals and how the session
 // ends.
 actor SessionState {
@@ -94,14 +101,19 @@ actor SessionState {
     // The session's shares, by window ID: one share per window.
     private var shares: [UInt32: ActiveShare] = [:]
 
-    // Every share and launch task still running, by key, so the session
-    // can wait for them. Each lets go of itself as it returns, so shares
-    // and launches that come and go leave none behind.
+    // Every share, launch and list task still running, by key, so the
+    // session can wait for them. Each lets go of itself as it returns, so
+    // shares, launches and lists that come and go leave none behind.
     private var workers: [Int: Task<Void, Never>] = [:]
     private var lastWorkerKey = 0
 
     // The launch running now, if any; also among `workers`.
     private var launch: Task<Void, Never>?
+
+    // The list requests waiting for their read, oldest first, and the task
+    // reading them in turn, if any; also among `workers`.
+    private var lists: [QueuedList] = []
+    private var lister: Task<Void, Never>?
 
     // The session's teardown, once it is ending.
     private var teardown: Task<Void, Never>?
@@ -122,7 +134,7 @@ actor SessionState {
         self.log = log
     }
 
-    // How many share and launch tasks are still running.
+    // How many share, launch and list tasks are still running.
     var workerCount: Int {
         workers.count
     }
@@ -214,6 +226,39 @@ actor SessionState {
         return .started
     }
 
+    // Queues a list request: `read` gives its answer, and `answer` sends
+    // it. One read runs at a time, as a session task, so a request that
+    // comes while one is read waits its turn, and each is answered once.
+    // The teardown cancels the read running then, which answers nothing,
+    // and none waiting is read; once the session is ending, nothing is
+    // queued.
+    func queueList(
+        _ read: @escaping @Sendable () async -> Message,
+        answer: @escaping @Sendable (Message) async -> Void
+    ) {
+        guard teardown == nil else {
+            return
+        }
+
+        lists.append(QueuedList(read: read, answer: answer))
+        guard lister == nil else {
+            return
+        }
+
+        // The task begins on this actor, so it can't take a request, or
+        // clear `lister`, before this sets it.
+        lister = start { [self] in
+            while let list = await nextList() {
+                let reply = await list.read()
+                guard await !isEnding else {
+                    return
+                }
+
+                await list.answer(reply)
+            }
+        }
+    }
+
     // Takes the share `match` names, if there is one; the caller must stop
     // it.
     func take(_ match: ShareMatch) -> ActiveShare? {
@@ -257,8 +302,8 @@ actor SessionState {
         await teardown.value
     }
 
-    // Returns once every share and launch task has returned. Call after
-    // `finish(_:)`, so no task starts meanwhile.
+    // Returns once every share, launch and list task has returned. Call
+    // after `finish(_:)`, so no task starts meanwhile.
     func drain() async {
         for worker in workers.values {
             await worker.value
@@ -293,6 +338,17 @@ actor SessionState {
         return teardown == nil
     }
 
+    // The oldest list request waiting, taken off the queue; nil, freeing
+    // the list task's slot, when none waits or the session is ending.
+    private func nextList() -> QueuedList? {
+        guard teardown == nil, !lists.isEmpty else {
+            lister = nil
+            return nil
+        }
+
+        return lists.removeFirst()
+    }
+
     // Takes every share, so no one else stops them, and stops them side by
     // side: their captures stop, and their put-backs wait between tries,
     // at the same time. Their Accessibility reads and writes still go one
@@ -305,8 +361,10 @@ actor SessionState {
     private func startTeardown(_ end: SessionEnd) -> Task<Void, Never> {
         let stopping = Array(shares.values)
         shares = [:]
-        // A launch waiting for a window stops waiting and answers nothing.
+        // A launch waiting for a window stops waiting, and a list read
+        // stops placing windows; neither answers.
         launch?.cancel()
+        lister?.cancel()
         let task = Task { [connection, registry, log] in
             await withDiscardingTaskGroup { group in
                 for share in stopping {

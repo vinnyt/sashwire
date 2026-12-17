@@ -139,6 +139,17 @@ struct SessionRig {
             connection: connection, verifier: FakeVerifier(verifier), dependencies: dependencies)
     }
 
+    // Runs the session until `count` messages were sent, then hangs up and
+    // waits for everything the session started to stop. For a rig whose
+    // CLI stays connected: a list is answered from a session task, which
+    // the session ending would cancel.
+    func serve(untilSent count: Int) async {
+        async let served: Void = session.run()
+        await connection.waitForSent { $0.count == count }
+        connection.hangUp()
+        await served
+    }
+
     // The CLI's script: `hello`, then `messages`.
     static func opening(_ messages: [Message]) -> [FakeConnection.Incoming] {
         ([.hello(.current)] + messages).map { .message($0) }
