@@ -11,6 +11,10 @@ public enum CaptureEnd: Equatable, Sendable {
     /// fits the pane.
     case leftDisplay
 
+    /// The shared window went to the Dock, its app was hidden, or it went
+    /// to another Space.
+    case leftScreen
+
     /// Capture stopped for another reason.
     case failed
 }

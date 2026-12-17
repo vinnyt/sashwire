@@ -13,6 +13,9 @@ extension AppSessionTests {
         static let leftDisplay = ErrorReply(
             code: .internal, message: "The window moved to another display.")
 
+        static let leftScreen = ErrorReply(
+            code: .internal, message: "The window went to the Dock or another Space.")
+
         static let captureStopped = ErrorReply(
             code: .internal, message: "Capture stopped unexpectedly.")
 
@@ -23,6 +26,7 @@ extension AppSessionTests {
             arguments: [
                 (CaptureEnd.windowClosed, windowClosed),
                 (.leftDisplay, leftDisplay),
+                (.leftScreen, leftScreen),
                 (.failed, captureStopped),
             ]
         )
@@ -95,6 +99,26 @@ extension AppSessionTests {
             }
 
             #expect(await rig.registry.current().isEmpty)
+            #expect(try rig.firstStart().stream.stopCount == 1)
+            rig.connection.hangUp()
+            await served
+        }
+
+        @Test("a shared window that goes to the Dock ends its share as gone away, not closed")
+        func trackerEndsAwayWindow() async throws {
+            let rig = Rig(
+                [.show(Rig.pane)], then: .staysOpen,
+                catalog: FakeCatalog(sequence: [
+                    [Fixtures.w42], [Fixtures.window(id: 42, place: .otherSpace)],
+                ]),
+                reader: [.window(Rig.start), .window(nil)],
+                sleeper: FakePollSleeper(.immediate))
+            async let served: Void = rig.session.run()
+
+            await rig.connection.waitForSent {
+                $0.contains(.error(Self.leftScreen.keyed(.window(42))))
+            }
+
             #expect(try rig.firstStart().stream.stopCount == 1)
             rig.connection.hangUp()
             await served

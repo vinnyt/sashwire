@@ -45,6 +45,9 @@ enum SessionReplies {
     static let leftDisplay = ErrorReply(
         code: .internal, message: "The window moved to another display.")
 
+    static let leftScreen = ErrorReply(
+        code: .internal, message: "The window went to the Dock or another Space.")
+
     static let captureStopped = ErrorReply(
         code: .internal, message: "Capture stopped unexpectedly.")
 
@@ -124,6 +127,7 @@ enum SessionReplies {
         switch end {
         case .windowClosed: windowClosed
         case .leftDisplay: leftDisplay
+        case .leftScreen: leftScreen
         case .failed: captureStopped
         }
     }

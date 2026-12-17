@@ -225,7 +225,8 @@ struct ShareController: Sendable {
                 panel: { await focus.panel(of: target) },
                 apply: { next in await self.reconfigure(share, to: next) },
                 sink: share.sink,
-                wakes: share.wakeup
+                wakes: share.wakeup,
+                away: { await self.isAway(share.windowID) }
             )
         }
         return [frames, tracking]
@@ -356,5 +357,23 @@ extension ShareController {
         if leavesPanel {
             await share.picture.reconfigure(config)
         }
+    }
+}
+
+// MARK: - Telling why a window is gone
+
+extension ShareController {
+    // Whether window `windowID`, which can't be read on screen, is still
+    // there but off screen (the Dock, a hidden app, another Space): the
+    // catalog lists it with a place. One the catalog has on screen, one it
+    // doesn't have, or a catalog that fails, counts as closed.
+    private func isAway(_ windowID: UInt32) async -> Bool {
+        guard let catalog = try? await dependencies.catalog.windows() else {
+            return false
+        }
+
+        let found = CatalogFilter.candidate(
+            windowID, in: catalog, excludingBundleID: dependencies.ownBundleID)
+        return found?.place != nil
     }
 }
