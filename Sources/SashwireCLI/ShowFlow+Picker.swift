@@ -29,6 +29,10 @@ enum PickStep: Equatable, Sendable {
 
     /// A window took the pane: the read's later commands are dropped.
     case left
+
+    /// An ask opened and was drawn: the read's later commands are
+    /// dropped, so none answers an ask the person hasn't seen.
+    case asked
 }
 
 extension ShowFlow {
@@ -93,7 +97,8 @@ extension ShowFlow {
     /// opens the help over either list (`openHelp(_:)`) and returns the
     /// inputs after it, for the help to read; otherwise none. A window
     /// that isn't on screen is shown only once the person agreed in the
-    /// ask (`WindowPicker.asking`).
+    /// ask (`WindowPicker.asking`): a command that opens the ask draws it
+    /// and drops the commands after it, as a show does.
     func pick(_ inputs: [TerminalInput], _ state: inout ShowState)
         async throws(ShowEnd) -> [TerminalInput]
     {
@@ -105,7 +110,7 @@ extension ShowFlow {
                     changed = true
                 case .drawn:
                     changed = false
-                case .left:
+                case .left, .asked:
                     return []
                 }
             }
@@ -236,7 +241,13 @@ extension ShowFlow {
         let rows = state.canvas(in: state.terminal).rows
         switch state.picker.handle(command, terminalRows: rows) {
         case .redraw:
-            return .changed
+            // Only a command that opens an ask leaves one open.
+            guard state.picker.asking != nil else {
+                return .changed
+            }
+
+            try await drawPicker(&state)
+            return .asked
         case .quit:
             throw .quit
         case .show(let window):

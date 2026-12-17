@@ -118,7 +118,39 @@ struct WindowPickerAskTests {
 
         #expect(picker.handle(.back, terminalRows: Self.rows) == .redraw)
         #expect(picker.page(terminalRows: Self.rows).notice == PlaceText.ask(.dock))
+        // The ask's row is the one highlighted, so Enter shows what it shows.
+        #expect(picker.list.selected == .window(Self.dockedWindow))
         #expect(picker.handle(.choose, terminalRows: Self.rows) == .bringHere(Self.dockedWindow))
+    }
+
+    @Test(
+        "Esc back to a tagged window the filter hides opens no ask and leaves the picker as it is")
+    func escapeBackHiddenByFilter() {
+        var picker = WindowPicker()
+        picker.returnWindow = Self.dockedWindow
+        picker.listed(Self.listing)
+        _ = picker.handle(.type("saf"), terminalRows: Self.rows)
+
+        #expect(picker.handle(.back, terminalRows: Self.rows) == .redraw)
+        #expect(picker.asking == nil)
+        #expect(picker.list.query == "saf")
+        #expect(picker.list.selected == .window(Self.safariWindow))
+    }
+
+    @Test("a list that leaves the asked row out of the filter closes the ask")
+    func askEndsUnderFilter() {
+        var picker = WindowPicker()
+        picker.listed(Self.listing)
+        _ = picker.handle(.type("gro"), terminalRows: Self.rows)
+        #expect(picker.handle(.choose, terminalRows: Self.rows) == .redraw)
+        #expect(picker.asking == Self.dockedWindow)
+
+        // Renamed: the filter no longer keeps window 7's row.
+        picker.listed([AppFixtures.safari, AppFixtures.notes(7, "Recipes", at: .dock)])
+
+        #expect(picker.asking == nil)
+        #expect(picker.page(terminalRows: Self.rows).notice == nil)
+        #expect(picker.handle(.choose, terminalRows: Self.rows) == .openLaunchList)
     }
 
     // Review Focus 1.
@@ -147,6 +179,7 @@ struct WindowPickerAskTests {
 
         picker.listed([AppFixtures.notes(9, "New", at: .dock), AppFixtures.safari, Self.docked])
 
+        #expect(picker.list.selected == .window(Self.dockedWindow))
         #expect(picker.handle(.choose, terminalRows: Self.rows) == .bringHere(Self.dockedWindow))
     }
 

@@ -62,6 +62,9 @@ struct PickerKeysTests {
         ("\u{1B}[27u", [.back]),
         // Esc pressed, repeated, released: a held Esc goes back once.
         ("\u{1B}[27u\u{1B}[27;1:2u\u{1B}[27;1:3u", [.back]),
+        // Enter pressed, repeated, released: a held Enter chooses once, so
+        // it can't answer the ask its press opened.
+        ("\u{1B}[13u\u{1B}[13;1:2u\u{1B}[13;1:3u", [.choose]),
         // ghostty-1.4.0-macos-kitty.tsv "ctrl+c".
         ("\u{1B}[99;5u", [.quit]),
         // Ctrl-U, alone and with Caps Lock on.

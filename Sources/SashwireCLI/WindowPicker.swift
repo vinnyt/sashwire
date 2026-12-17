@@ -85,7 +85,7 @@ struct WindowPicker {
     var returnWindow: ResolvedWindow?
 
     /// The tagged window the header asks about, shown by Enter; nil when
-    /// no ask is open.
+    /// no ask is open. While one is open its row is the one selected.
     private(set) var asking: ResolvedWindow?
 
     /// The header's counts, for example `1 app · 1 window`.
@@ -104,15 +104,15 @@ struct WindowPicker {
     /// taken as `apps` list it now, its app's windows and its title with
     /// it, so going back counts new windows from this list. When it isn't
     /// among them it has closed, so Esc quits from then on. The ask stays
-    /// on its window, found by id, as `apps` list it now, so its text
-    /// follows the window's place; it closes when the window is gone or
-    /// on screen. A setup notice ends: setup is done.
+    /// on its window's row as `apps` list it now (`openAsk(_:)`), so its
+    /// text follows the window's place; it closes when the window is
+    /// gone, on screen, or its row is filtered out. A setup notice ends:
+    /// setup is done.
     mutating func listed(_ apps: [AppEntry]) {
         status = .listed
         list.setItems(WindowRow.rows(apps))
         returnWindow = returnWindow.flatMap { Self.relisted($0, in: apps) }
-        let asked = asking.flatMap { Self.relisted($0, in: apps) }
-        asking = asked?.window.place == nil ? nil : asked
+        openAsk(asking)
         endSetupNotice()
     }
 
@@ -192,10 +192,11 @@ struct WindowPicker {
 
     // `outcome`, what `command` did, with the ask. With an ask open
     // (`open`), Enter shows its window, agreed, and Esc closes it.
-    // Otherwise a show of a tagged window asks about it, unless it is the
-    // window asked about, clicked: that shows it, agreed. Only here is a
-    // show agreed, so Esc back to a window listed on screen shows it
-    // without agreement, and the app decides.
+    // Otherwise a show of a tagged window asks about it (`openAsk(_:)`),
+    // unless it is the window asked about, clicked: that shows it,
+    // agreed. Only here is a show agreed, so Esc back to a window listed
+    // on screen shows it without agreement, and the app decides; Esc back
+    // to a tagged one no row shows changes nothing.
     private mutating func asked(
         _ outcome: PickerOutcome, of command: PickerCommand, open: ResolvedWindow?
     ) -> PickerOutcome {
@@ -213,8 +214,25 @@ struct WindowPicker {
             return .bringHere(window)
         }
 
-        asking = window
+        openAsk(window)
         return .redraw
+    }
+
+    // Opens the ask about `window` on its row as listed now, and selects
+    // that row, so Enter shows the window highlighted. When no row shows
+    // it, the filter hiding it or the list lacking it, or it is listed on
+    // screen, no ask is open and the selection stays.
+    private mutating func openAsk(_ window: ResolvedWindow?) {
+        asking = nil
+        let key = window.map { WindowRowKey.window($0.window.id) }
+        guard let index = list.rows.firstIndex(where: { $0.key == key }),
+            let listed = list.rows[index].window, listed.window.place != nil
+        else {
+            return
+        }
+
+        list.select(index)
+        asking = listed
     }
 
     /// The page to draw on a terminal of `terminalRows` rows, scrolled to
