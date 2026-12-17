@@ -10,71 +10,115 @@ import SashwireCore
 /// minimised window is `.dock`, and any other, or one Accessibility can't
 /// tell, stays `.otherSpace`.
 enum CatalogPlaces {
-    // `catalog` with each window off screen that is a candidate
-    // (`CatalogFilter.isCandidate(_:excludingBundleID:)`) placed, in the
-    // same order. Each app is asked at most once whether it is hidden, and
-    // a window is asked whether it is minimised only when its app isn't
-    // hidden. Every other window passes through, and nothing is asked
-    // about it.
+    // Some windows of the app with process ID `pid`: their indices in the
+    // catalog, in catalog order.
+    private typealias AppWindows = (pid: Int32, indices: [Int])
+
+    // `catalog`, in the same order, with the windows off screen the list
+    // has room for placed: the candidates
+    // (`CatalogFilter.isCandidate(_:excludingBundleID:)`) that fit
+    // `WireLimits.maxListWindows` after the candidates on screen, in
+    // catalog order. Apps are read in the order of their first such window:
+    // whether each is hidden, then, unless it is, its windows' minimised
+    // states in one read. Once the task is cancelled, no further app is
+    // read. Every window not placed passes through unchanged.
+    //
+    // For example, with 4,094 candidates on screen, only the first two
+    // windows off screen are placed, both from one read if one app has
+    // them; the others stay `.otherSpace` and aren't listed in Part 1.
     static func placed(
         _ catalog: [CatalogWindow],
         excludingBundleID ownBundleID: String,
         reads: any PlaceReading
     ) async -> [CatalogWindow] {
-        var hiddenApps: [Int32: Bool] = [:]
-        var placed: [CatalogWindow] = []
-        placed.reserveCapacity(catalog.count)
-        for window in catalog {
-            guard !window.isOnScreen,
-                CatalogFilter.isCandidate(window, excludingBundleID: ownBundleID)
-            else {
-                placed.append(window)
-                continue
+        var placed = catalog
+        for app in appsToPlace(in: catalog, excludingBundleID: ownBundleID) {
+            guard !Task.isCancelled else {
+                break
             }
 
-            let isHidden: Bool
-            if let known = hiddenApps[window.appPID] {
-                isHidden = known
-            } else {
-                isHidden = await reads.isHidden(pid: window.appPID)
-                hiddenApps[window.appPID] = isHidden
+            let windows = app.indices.map { catalog[$0] }
+            let places = await places(of: windows, pid: app.pid, reads: reads)
+            for (index, place) in zip(app.indices, places) {
+                placed[index] = catalog[index].moved(to: place)
             }
-            placed.append(await place(window, appIsHidden: isHidden, reads: reads))
         }
         return placed
     }
 
-    // `window` placed as the list's windows are. The caller passes a
-    // candidate, as `CatalogFilter.candidate(_:in:excludingBundleID:)`
-    // finds one, so this doesn't check again. A window on screen passes
-    // through, and nothing is asked.
+    // `window` placed as the list's windows are, asking about it alone.
+    // The caller passes a candidate, as
+    // `CatalogFilter.candidate(_:in:excludingBundleID:)` finds one, so this
+    // doesn't check again. A window on screen passes through, and nothing
+    // is asked.
     static func placed(_ window: CatalogWindow, reads: any PlaceReading) async -> CatalogWindow {
         guard !window.isOnScreen else {
             return window
         }
 
         let isHidden = await reads.isHidden(pid: window.appPID)
-        return await place(window, appIsHidden: isHidden, reads: reads)
-    }
-
-    // `window` with its place: `.hiddenApp` when its app is hidden, with
-    // nothing more asked; otherwise `.dock` when it is minimised, and
-    // `.otherSpace` when it isn't or Accessibility can't say.
-    private static func place(
-        _ window: CatalogWindow,
-        appIsHidden: Bool,
-        reads: any PlaceReading
-    ) async -> CatalogWindow {
-        guard !appIsHidden else {
+        guard !isHidden else {
             return window.moved(to: .hiddenApp)
         }
 
         let target = FocusTarget(pid: window.appPID, windowID: window.id)
-        switch await reads.minimisedState(of: target) {
+        return window.moved(to: place(for: await reads.minimisedState(of: target)))
+    }
+
+    // The windows off screen `placed(_:excludingBundleID:reads:)` places,
+    // by app, apps in the order of their first window.
+    private static func appsToPlace(
+        in catalog: [CatalogWindow],
+        excludingBundleID ownBundleID: String
+    ) -> [AppWindows] {
+        let candidates = catalog.indices.filter { index in
+            CatalogFilter.isCandidate(catalog[index], excludingBundleID: ownBundleID)
+        }
+        let onScreen = candidates.count { catalog[$0].isOnScreen }
+        let room = max(WireLimits.maxListWindows - onScreen, 0)
+        let away = candidates.filter { !catalog[$0].isOnScreen }.prefix(room)
+
+        var apps: [AppWindows] = []
+        var positions: [Int32: Int] = [:]
+        for index in away {
+            let pid = catalog[index].appPID
+            if let position = positions[pid] {
+                apps[position].indices.append(index)
+            } else {
+                positions[pid] = apps.count
+                apps.append((pid: pid, indices: [index]))
+            }
+        }
+        return apps
+    }
+
+    // The places of `windows`, all of app `pid`, in order: each
+    // `.hiddenApp` when the app is hidden, with nothing more asked;
+    // otherwise from one read of their minimised states, where a window
+    // the read leaves out counts as `.unknown`.
+    private static func places(
+        of windows: [CatalogWindow],
+        pid: Int32,
+        reads: any PlaceReading
+    ) async -> [WindowPlace] {
+        let isHidden = await reads.isHidden(pid: pid)
+        guard !isHidden else {
+            return windows.map { _ in .hiddenApp }
+        }
+
+        let targets = windows.map { FocusTarget(pid: pid, windowID: $0.id) }
+        let states = await reads.minimisedStates(of: targets)
+        return windows.map { place(for: states[$0.id] ?? .unknown) }
+    }
+
+    // `.dock` for a minimised window; otherwise `.otherSpace`, also when
+    // Accessibility can't say.
+    private static func place(for state: MinimisedState) -> WindowPlace {
+        switch state {
         case .minimised:
-            return window.moved(to: .dock)
+            .dock
         case .notMinimised, .unknown:
-            return window.moved(to: .otherSpace)
+            .otherSpace
         }
     }
 }

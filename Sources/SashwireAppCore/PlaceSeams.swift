@@ -17,9 +17,14 @@ public enum MinimisedState: Equatable, Sendable {
 
 /// Reads why a window off screen isn't on the Mac's screen: whether its
 /// app is hidden, and whether the window is minimised. Reads only; where
-/// the window is gets decided by `CatalogPlaces`. Each Accessibility
-/// message waits at most the adapter's `messagingTimeout`, so a hung app
-/// adds at most that much to a list.
+/// the window is gets decided by `CatalogPlaces`.
+///
+/// A list asks once for each app with titled windows off screen: whether
+/// it is hidden, then, unless it is, `minimisedStates(of:)` for all those
+/// windows, which reads the app's window list once. Each Accessibility
+/// message waits at most the adapter's `messagingTimeout`: a hung app
+/// fails that read after about one timeout, while a slow one costs that
+/// read's messages, a few for each of the app's windows.
 public protocol PlaceReading: Sendable {
     /// Whether the app with process ID `pid` is hidden; false when no such
     /// app runs.
@@ -27,4 +32,10 @@ public protocol PlaceReading: Sendable {
 
     /// Whether `target`'s window is minimised.
     func minimisedState(of target: FocusTarget) async -> MinimisedState
+
+    /// Whether each of `targets`' windows, all of one app, is minimised,
+    /// by window ID, from one read of the app's window list. A window that
+    /// isn't found, or whose state can't be read, may be left out: it
+    /// counts as `.unknown`.
+    func minimisedStates(of targets: [FocusTarget]) async -> [UInt32: MinimisedState]
 }
