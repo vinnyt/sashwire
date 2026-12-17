@@ -31,7 +31,7 @@ extension ShowFlow {
     /// `inputs` without their status reports, each taken as the answer to
     /// the oldest question out, if any, as of when its read returned. A
     /// question 1's round trip goes into the timings, and so does the gap
-    /// between a pair's answers.
+    /// between a pair's answers, unless its questions were late.
     func takeStatusReports(_ inputs: [TerminalInput], _ state: inout ShowState) async
         -> [TerminalInput]
     {
@@ -49,9 +49,9 @@ extension ShowFlow {
             switch reading {
             case .roundTrip(let trip):
                 state.timings.roundTrip(trip)
-            case .pair(let gap):
+            case .pair(let gap) where gap.questions < PairGap.lateQuestions:
                 state.timings.pairGap(gap.answers)
-            case nil:
+            case .pair, nil:
                 break
             }
             return false

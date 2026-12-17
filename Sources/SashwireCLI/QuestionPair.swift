@@ -27,6 +27,9 @@ struct AskedQuestion: Equatable, Sendable {
 
 /// How far apart a pair's answers were read, and its questions written.
 struct PairGap: Equatable, Sendable {
+    /// Questions this far apart, or more, say nothing about holding.
+    static let lateQuestions: Duration = .milliseconds(12)
+
     /// From the read of question 1's answer to the read of question 2's;
     /// zero when one read held both.
     let answers: Duration

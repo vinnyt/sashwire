@@ -109,13 +109,17 @@ struct ShowQuestionPairTests {
         #expect(await outcome == ShowRig.quit)
     }
 
-    // Runs a pair with the given lead through both questions' writes.
-    private static func askPair(_ rig: ShowRig, lead: Duration) async {
+    // Runs a pair with the given lead through both questions' writes,
+    // question 2's `spacing` after question 1's: more than 10 ms when its
+    // timer wakes late.
+    private static func askPair(
+        _ rig: ShowRig, lead: Duration, spacing: Duration = .milliseconds(10)
+    ) async {
         await Self.typeKey(rig)
         rig.stopwatch.advance(by: lead)
         rig.questionTimer.advance()
         await rig.questionTimer.waitForPark()
-        rig.stopwatch.advance(by: .milliseconds(10))
+        rig.stopwatch.advance(by: spacing)
         rig.questionTimer.advance()
         await rig.terminal.waitForWrites(Self.firstFrameWrite + 2)
     }
@@ -170,5 +174,39 @@ struct ShowQuestionPairTests {
         let summary = try #require(rig.timingLog.summaries.last)
         #expect(summary.roundTrip.samples == 1)
         #expect(summary.pairGaps.isEmpty)
+    }
+
+    // Answers 20 ms apart would look held; questions that far apart say
+    // nothing about holding.
+    @Test("a pair asked 12 ms apart is not logged")
+    func lateNotLogged() async throws {
+        let rig = Self.rig(lead: .milliseconds(7))
+        async let outcome = rig.run()
+        await Self.askPair(rig, lead: .milliseconds(7), spacing: .milliseconds(12))
+
+        rig.terminal.type(Self.answer, readAt: .milliseconds(30))
+        rig.terminal.type(Self.answer, readAt: .milliseconds(50))
+        rig.terminal.type(ShowRig.quitKeys(.kitty))
+
+        #expect(await outcome == ShowRig.quit)
+        let summary = try #require(rig.timingLog.summaries.last)
+        #expect(summary.roundTrip.samples == 1)
+        #expect(!summary.line.contains("answer pair gaps"))
+    }
+
+    @Test("a pair asked 11 ms apart is logged")
+    func elevenLogged() async throws {
+        let rig = Self.rig(lead: .milliseconds(7))
+        async let outcome = rig.run()
+        await Self.askPair(rig, lead: .milliseconds(7), spacing: .milliseconds(11))
+
+        rig.terminal.type(Self.answer, readAt: .milliseconds(30))
+        rig.terminal.type(Self.answer, readAt: .milliseconds(50))
+        rig.terminal.type(ShowRig.quitKeys(.kitty))
+
+        #expect(await outcome == ShowRig.quit)
+        let summary = try #require(rig.timingLog.summaries.last)
+        #expect(summary.pairGaps.samples == 1)
+        #expect(summary.pairGaps.max == .milliseconds(20))
     }
 }

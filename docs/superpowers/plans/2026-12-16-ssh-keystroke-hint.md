@@ -472,12 +472,11 @@ Branch `feat/key-hold-hint`, from `main` after Part 1 and pull request
   - `struct KeyHold`:
     - Constants: `heldFrom = .milliseconds(16)`,
       `heldBelow = .milliseconds(25)`, `passedWithin = .milliseconds(4)`,
-      `lateQuestions = .milliseconds(12)`,
       `oneRead: PairClass = .noEvidence`, `toShow = 8`, `toHide = 4`.
     - `static func classify(_ gap: PairGap) -> PairClass` tests, in
       this order:
       1. answers zero → `oneRead`;
-      2. questions ≥ `lateQuestions` → `.noEvidence`;
+      2. questions ≥ `PairGap.lateQuestions` (Part 1) → `.noEvidence`;
       3. |answers − questions| ≤ `passedWithin` → `.passed`;
       4. `heldFrom` ≤ answers < `heldBelow` → `.held`;
       5. anything else → `.noEvidence`.
