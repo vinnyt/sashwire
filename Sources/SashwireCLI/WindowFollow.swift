@@ -45,10 +45,10 @@ enum WindowFollow {
         notice(closed: name(of: closed), showing: name(of: shown))
     }
 
-    /// The window to follow `closed` to in `apps`: the first window of its
-    /// app, by pid, whose id wasn't among the app's windows when the show
-    /// started. Nil when there is none yet, the app missing from `apps`
-    /// included.
+    /// The window to follow `closed` to in `apps`: the first window on
+    /// screen of its app, by pid, whose id wasn't among the app's windows
+    /// when the show started. Nil when there is none yet, the app missing
+    /// from `apps` included.
     static func newWindow(after closed: ResolvedWindow, in apps: [AppEntry]) -> ResolvedWindow? {
         guard let app = apps.first(where: { $0.pid == closed.app.pid }) else {
             return nil
