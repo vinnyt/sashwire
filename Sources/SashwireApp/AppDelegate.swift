@@ -275,9 +275,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         return SparkleUpdates(installer: installer, prompts: updatePrompts, wait: wait)
     }
 
-    // The macOS adapters every session uses.
+    // The macOS adapters every session uses. One Accessibility adapter
+    // reads where windows off screen are and brings them here.
     private func dependencies(registry: ShareRegistry) -> SessionDependencies {
-        SessionDependencies(
+        let places = AXWindowPlaces()
+        return SessionDependencies(
             catalog: ScreenCaptureCatalog(),
             reader: SCWindowReader(scales: screenScales),
             resizer: AXWindowResizer(),
@@ -299,7 +301,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 clock: SystemInputClock()),
             launching: LaunchDependencies(
                 scanner: FolderAppScanner(), launcher: WorkspaceAppLauncher()),
-            places: AXWindowPlaces())
+            places: places,
+            bringing: places)
     }
 
     // The macOS adapters setup uses, and `installer` for its command-line

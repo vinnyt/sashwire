@@ -13,6 +13,10 @@ struct ActiveShare: Sendable {
     let id: UInt64
 
     let windowID: UInt32
+
+    // The process ID of the window's app.
+    let appPID: Int32
+
     let stream: any CaptureStream
     let sink: FrameSink
 
@@ -28,6 +32,9 @@ struct ActiveShare: Sendable {
     // Fits the window to the pane, and puts it back.
     let fitter: WindowFitter
 
+    // Sends the window back where the show brought it from (`WindowBringer`).
+    let bringer: WindowBringer
+
     // The pane the CLI shows the window in.
     var pane: PixelSize
 
@@ -37,8 +44,11 @@ struct ActiveShare: Sendable {
     // Ends fitting the window to the pane first, so nothing fits it while
     // the share stops. Then releases every key and button the share's
     // input holds, stops the tasks and the capture, puts the window back
-    // as it was before it was fitted, removes the registry entry and logs
-    // it. Only whoever took the share from `SessionState` calls this.
+    // as it was before it was fitted, then where the show brought it from,
+    // as the share leaves `BroughtWindows`: to the Dock, or its app
+    // hidden, once no other share needs it here. Last it removes the
+    // registry entry and logs it. Only whoever took the share from
+    // `SessionState` calls this.
     func stop(registry: ShareRegistry, log: any SessionLog) async {
         await fitter.end()
         await input.stop()
@@ -47,6 +57,7 @@ struct ActiveShare: Sendable {
         }
         await stream.stop()
         await fitter.restore()
+        await bringer.leave(FocusTarget(pid: appPID, windowID: windowID))
         await registry.remove(id)
         log.record(.stoppedSharing(windowID: windowID))
     }

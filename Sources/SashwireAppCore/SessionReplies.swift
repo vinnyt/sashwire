@@ -53,6 +53,13 @@ enum SessionReplies {
     static let notBroughtHere = ErrorReply(
         code: .internal, message: "The window didn't come onto the Mac's screen.")
 
+    // A show of a window that isn't on the Mac's screen didn't say the
+    // person agreed to bring it here, so nothing changed. Picking it again
+    // in the CLI asks first.
+    static let notAgreed = ErrorReply(
+        code: .internal,
+        message: "The window isn't on the Mac's screen. Pick it again to bring it here.")
+
     // A launch named no listable bundle in the app's own scan.
     static let noSuchApp = ErrorReply(
         code: .noSuchApp, message: "No app with that identifier is installed.")

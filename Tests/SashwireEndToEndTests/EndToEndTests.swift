@@ -190,7 +190,8 @@ struct EndToEndRig {
                 poster: poster, focus: focus, sleeper: FakePollSleeper(.immediate),
                 clock: FakeInputClock()),
             launching: LaunchDependencies(scanner: FakeAppScanner(bundles), launcher: launcher),
-            places: FakePlaces()
+            places: FakePlaces(),
+            bringing: FakeBringing()
         )
         transport = PairTransport(
             userID: Self.userID, verifier: FakeVerifier(.facts(peer)),
