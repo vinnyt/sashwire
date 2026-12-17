@@ -45,8 +45,11 @@ struct FrameDraw: Equatable, Sendable {
 /// for its lead and between its questions, hold nothing: a frame then is
 /// written at once, and one whose write begins between the questions
 /// spoils the pair. Every other terminal write waits for `idle()` first,
-/// so its escapes never land in the middle of a frame's. One caller at a
-/// time: the show's loop.
+/// so its escapes never land in the middle of a frame's. A pair still
+/// waiting can ask once `idle()` returns, so a write no question may
+/// follow, as the cleanup's device-attributes query, calls `stopAsking()`
+/// first. Only the show's loop calls in, one call at a time; a pair's
+/// own task asks its questions alongside.
 actor FrameOutput {
     // When a question's write began, and how many frames' writes had
     // begun by then.
@@ -152,10 +155,13 @@ actor FrameOutput {
 
     /// Cancels the pair still waiting for its lead or its spacing, if
     /// any: it asks nothing more. A question already queued is still
-    /// written.
-    func stopAsking() {
+    /// written. Returns the pair, for a test to wait for it to end; this
+    /// doesn't wait, as the pair can wait behind a write that never ends.
+    @discardableResult
+    func stopAsking() -> Task<Void, Never>? {
+        defer { pair = nil }
         pair?.cancel()
-        pair = nil
+        return pair
     }
 
     /// The questions whose writes began since the last call, oldest
@@ -262,7 +268,8 @@ actor FrameOutput {
     }
 
     /// Returns once no frame or question is being written, or waits to
-    /// be.
+    /// be. Not for good: a pair still waiting can ask right after, unless
+    /// `stopAsking()` came first.
     func idle() async {
         while let writing {
             idleWaiters += 1

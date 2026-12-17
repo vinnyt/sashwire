@@ -10,16 +10,18 @@ import Testing
 @Suite("Frame output: question pairs", .timeLimit(.minutes(1)))
 struct FrameOutputPairTests {
     // An output to a terminal whose writes succeed, on a stopwatch the
-    // test moves, whose pairs wait on a timer the test steps.
+    // test moves, whose pairs wait on `timer`: by default one the test
+    // steps.
     private struct Rig {
         let terminal = FakeTerminal(
             .size(TerminalWindowSize(rows: 24, columns: 80, pixelWidth: 800, pixelHeight: 480)))
         let stopwatch = FakeStopwatch()
-        let timer = FakeSleeper(.stepped)
+        let timer: FakeSleeper
         let inbox: ShowInbox
         let output: FrameOutput
 
-        init() {
+        init(timer: FakeSleeper = FakeSleeper(.stepped)) {
+            self.timer = timer
             inbox = ShowInbox(stopwatch: stopwatch)
             output = FrameOutput(terminal: terminal, stopwatch: stopwatch, timer: timer)
         }
@@ -42,6 +44,26 @@ struct FrameOutputPairTests {
         func askedParts() async -> [PairPart] {
             await output.takeAsked().map(\.part)
         }
+
+        // What a waiting `next()` takes when a frame is posted, then a
+        // key: the frame, unless frames are held.
+        func nextAfterFrame() async -> ShowEvent? {
+            let next = Task { await inbox.next() }
+            while await !inbox.hasWaiter {
+                await Task.yield()
+            }
+            await inbox.post(FrameOutputPairTests.frame)
+            await inbox.post(.input(Data("a".utf8)))
+            return await next.value
+        }
+    }
+
+    // A rig whose pairs wait at a gate until cancelled; then a wait ends
+    // as if its timer had just fired, and the pair goes on: the race when
+    // `stopAsking()` or a new pair cancels it.
+    private static func firingRig() -> (rig: Rig, gate: Gate) {
+        let gate = Gate(.held, onCancel: .passes)
+        return (Rig(timer: FakeSleeper(.held(gate))), gate)
     }
 
     // The status question: CSI 5 n.
@@ -49,6 +71,12 @@ struct FrameOutputPairTests {
 
     // Some bytes that draw a frame.
     private static let drawing = Data("frame bytes".utf8)
+
+    // A frame of window 42 reaching the inbox.
+    private static let frame = ShowEvent.frame(
+        Frame(
+            windowID: 42, sequence: 1, width: 1, height: 1, bytesPerRow: 4, dirtyRects: [],
+            pixels: Data(count: 4)))
 
     @Test("question 2 goes the spacing after question 1's write began")
     func spacing() async {
@@ -137,17 +165,50 @@ struct FrameOutputPairTests {
         #expect(rig.terminal.written == Array(repeating: Self.question, count: questions))
     }
 
+    // Uncancelled, the old pair's question 2 would follow the new pair's
+    // question 1 and be timed against it. The gate counts the cancel.
     @Test("a new pair cancels one still waiting")
     func newPairCancels() async {
-        let rig = Rig()
+        let (rig, gate) = Self.firingRig()
         await rig.askPair(lead: .zero)
-        await rig.timer.waitForPark()
+        await gate.waitForArrivals(1)
 
         await rig.askPair(lead: .zero)
+        await gate.waitForCancellations(1)
         await rig.terminal.waitForWrites(2)
 
         #expect(rig.terminal.written == [Self.question, Self.question])
         #expect(await rig.askedParts() == [.first, .first])
         await rig.output.stopAsking()
+    }
+
+    // The stopped pair is waited for, so nothing it does comes after the
+    // checks; a frame coming out shows it let go of its hold.
+    @Test("a pair stopped after its lead timer fires asks nothing")
+    func stoppedAfterLead() async {
+        let (rig, gate) = Self.firingRig()
+        await rig.askPair(lead: .milliseconds(7))
+        await gate.waitForArrivals(1)
+
+        let pair = await rig.output.stopAsking()
+        await pair?.value
+        await rig.output.idle()
+
+        #expect(rig.terminal.written.isEmpty)
+        #expect(await rig.nextAfterFrame() == Self.frame)
+    }
+
+    @Test("a pair stopped after its spacing timer fires asks nothing")
+    func stoppedAfterSpacing() async {
+        let (rig, gate) = Self.firingRig()
+        await rig.askPair(lead: .zero)
+        await gate.waitForArrivals(1)
+
+        let pair = await rig.output.stopAsking()
+        await pair?.value
+        await rig.output.idle()
+
+        #expect(rig.terminal.written == [Self.question])
+        #expect(await rig.nextAfterFrame() == Self.frame)
     }
 }
