@@ -21,6 +21,9 @@ struct ShowQuestionPairTests {
 
     private static let question = Data(TerminalControl.statusQuery.utf8)
 
+    // The terminal's answer to a status question.
+    private static let answer = "\u{1B}[0n"
+
     // A show whose pairs wait `lead`, then their spacing, on a timer the
     // test steps.
     private static func rig(lead: Duration) -> ShowRig {
@@ -104,5 +107,68 @@ struct ShowQuestionPairTests {
         #expect(pair.last == Self.question)
         rig.terminal.type(ShowRig.quitKeys(.kitty))
         #expect(await outcome == ShowRig.quit)
+    }
+
+    // Runs a pair with the given lead through both questions' writes.
+    private static func askPair(_ rig: ShowRig, lead: Duration) async {
+        await Self.typeKey(rig)
+        rig.stopwatch.advance(by: lead)
+        rig.questionTimer.advance()
+        await rig.questionTimer.waitForPark()
+        rig.stopwatch.advance(by: .milliseconds(10))
+        rig.questionTimer.advance()
+        await rig.terminal.waitForWrites(Self.firstFrameWrite + 2)
+    }
+
+    @Test("a pair's gap is logged")
+    func gapLogged() async throws {
+        let rig = Self.rig(lead: .milliseconds(7))
+        async let outcome = rig.run()
+        await Self.askPair(rig, lead: .milliseconds(7))
+
+        rig.terminal.type(Self.answer, readAt: .milliseconds(30))
+        rig.terminal.type(Self.answer, readAt: .milliseconds(41))
+        rig.terminal.type(ShowRig.quitKeys(.kitty))
+
+        #expect(await outcome == ShowRig.quit)
+        let summary = try #require(rig.timingLog.summaries.last)
+        #expect(summary.roundTrip.max == .milliseconds(23))
+        #expect(summary.pairGaps.min == .milliseconds(11))
+        #expect(summary.pairGaps.max == .milliseconds(11))
+    }
+
+    @Test("one read holding both answers logs a zero gap")
+    func oneReadZeroGap() async throws {
+        let rig = Self.rig(lead: .milliseconds(7))
+        async let outcome = rig.run()
+        await Self.askPair(rig, lead: .milliseconds(7))
+
+        rig.terminal.type(Self.answer + Self.answer, readAt: .milliseconds(30))
+        rig.terminal.type(ShowRig.quitKeys(.kitty))
+
+        #expect(await outcome == ShowRig.quit)
+        let summary = try #require(rig.timingLog.summaries.last)
+        #expect(summary.pairGaps.samples == 1)
+        #expect(summary.pairGaps.max == .zero)
+    }
+
+    @Test("a spoiled pair logs its round trip and no gap")
+    func spoiledNoGap() async throws {
+        let rig = Self.rig(lead: .zero)
+        async let outcome = rig.run()
+        await Self.typeKey(rig)
+        rig.link.push(.frame(Loop.frame(2)))
+        await rig.terminal.waitForWrites(Self.firstFrameWrite + 2)
+        rig.questionTimer.advance()
+        await rig.terminal.waitForWrites(Self.firstFrameWrite + 3)
+
+        rig.terminal.type(Self.answer, readAt: .milliseconds(30))
+        rig.terminal.type(Self.answer, readAt: .milliseconds(41))
+        rig.terminal.type(ShowRig.quitKeys(.kitty))
+
+        #expect(await outcome == ShowRig.quit)
+        let summary = try #require(rig.timingLog.summaries.last)
+        #expect(summary.roundTrip.samples == 1)
+        #expect(summary.pairGaps.isEmpty)
     }
 }
