@@ -39,3 +39,22 @@ public protocol PlaceReading: Sendable {
     /// counts as `.unknown`.
     func minimisedStates(of targets: [FocusTarget]) async -> [UInt32: MinimisedState]
 }
+
+/// Brings a window here and sends it back: takes it out of the Dock and
+/// puts it back there, and unhides and hides its app. Writes only:
+/// `WindowBringer` decides what to change and when to send it back, and
+/// waits for the window to come. A false result, or an app or window that
+/// isn't found, is `.failed`.
+public protocol WindowBringing: Sendable {
+    /// Takes `target`'s window out of the Dock.
+    func unminimise(_ target: FocusTarget) async -> AXStep
+
+    /// Minimises `target`'s window to the Dock.
+    func minimise(_ target: FocusTarget) async -> AXStep
+
+    /// Unhides the app with process ID `pid`.
+    func unhide(pid: Int32) async -> AXStep
+
+    /// Hides the app with process ID `pid`.
+    func hide(pid: Int32) async -> AXStep
+}

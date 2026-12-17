@@ -48,6 +48,11 @@ enum SessionReplies {
     static let captureStopped = ErrorReply(
         code: .internal, message: "Capture stopped unexpectedly.")
 
+    // A window off screen didn't come onto the Mac's screen in time, or a
+    // step of bringing it there failed. What was changed was sent back.
+    static let notBroughtHere = ErrorReply(
+        code: .internal, message: "The window didn't come onto the Mac's screen.")
+
     // A launch named no listable bundle in the app's own scan.
     static let noSuchApp = ErrorReply(
         code: .noSuchApp, message: "No app with that identifier is installed.")

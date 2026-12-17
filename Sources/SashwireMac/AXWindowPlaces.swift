@@ -4,12 +4,15 @@ import SashwireAppCore
 
 /// Reads why a window off screen isn't on the Mac's screen: whether its
 /// app is hidden, from AppKit, and whether the window is minimised, from
-/// Accessibility. It only reads; `CatalogPlaces` decides where the window
-/// is. Accessibility calls run on a serial queue of their own, and each
-/// message waits at most `AXWindowFocus.messagingTimeout` for its app. A
-/// list reads each app's window list once (`minimisedStates(of:)`): a hung
-/// app fails that read after about one timeout, while a slow one costs
-/// that read's messages, a few for each of the app's windows.
+/// Accessibility. As `WindowBringing`, it also takes a window out of the
+/// Dock and puts it back, and unhides and hides its app. It only reads
+/// and writes; `CatalogPlaces` decides where the window is, and
+/// `WindowBringer` what to change. Accessibility calls run on a serial
+/// queue of their own, and each message waits at most
+/// `AXWindowFocus.messagingTimeout` for its app. A list reads each app's
+/// window list once (`minimisedStates(of:)`): a hung app fails that read
+/// after about one timeout, while a slow one costs that read's messages,
+/// a few for each of the app's windows.
 public struct AXWindowPlaces: PlaceReading {
     // One of an app's Accessibility windows, and what matches it to a
     // window server window.
@@ -128,5 +131,65 @@ public struct AXWindowPlaces: PlaceReading {
         }
 
         return isMinimised ? .minimised : .notMinimised
+    }
+}
+
+extension AXWindowPlaces: WindowBringing {
+    /// Takes `target`'s window out of the Dock, on the places queue. The
+    /// window is the one a raise picks (`AXElements.sharedWindow`).
+    public func unminimise(_ target: FocusTarget) async -> AXStep {
+        await AccessibilityQueue.run(on: AccessibilityQueue.places) {
+            Self.setMinimised(of: target, to: false as CFBoolean)
+        }
+    }
+
+    /// Minimises `target`'s window to the Dock, on the places queue. The
+    /// window is the one a raise picks (`AXElements.sharedWindow`).
+    public func minimise(_ target: FocusTarget) async -> AXStep {
+        await AccessibilityQueue.run(on: AccessibilityQueue.places) {
+            Self.setMinimised(of: target, to: true as CFBoolean)
+        }
+    }
+
+    /// Unhides the app with process ID `pid`, on the main actor, as AppKit
+    /// asks.
+    public func unhide(pid: Int32) async -> AXStep {
+        await Self.unhideApp(pid)
+    }
+
+    /// Hides the app with process ID `pid`, on the main actor, as AppKit
+    /// asks.
+    public func hide(pid: Int32) async -> AXStep {
+        await Self.hideApp(pid)
+    }
+
+    // Sets `target`'s window's minimised attribute to `value`; `.failed`
+    // when the window isn't found.
+    private static func setMinimised(of target: FocusTarget, to value: CFBoolean) -> AXStep {
+        guard let window = AXElements.sharedWindow(target)?.window else {
+            return .failed
+        }
+        return AXElements.step(
+            AXUIElementSetAttributeValue(window, kAXMinimizedAttribute as CFString, value))
+    }
+
+    // `.failed` when no app with process ID `pid` runs, or AppKit says it
+    // couldn't unhide it.
+    @MainActor
+    private static func unhideApp(_ pid: Int32) -> AXStep {
+        guard let app = NSRunningApplication(processIdentifier: pid), app.unhide() else {
+            return .failed
+        }
+        return .succeeded
+    }
+
+    // `.failed` when no app with process ID `pid` runs, or AppKit says it
+    // couldn't hide it.
+    @MainActor
+    private static func hideApp(_ pid: Int32) -> AXStep {
+        guard let app = NSRunningApplication(processIdentifier: pid), app.hide() else {
+            return .failed
+        }
+        return .succeeded
     }
 }
