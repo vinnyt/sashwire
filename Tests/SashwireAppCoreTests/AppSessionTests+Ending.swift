@@ -315,3 +315,26 @@ extension AppSessionTests {
         }
     }
 }
+
+extension AppSessionTests.Ending {
+    // The list leaves out an untitled window off screen, but it is still
+    // there: only the window's own checks decide that it went away.
+    @Test("a shared untitled window that goes to the Dock ends as gone away, not closed")
+    func trackerEndsAwayUntitled() async {
+        let untitled = AppCoreFixtures.window(id: 42, title: nil)
+        let rig = SessionRig(
+            [.show(SessionRig.pane)], then: .staysOpen,
+            catalog: FakeCatalog(sequence: [
+                [untitled], [AppCoreFixtures.window(id: 42, title: nil, place: .dock)],
+            ]),
+            reader: [.window(SessionRig.start), .window(nil)],
+            sleeper: FakePollSleeper(.immediate))
+        async let served: Void = rig.session.run()
+
+        await rig.connection.waitForSent { $0.count == 2 }
+
+        #expect(rig.connection.sent.last == .error(Self.leftScreen.keyed(.window(42))))
+        rig.connection.hangUp()
+        await served
+    }
+}

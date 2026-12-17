@@ -129,7 +129,7 @@ public enum CatalogFilter {
     static func isCandidate(_ window: CatalogWindow, excludingBundleID ownBundleID: String)
         -> Bool
     {
-        guard window.layer == normalLayer, window.bundleID != ownBundleID,
+        guard isOrdinary(window, excludingBundleID: ownBundleID),
             listedSize(of: window.frame) != nil
         else {
             return false
@@ -154,6 +154,14 @@ public enum CatalogFilter {
     // Space.
     private static func isListedPlace(_ place: WindowPlace?) -> Bool {
         place != .otherSpace
+    }
+
+    // Whether `window` is an ordinary window (layer 0) of an app other
+    // than Sashwire, whatever its title, size or place.
+    static func isOrdinary(_ window: CatalogWindow, excludingBundleID ownBundleID: String)
+        -> Bool
+    {
+        window.layer == normalLayer && window.bundleID != ownBundleID
     }
 
     // The entry `window` is listed with, place included, or nil when it

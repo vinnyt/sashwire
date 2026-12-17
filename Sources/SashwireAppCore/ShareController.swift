@@ -365,15 +365,19 @@ extension ShareController {
 extension ShareController {
     // Whether window `windowID`, which can't be read on screen, is still
     // there but off screen (the Dock, a hidden app, another Space): the
-    // catalog lists it with a place. One the catalog has on screen, one it
-    // doesn't have, or a catalog that fails, counts as closed.
+    // catalog has it, an ordinary window of another app, with a place,
+    // whatever its title or size, so an untitled window counts too. One
+    // the catalog has on screen, one it doesn't have, or a catalog that
+    // fails, counts as closed.
     private func isAway(_ windowID: UInt32) async -> Bool {
         guard let catalog = try? await dependencies.catalog.windows() else {
             return false
         }
 
-        let found = CatalogFilter.candidate(
-            windowID, in: catalog, excludingBundleID: dependencies.ownBundleID)
+        let found = catalog.first { window in
+            window.id == windowID
+                && CatalogFilter.isOrdinary(window, excludingBundleID: dependencies.ownBundleID)
+        }
         return found?.place != nil
     }
 }
