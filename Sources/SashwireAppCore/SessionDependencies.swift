@@ -46,6 +46,9 @@ public struct SessionDependencies: Sendable {
     /// What the session lists and launches installed apps with.
     public let launching: LaunchDependencies
 
+    /// Reads why a window off screen isn't on screen, for the list.
+    public let places: any PlaceReading
+
     /// The places for refused peers held open, shared by every session.
     public let heldRefusals: HeldRefusals
 
@@ -70,6 +73,7 @@ public struct SessionDependencies: Sendable {
         sleeper: any PollSleeper,
         input: InputDependencies,
         launching: LaunchDependencies,
+        places: any PlaceReading,
         heldRefusals: HeldRefusals = HeldRefusals()
     ) {
         self.catalog = catalog
@@ -86,6 +90,7 @@ public struct SessionDependencies: Sendable {
         self.sleeper = sleeper
         self.input = input
         self.launching = launching
+        self.places = places
         self.heldRefusals = heldRefusals
     }
 }

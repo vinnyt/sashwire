@@ -42,6 +42,7 @@ struct SessionRig {
     let settings: FakeSettings
     let scanner: FakeAppScanner
     let launcher: FakeLauncher
+    let places: FakePlaces
     let dependencies: SessionDependencies
     let session: AppSession
     private let verifier: FakeVerifier.Answer
@@ -53,8 +54,9 @@ struct SessionRig {
     // place, as for several windows. Rigs may share `log`, as the app's
     // sessions share one. The session reads remote viewing from `sharing`,
     // as the app's sessions read the menu's switch, when a test passes
-    // one, and from `settings` otherwise. Rigs may share `heldRefusals`,
-    // as the app's sessions share one.
+    // one, and from `settings` otherwise. Every app is shown and every
+    // window off screen is not minimised unless `places` says. Rigs may
+    // share `heldRefusals`, as the app's sessions share one.
     init(
         _ messages: [Message] = [],
         then ending: FakeConnection.Ending = .hangsUp,
@@ -75,6 +77,7 @@ struct SessionRig {
         backdrops: FakeBackdrops = FakeBackdrops(),
         scanner: FakeAppScanner = FakeAppScanner([]),
         launcher: FakeLauncher = FakeLauncher(.fails),
+        places: FakePlaces = FakePlaces(),
         log: RecordingLog = RecordingLog(),
         heldRefusals: HeldRefusals = HeldRefusals()
     ) {
@@ -89,6 +92,7 @@ struct SessionRig {
         self.backdrops = backdrops
         self.scanner = scanner
         self.launcher = launcher
+        self.places = places
         permissions = FakePermissions(
             screenRecording: screenRecording, accessibility: accessibility)
         settings = FakeSettings(remoteViewing: remoteViewing)
@@ -113,6 +117,7 @@ struct SessionRig {
             sleeper: sleeper,
             input: input,
             launching: LaunchDependencies(scanner: scanner, launcher: launcher),
+            places: places,
             heldRefusals: heldRefusals
         )
         self.verifier = verifier

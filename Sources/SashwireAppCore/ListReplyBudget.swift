@@ -7,12 +7,12 @@ import SashwireCore
 //
 //     bytes = skeleton (every string empty) + each string's JSON bytes
 //
-// The skeleton always fits: 4,096 windows, each in its own app, take
-// about 0.5 MiB. Titles are cut first, all to the same cap, so titles
-// already shorter keep their length. Only if titles alone can't make room,
-// which takes dozens of apps with huge names, are app names and bundle IDs
-// cut the same way; `sashwire show` matches app names, and a normal name
-// is far below the cap.
+// The skeleton always fits: 4,096 windows, each in its own app and with
+// a place, take about 0.5 MiB. Titles are cut first, all to the same cap,
+// so titles already shorter keep their length. Only if titles alone can't
+// make room, which takes dozens of apps with huge names, are app names
+// and bundle IDs cut the same way; `sashwire show` matches app names, and
+// a normal name is far below the cap. Every cut keeps each window's place.
 //
 // The string sizes are estimated, so the guarantee doesn't rest on the
 // estimate: each result is encoded with the real `WireEncoder` first. If
@@ -128,21 +128,23 @@ extension CatalogFilter {
         return segments.reduce(0) { $0 + $1.count }
     }
 
-    // `app` with every title empty.
+    // `app` with every title empty; each window keeps its place.
     private static func withoutTitles(_ app: AppEntry) -> AppEntry {
         let windows = app.windows.map { window in
-            WindowEntry(id: window.id, title: "", width: window.width, height: window.height)
+            WindowEntry(
+                id: window.id, title: "", width: window.width, height: window.height,
+                place: window.place)
         }
         return AppEntry(pid: app.pid, bundleID: app.bundleID, name: app.name, windows: windows)
     }
 
-    // `app` with every string empty.
+    // `app` with every string empty; each window keeps its place.
     private static func emptied(_ app: AppEntry) -> AppEntry {
         AppEntry(pid: app.pid, bundleID: "", name: "", windows: withoutTitles(app).windows)
     }
 
     // `app` with its name and bundle ID cut to `nameCap` bytes, and its
-    // titles to `titleCap`, by `estimate`.
+    // titles to `titleCap`, by `estimate`; each window keeps its place.
     private static func cut(
         _ app: AppEntry,
         names nameCap: Int,
@@ -154,7 +156,8 @@ extension CatalogFilter {
                 id: window.id,
                 title: prefix(of: window.title, costing: titleCap, estimate),
                 width: window.width,
-                height: window.height
+                height: window.height,
+                place: window.place
             )
         }
         return AppEntry(

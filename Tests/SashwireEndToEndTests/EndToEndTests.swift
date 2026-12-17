@@ -116,7 +116,7 @@ struct EndToEndRig {
     // Safari's window 42, "GitHub", 1440 × 900 points at (100, 100).
     static let safari = CatalogWindow(
         id: 42, layer: 0, appPID: 100, bundleID: "com.apple.Safari", appName: "Safari",
-        title: "GitHub", frame: rect(100, 100, 1440, 900), isOnScreen: true)
+        title: "GitHub", frame: rect(100, 100, 1440, 900))
 
     // The main display: 1440 × 900 points at the origin, Retina.
     static let main = DisplayInfo(id: 1, frame: rect(0, 0, 1440, 900), scale: 2)
@@ -189,7 +189,8 @@ struct EndToEndRig {
             input: InputDependencies(
                 poster: poster, focus: focus, sleeper: FakePollSleeper(.immediate),
                 clock: FakeInputClock()),
-            launching: LaunchDependencies(scanner: FakeAppScanner(bundles), launcher: launcher)
+            launching: LaunchDependencies(scanner: FakeAppScanner(bundles), launcher: launcher),
+            places: FakePlaces()
         )
         transport = PairTransport(
             userID: Self.userID, verifier: FakeVerifier(.facts(peer)),

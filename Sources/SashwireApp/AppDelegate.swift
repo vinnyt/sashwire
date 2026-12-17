@@ -298,7 +298,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 poster: CGEventPoster(), focus: AXWindowFocus(), sleeper: ClockSleeper(),
                 clock: SystemInputClock()),
             launching: LaunchDependencies(
-                scanner: FolderAppScanner(), launcher: WorkspaceAppLauncher()))
+                scanner: FolderAppScanner(), launcher: WorkspaceAppLauncher()),
+            places: AXWindowPlaces())
     }
 
     // The macOS adapters setup uses, and `installer` for its command-line

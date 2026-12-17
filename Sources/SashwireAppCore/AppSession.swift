@@ -265,12 +265,15 @@ public final class AppSession: Sendable {
         return await request()
     }
 
-    // The window list, answering request `id`.
+    // The window list, answering request `id`, each window off screen
+    // with its place.
     private func listing(_ id: RequestID) async -> Message {
         do throws(CatalogError) {
-            let windows = try await dependencies.catalog.windows()
-            return .listReply(
-                id, CatalogFilter.apps(from: windows, excludingBundleID: dependencies.ownBundleID))
+            let own = dependencies.ownBundleID
+            let catalog = try await dependencies.catalog.windows()
+            let windows = await CatalogPlaces.placed(
+                catalog, excludingBundleID: own, reads: dependencies.places)
+            return .listReply(id, CatalogFilter.apps(from: windows, excludingBundleID: own))
         } catch {
             return .error(SessionReplies.listing(error).keyed(.request(id)))
         }
