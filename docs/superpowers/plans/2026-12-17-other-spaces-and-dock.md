@@ -14,9 +14,12 @@ a green suite.
   - The wire: an optional `place` on each listed window.
   - The app reads where off-screen windows are, in AppCore
     (`CatalogPlaces`), through a new Accessibility seam.
-  - The CLI tags those rows and asks before showing one.
-  - `SharePlanner` brings the window here, then waits up to 2 s for it
-    to come on screen (`WindowBringer`).
+  - The CLI tags those rows and asks before showing one. Only the ask's
+    confirmation sends the person's agreement (`PaneSize.bringHere`).
+  - `SharePlanner` refuses an off-screen window shown without that
+    agreement, before anything changes. With it, it brings the window
+    here, then waits up to 2 s for it to come on screen
+    (`WindowBringer`).
   - An app-wide record notes what each show changed (`BroughtWindows`),
     so the window's last share sends it back.
   - The Mac's menu notes where each window came from.
@@ -56,12 +59,22 @@ Conventions come from `AGENTS.md`, `docs/TESTING.md` and
     Task 4 does.
 - Expected in `Sources/SashwireCLI/WindowFollow.swift`: Task 3 and splits
   change the same line of `newWindow`.
+- Expected in `Sources/SashwireCLI/ShowFlow+Picker.swift`: Task 4 adds
+  a `.bringHere` case to the switch on the picker's outcome, where
+  splits adds `.leave` and rewords the `.show` case's comment. Keep
+  both.
+- Expected in `Sources/SashwireCLI/ShowFlow+Switch.swift`: Task 4 adds
+  `bringHere:` to `showWindow` and changes its `send(.show(pane))` line.
+  Splits rewords its doc, adds the same-window question before the
+  send, and changes the forwarder and title lines. Keep both. The
+  question's later show (`ShowFlow+SameWindow`) passes no agreement,
+  which is safe: a window another pane shows is on screen.
 - Both pull requests edit `README.md` and `docs/SECURITY-MODEL.md`, but
   in separate places. Task 9 deliberately adds no new known limit, since
   splits edits the last one.
-- Nothing else this plan touches is in splits: no `ShowFlow*` file, no
-  rig, and no file under `PickerText`, `ListText`, `TargetResolver`,
-  AppCore or SashwireMac.
+- Nothing else this plan touches is in splits: no other `ShowFlow*`
+  file, no rig, and no file under `PickerText`, `ListText`,
+  `TargetResolver`, AppCore or SashwireMac.
 
 ## Global Constraints
 
@@ -105,6 +118,9 @@ Conventions come from `AGENTS.md`, `docs/TESTING.md` and
 - Logs hold only `SessionEvent`s: fixed text and numbers.
 - Nothing changes on the Mac before every check of the show has passed:
   remote viewing, setup, the window listed, the pane's size.
+- The Mac's screen changes only for a show whose request says the person
+  agreed (`bringHere: .agreed`). The app enforces this; the CLI sends it
+  only from the ask's confirmation.
 
 **Wire**
 - `protocolVersion` stays **2**.
@@ -112,6 +128,9 @@ Conventions come from `AGENTS.md`, `docs/TESTING.md` and
   `"dock"`, `"hiddenApp"` or `"otherSpace"`.
 - The key is left out for a window on screen. A missing key means on
   screen.
+- `PaneSize`, the payload of `show` (and of `resize`, which ignores it),
+  may carry the key `bringHere` with the value `"agreed"`. It is left
+  out when nil; a missing key means not agreed.
 
 **Exact copy (verbatim)**
 
@@ -123,6 +142,7 @@ Conventions come from `AGENTS.md`, `docs/TESTING.md` and
 | Ask, other Space | `Switches the Mac's screen to another Space.` |
 | Ask suffix | ` Enter: show · Esc: back` |
 | Refusal: window didn't come | `The window didn't come onto the Mac's screen.` |
+| Refusal: shown without agreement | `The window isn't on the Mac's screen. Pick it again to bring it here.` |
 | Refusal: Mac didn't switch | `Turn on Mission Control's "switch to a Space with open windows" setting. The Mac may have switched Space.` |
 | Share end | `The window went to the Dock or another Space.` |
 | Menu notes | ` from the Dock`, ` from a hidden app`, ` from another Space` |
@@ -193,6 +213,12 @@ Conventions come from `AGENTS.md`, `docs/TESTING.md` and
   and no case may ever be removed.
 - Version skew is not a concern: the CLI is a link into the app bundle,
   so the two always match.
+- The agreement is `PaneSize.bringHere: BringHere?`, where
+  `enum BringHere: String { case agreed }`. A `Bool?` field is ruled
+  out: SwiftLint's `discouraged_optional_boolean` is on, and a plain
+  `Bool` would need hand-written decoding to default to false. The
+  optional enum keeps synthesized `Codable`, and existing `show` bytes
+  stay unchanged when it is nil.
 
 **Where windows are**
 - Where each window is gets decided in AppCore (`CatalogPlaces`), not in
@@ -221,10 +247,17 @@ Conventions come from `AGENTS.md`, `docs/TESTING.md` and
 **The CLI**
 - The ask lives in `WindowPicker`, in its `asking` state:
   - Enter on a tagged row, or a click on one, asks in the header.
-  - Enter again, or a click on the same row, shows the window.
+  - Enter again, or a click on the same row, shows the window with the
+    person's agreement: the picker's outcome is `.bringHere(window)`,
+    and only that outcome sends `bringHere: .agreed`.
   - Esc closes the ask.
   - Any other command closes it and acts as usual.
   - Esc back to a window that is now tagged asks too.
+- No other show path sends the agreement: Esc back, `sashwire show`,
+  the follow and launch all send `bringHere` nil. When the app refuses
+  such a show of an off-screen window, the CLI does what it does for
+  any refusal before the first frame: it opens the picker with the
+  message, where the row is tagged and Enter asks.
 - `sashwire show <id>` of a tagged window is refused
   (`CLIFailure.windowAway`).
 - `sashwire show <app>` takes the app's first window on screen.
@@ -239,10 +272,14 @@ Conventions come from `AGENTS.md`, `docs/TESTING.md` and
   first frame: it opens the picker, with Esc back to the window, and
   doesn't follow. So the CLI needs no change for it.
 
+**Closed by construction: Esc back before the list arrives.** Esc back
+to a window that just left the screen, pressed before the picker's first
+list arrives, still has the old on-screen place, so the CLI sends the
+show without asking. That show carries no agreement, so the app refuses
+it before changing anything (Task 6), and the picker opens where the row
+is tagged.
+
 **Accepted gaps (reported, not fixed)**
-- **Esc back before the list arrives.** Esc back to a window that just
-  left the screen, pressed before the picker's first list arrives, uses
-  the old on-screen place, so the window is shown without asking.
 - **The wait holds up the session.** A show runs inline in
   `AppSession`'s request loop, so the wait of up to 2 s delays that
   session's other requests, input to its other panes included.
@@ -265,30 +302,39 @@ Conventions come from `AGENTS.md`, `docs/TESTING.md` and
 
 ## Review Focus
 
-1. **The list refreshes during an ask.** The picker asks for the list
+1. **A show without the person's agreement,** such as Esc back pressed
+   before the list arrives, or any client that skips the ask. The Mac's
+   screen must not change, and the show must be refused with the
+   "Pick it again" text.
+   Tests: `AppSessionTests.BringHere.unagreedShowRefused` (Task 6);
+   `WindowPickerAskTests.escBackCarriesNoAgreement` and
+   `PickerFlowTests.Steps.escBackSendsNoAgreement` (Task 4).
+2. **The list refreshes during an ask.** The picker asks for the list
    every 2 s. The ask must stay on the same window, and Enter must never
    show a different window from the one asked about.
    Test: `WindowPickerAskTests.askSurvivesRelist` (Task 4).
-2. **Two shares of windows of one hidden app,** in two panes or two
+3. **Two shares of windows of one hidden app,** in two panes or two
    sessions. Ending one must not hide the app under the other; the app
    is hidden again only when the last ends.
    Test: `WindowBringerTests.hideWaitsForAppsLastShare` (Task 5).
-3. **Quitting during the 2 s wait,** in `sashwire` or the app. The window
+4. **Quitting during the 2 s wait,** in `sashwire` or the app. The window
    must still go back to the Dock.
    Test: `WindowBringerTests.cancelledWaitSendsBack` (Task 5).
-4. **Thousands of off-screen windows with long hostile titles.** The
+5. **Thousands of off-screen windows with long hostile titles.** The
    list must still fit one control message, and every cut must keep each
    window's place.
    Test: `CatalogFilterPlaceTests.placesSurviveCuts` (Task 2).
-5. **A tagged window whose title has tabs or line breaks.** In
+6. **A tagged window whose title has tabs or line breaks.** In
    `sashwire list` it must still be one line of four fields.
    Test: `ListTextTests.taggedLineStaysOneLine` (Task 3).
 
 ## File Structure
 
 **SashwireCore**
-- `Sources/SashwireCore/Wire/WindowPlace.swift` (new): the wire enum.
-- `Sources/SashwireCore/Wire/ControlPayloads.swift`: `WindowEntry.place`.
+- `Sources/SashwireCore/Wire/WindowPlace.swift` (new): the wire enums
+  `WindowPlace` and `BringHere`.
+- `Sources/SashwireCore/Wire/ControlPayloads.swift`: `WindowEntry.place`
+  and `PaneSize.bringHere`.
 
 **SashwireAppCore**
 - `CatalogFilter.swift`: `CatalogWindow.place`, the per-window rules
@@ -324,7 +370,9 @@ Conventions come from `AGENTS.md`, `docs/TESTING.md` and
 - `PlaceText.swift` (new): the tags and the ask notice.
 - `PickerPage.swift`: `PickerLine.tag`. `PickerText.swift`: draws the
   tag.
-- `WindowPicker.swift`: the tags and the ask.
+- `WindowPicker.swift`: the tags, the ask and `PickerOutcome.bringHere`.
+- `ShowFlow+Picker.swift` and `ShowFlow+Switch.swift`: the confirmed
+  show sends `bringHere: .agreed`.
 - `ListText.swift`: the fourth field.
 - `TargetResolver.swift` and `CLIFailure.swift`: `sashwire show`.
 - `WindowFollow.swift`: skips tagged windows.
@@ -341,11 +389,12 @@ Conventions come from `AGENTS.md`, `docs/TESTING.md` and
 
 ## Part 1: the Dock and hidden apps
 
-### Task 1: A window's place on the wire
+### Task 1: A window's place and the person's agreement on the wire
 
 **Files:**
 - Create: `Sources/SashwireCore/Wire/WindowPlace.swift`
-- Modify: `Sources/SashwireCore/Wire/ControlPayloads.swift` (`WindowEntry`),
+- Modify: `Sources/SashwireCore/Wire/ControlPayloads.swift` (`WindowEntry`,
+  `PaneSize`),
   `docs/superpowers/specs/2026-11-30-casement-design.md` (Wire format)
 - Test: Create `Tests/SashwireCoreTests/Wire/WindowPlaceMessageTests.swift`
 
@@ -358,6 +407,13 @@ Conventions come from `AGENTS.md`, `docs/TESTING.md` and
   - `WindowEntry.place: WindowPlace?`: nil means on screen.
   - `WindowEntry.init(id: UInt32, title: String, width: UInt32, height: UInt32, place: WindowPlace? = nil)`.
     Every existing call compiles unchanged.
+  - `public enum BringHere: String, Codable, Equatable, Sendable { case agreed }`,
+    in `WindowPlace.swift`. Its doc: the person agreed, in the pane's
+    ask, that the show may bring the window onto the Mac's screen.
+  - `PaneSize.bringHere: BringHere?`: nil means not agreed.
+  - `PaneSize.init(windowID: UInt32, pixelWidth: UInt32, pixelHeight: UInt32, bringHere: BringHere? = nil)`.
+    Every existing call compiles unchanged. `resize` carries the same
+    payload, and its `bringHere` means nothing.
 
 - [ ] **Step 1: Write the failing tests**
 
@@ -398,16 +454,41 @@ struct WindowPlaceMessageTests {
             #"{"apps":[{"bundleID":"com.apple.Notes","name":"Notes","pid":200,"windows":[{"height":600,"id":7,"place":"stage","title":"Groceries","width":800}]}],"requestID":1}"#.utf8)),
             .listReply)
     }
+
+    @Test("a show's agreement round-trips, and a show without it has no key")
+    func agreementOnTheWire() throws {
+        let agreed = PaneSize(windowID: 7, pixelWidth: 800, pixelHeight: 460, bringHere: .agreed)
+        try expectRoundTrip(.show(agreed))
+        let body = String(decoding: try unvalidatedBody(.show(agreed)), as: UTF8.self)
+        #expect(body == #"{"bringHere":"agreed","pixelHeight":460,"pixelWidth":800,"windowID":7}"#)
+        let plain = PaneSize(windowID: 7, pixelWidth: 800, pixelHeight: 460)
+        #expect(String(decoding: try unvalidatedBody(.show(plain)), as: UTF8.self)
+            == #"{"pixelHeight":460,"pixelWidth":800,"windowID":7}"#)
+    }
+
+    @Test("a show without the key, as a CLI before this change sends it, isn't agreed")
+    func absentAgreement() throws {
+        var decoder = try decoderAfterHello()
+        decoder.append(framed(type: .show, body: Data(#"{"pixelHeight":460,"pixelWidth":800,"windowID":7}"#.utf8)))
+        #expect(try decoder.next() == .show(PaneSize(windowID: 7, pixelWidth: 800, pixelHeight: 460)))
+    }
+
+    @Test("an agreement this side doesn't know makes the show malformed")
+    func unknownAgreement() throws {
+        try expectMalformed(framed(type: .show, body: Data(
+            #"{"bringHere":"maybe","pixelHeight":460,"pixelWidth":800,"windowID":7}"#.utf8)), .show)
+    }
 }
 ```
 
 - [ ] **Step 2: Run `WindowPlaceMessageTests`.** Expected: compile errors
-  for `WindowPlace` and for `place:`.
+  for `WindowPlace`, `BringHere`, `place:` and `bringHere:`.
 
 - [ ] **Step 3: Implement**
   - Add the enum to `WindowPlace.swift`.
-  - Add `place` to `WindowEntry`. Synthesized coding leaves the key out
-    when it is nil, and `validate(in:)` doesn't change.
+  - Add `place` to `WindowEntry` and `bringHere` to `PaneSize`.
+    Synthesized coding leaves each key out when it is nil, and no
+    `validate` changes.
   - Write a doc comment for each case:
     - `dock`: minimised to the Dock;
     - `hiddenApp`: its app is hidden;
@@ -417,7 +498,10 @@ struct WindowPlaceMessageTests {
     window entry in `listReply` and `launchReply` may carry `place`
     (`"dock"`, `"hiddenApp"` or `"otherSpace"`), left out for a window on
     screen; a peer that doesn't know the key ignores it, and an unknown
-    value is malformed. It needs no version change."
+    value is malformed. It needs no version change." Then: "`show`'s
+    pane may carry `bringHere` (`"agreed"`), left out unless the person
+    agreed in the pane to bring an off-screen window onto the Mac's
+    screen; the app brings none without it."
 
 - [ ] **Step 4: Run `WindowPlaceMessageTests`, then `SashwireCoreTests`.**
   Expected: PASS.
@@ -428,7 +512,7 @@ struct WindowPlaceMessageTests {
 ```bash
 scripts/test.sh > .superpowers/task1.log 2>&1; tail -5 .superpowers/task1.log
 git add Sources/SashwireCore Tests/SashwireCoreTests docs/superpowers/specs/2026-11-30-casement-design.md
-git commit -S -m "feat: add a window's place to the list wire" -m "<body, wrapped at 72>" \
+git commit -S -m "feat: add place and agreement to the wire" -m "<body, wrapped at 72>" \
   -m "Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
 ```
 
@@ -543,7 +627,7 @@ and `encodedBytes(_:)` as in `CatalogFilterTests`.
 // ids = apps(catalog).flatMap(\.windows).map(\.id)
 // ids.count == WireLimits.maxListWindows; Array(ids.prefix(2)) == [5000, 1]; ids.last == 4095
 
-// Review Focus 4.
+// Review Focus 5.
 @Test("every cut keeps each window's place, and the worst case still fits")
 func placesSurviveCuts() throws
 // apps = (1...4096).map { AppEntry(pid: Int32($0), bundleID: hostile, name: hostile,
@@ -715,7 +799,7 @@ left out in Part 2.
 // ListText.render([AppFixtures.notes(7, "Groceries", at: .dock)]) == "7\tNotes\tGroceries\tin Dock\n"
 // ListText.render([AppFixtures.safari]) == "42\tSafari\tGitHub\n"
 
-// Review Focus 5.
+// Review Focus 6.
 @Test("a tagged line stays one line of four fields whatever its title holds")
 func taggedLineStaysOneLine()
 // title "a\tb\nc\r"; text = ListText.render([AppFixtures.notes(7, title, at: .otherSpace)])
@@ -768,7 +852,9 @@ func taggedLineStaysOneLine()
 
 **Files:**
 - Modify: `Sources/SashwireCLI/WindowPicker.swift`,
-  `Sources/SashwireCLI/PlaceText.swift`
+  `Sources/SashwireCLI/PlaceText.swift`,
+  `Sources/SashwireCLI/ShowFlow+Picker.swift` (`windowCommand`),
+  `Sources/SashwireCLI/ShowFlow+Switch.swift` (`showWindow`)
 - Create: `Tests/SashwireCLITests/WindowPickerAskTests.swift`
 - Modify (tests): `Tests/SashwireCLITests/PickerFlowTests+Steps.swift`
 
@@ -776,7 +862,8 @@ func taggedLineStaysOneLine()
 - Consumes:
   - Task 3's `PlaceText`, `AppFixtures.notes(_:_:at:)` and
     `AppFixtures.window(_:_:at:)`;
-  - `PickerNotice(text:suffix:)`.
+  - `PickerNotice(text:suffix:)`;
+  - Task 1's `BringHere` and `PaneSize.bringHere: BringHere?`.
 - Produces:
   - **`PlaceText`**
     - `static let askKeys = " Enter: show · Esc: back"`.
@@ -796,12 +883,15 @@ func taggedLineStaysOneLine()
       unchanged.
     - `private mutating func asked(_ outcome: PickerOutcome, of command: PickerCommand, open: ResolvedWindow?) -> PickerOutcome`
       behaves as follows, in order:
-      1. With an ask open, `.choose` gives `.show(open)` and `.back`
+      1. With an ask open, `.choose` gives `.bringHere(open)` and `.back`
          gives `.redraw`.
-      2. Otherwise, a `.show(window)` whose window has a place and isn't
-         `open` (compared by window id) sets `asking = window` and gives
-         `.redraw`.
-      3. Any other outcome passes through.
+      2. Otherwise, a `.show(window)` whose window has a place gives
+         `.bringHere(window)` if it is `open` (compared by window id:
+         the click on the asked row), and otherwise sets
+         `asking = window` and gives `.redraw`.
+      3. Any other outcome passes through. So Esc back to a window whose
+         listed place is still on screen gives `.show`, never
+         `.bringHere`.
   - **Other `WindowPicker` changes**
     - `page(terminalRows:)` puts
       `asking.flatMap { $0.window.place.map(PlaceText.ask) } ?? notice`
@@ -809,7 +899,23 @@ func taggedLineStaysOneLine()
     - `listed(_:)` relists `asking` by id. The ask closes when the
       window is gone or no longer has a place.
     - `refused(_:)` and `note(_:)` close the ask.
-  - `PickerOutcome` doesn't change, and no `ShowFlow` file changes.
+  - **`PickerOutcome`** gains `case bringHere(ResolvedWindow)`, doc:
+    "Shows the window the person agreed, in the ask, to bring onto the
+    Mac's screen". Only `asked` returns it.
+  - **`ShowFlow.showWindow(_:origin:followNotice:bringHere:_:)`** gains
+    `bringHere: BringHere? = nil`, before `state`. It sends
+    `.show(PaneSize(windowID: pane.windowID, pixelWidth: pane.pixelWidth, pixelHeight: pane.pixelHeight, bringHere: bringHere))`.
+    `ShownWindow.pane` keeps the pane without it, so the resize check
+    in `ShowFlow+Loop` (`pane != shown.pane`) is unchanged and no
+    resize carries it.
+  - **`windowCommand`** (`ShowFlow+Picker`) handles `.bringHere(window)`
+    as `.show(window)`, but calls
+    `showWindow(window, origin: .picker, bringHere: .agreed, &state)`.
+  - No other caller passes `bringHere`: `startSession` (`sashwire show`
+    and launch), the follow, and Esc back (a `.show` outcome) all send
+    it nil. Where the app refuses such a show, the CLI already reopens
+    the picker with the refusal (`handleServerError`); nothing changes
+    there.
 
 - [ ] **Step 1: Write the failing tests**
 
@@ -825,8 +931,8 @@ The fixtures:
 @Test("Enter on a tagged row asks in the header and shows nothing")
 // handle(.choose) == .redraw; page(terminalRows: rows).notice == PlaceText.ask(.dock)
 
-@Test("Enter again shows the asked window")
-// .choose, .choose → .show(ResolvedWindow(app: docked, window: docked.windows[0]))
+@Test("Enter again shows the asked window, with the person's agreement")
+// .choose, .choose → .bringHere(ResolvedWindow(app: docked, window: docked.windows[0]))
 
 @Test("Esc closes the ask and shows nothing; the next Enter asks again")
 // .choose; handle(.back) == .redraw; page().notice == nil; handle(.choose) == .redraw
@@ -836,7 +942,7 @@ The fixtures:
 
 @Test("a click on the asked row shows it; a click on another row closes the ask")
 // Rows: 0 header, 1 filter, 2 Safari, 3 Notes. .move(1), .choose (asks for 7)
-// handle(.click(row: 3)) == .show(window 7)
+// handle(.click(row: 3)) == .bringHere(window 7)
 // .choose (asks again); handle(.click(row: 2)) == .show(Safari's window); asking == nil
 
 @Test("a row on screen shows at once")
@@ -845,13 +951,20 @@ The fixtures:
 @Test("Esc back to a window now in the Dock asks first, then Enter shows it")
 // picker.returnWindow = ResolvedWindow(app: AppFixtures.notes(7, "Groceries"), window: …)
 // picker.listed(listing)  // relists it with place .dock
-// handle(.back) == .redraw; notice == PlaceText.ask(.dock); handle(.choose) == .show(relisted)
+// handle(.back) == .redraw; notice == PlaceText.ask(.dock); handle(.choose) == .bringHere(relisted)
 
 // Review Focus 1.
+@Test("Esc back before the list arrives shows without agreement; only the ask's confirmation agrees")
+func escBackCarriesNoAgreement()
+// returnWindow = ResolvedWindow(app: AppFixtures.notes(7, "Groceries"), window: …); no list yet
+// handle(.back) == .show(returnWindow)  // not .bringHere: the app decides
+// picker.listed(listing); .move(1); handle(.choose) == .redraw; handle(.choose) == .bringHere(window 7)
+
+// Review Focus 2.
 @Test("a list arriving during the ask keeps it on the same window")
 func askSurvivesRelist()
 // .choose (asks for 7); picker.listed([AppFixtures.notes(9, "New", at: .dock), AppFixtures.safari, docked])
-// handle(.choose) == .show(window 7)
+// handle(.choose) == .bringHere(window 7)
 
 @Test("the ask ends when its window leaves the list or comes on screen")
 // .choose; listed([AppFixtures.safari]) → page().notice == nil
@@ -865,11 +978,12 @@ func askSurvivesRelist()
 // CellWidth.of(text + suffix) <= 80
 ```
 
-Add this test to `PickerFlowTests+Steps.swift`:
+Add these tests to `PickerFlowTests+Steps.swift`:
 
 ```swift
-// The spec's "Asking": nothing is sent before the second Enter.
-@Test("Enter on a row in the Dock asks first; only the second Enter shows it")
+// The spec's "Asking": nothing is sent before the second Enter, and
+// only that show says the person agreed.
+@Test("Enter on a row in the Dock asks first; only the second Enter shows it, agreed")
 func askBeforeShow() async throws
 // fake = FakeLink([], then: .staysOpen); (flow, start) = Rig.steps(over: fake); var state = start
 // try await flow.enterWindowList(&state)
@@ -878,10 +992,20 @@ func askBeforeShow() async throws
 // state.shown == nil; state.picker.asking?.window.id == 7
 // try await flow.read(Data("\r".utf8), &state)
 // await fake.waitForSent { $0.contains { if case .show(let pane) = $0 { pane.windowID == 7 } else { false } } }
+// the sent show's pane == PaneSize(windowID: 7, …, bringHere: .agreed); state.shown?.pane?.bringHere == nil
+
+// Review Focus 1.
+@Test("Esc back before the list arrives sends its show without agreement")
+func escBackSendsNoAgreement() async throws
+// As `WindowHintTests.Return.escapeBackRecounts`: PickerRig.steps(over: fake, in: terminal),
+// kitty modes and keys; showWindow(ShowRig.window, origin: .picker); lastFrame set;
+// pickAnother(&state); no list answer; read(PickerSwitchTests.kittyEscape)
+// await fake.waitForSent { two .show messages }; both have bringHere == nil
 ```
 
 - [ ] **Step 2: Run `WindowPickerAskTests` and `PickerFlowTests`.**
-  Expected: compile errors for `asking` and `PlaceText.ask`.
+  Expected: compile errors for `asking`, `PlaceText.ask` and
+  `.bringHere`.
 
 - [ ] **Step 3: Implement per Interfaces.**
   - The ask texts are fixed in Global Constraints.
@@ -1066,7 +1190,7 @@ builds the `WindowBringer` and returns the fakes, the log and the
 @Test("the last share's leave sends the window back")
 // bring(docked) with reader [.window(start)]; await leave(t42) → calls == [.unminimise(42), .minimise(42)]
 
-// Review Focus 2.
+// Review Focus 3.
 @Test("hiding waits for the last share of any of the app's windows")
 func hideWaitsForAppsLastShare()
 // reader [.window(start)]; bring(Fixtures.window(id: 43, place: .hiddenApp)); bring(Fixtures.w42)
@@ -1087,7 +1211,7 @@ func joinDuringSendBack()
 // calls.filter { $0 == .minimise(42) }.count == 3; sleeper.recorded == [.milliseconds(200), .milliseconds(200)]
 // log.events == [.windowNotSentBack(windowID: 42)]
 
-// Review Focus 3.
+// Review Focus 4.
 @Test("cancelling the wait still sends the window back")
 func cancelledWaitSendsBack()
 // sleeper FakePollSleeper(.stepped); reader [.window(nil)]
@@ -1123,7 +1247,8 @@ In `SessionEventTests`' table, add
 **Files:**
 - Modify: `Sources/SashwireAppCore/SharePlanner.swift`,
   `ShareController.swift` (`startSharing`, new `startCapture`),
-  `SessionState.swift` (`ActiveShare`), `SessionDependencies.swift`;
+  `SessionState.swift` (`ActiveShare`), `SessionDependencies.swift`,
+  `SessionReplies.swift` (`notAgreed`);
   `Sources/SashwireApp/AppDelegate.swift`
 - Create: `Tests/SashwireAppCoreTests/AppSessionTests+BringHere.swift`
 - Modify (tests): `SessionRig.swift`, `SessionStateTests.swift` (the
@@ -1134,8 +1259,12 @@ In `SessionEventTests`' table, add
 - Consumes:
   - Task 2's `CatalogFilter.candidate` and `CatalogPlaces.placed(_:reads:)`;
   - Task 5's `WindowBringer`, `BringDependencies`, `BroughtWindows`,
-    `FakeBringing` and `WindowBringing`.
+    `FakeBringing` and `WindowBringing`;
+  - Task 1's `PaneSize.bringHere: BringHere?` (`.agreed`, or nil for
+    not agreed).
 - Produces:
+  - **`SessionReplies.notAgreed`** =
+    `ErrorReply(code: .internal, message: "The window isn't on the Mac's screen. Pick it again to bring it here.")`.
   - **`SessionDependencies`**
     - a new init parameter `bringing: any WindowBringing`, after
       `places:`, with stored `public let bringing`;
@@ -1151,8 +1280,15 @@ In `SessionEventTests`' table, add
        - places it with `CatalogPlaces.placed(_:reads: dependencies.places)`;
        - applies `CatalogFilter.window(id, in: [placed], …)`;
        - throws `noSuchWindow` when any of these finds nothing.
-    3. Then `WindowBringer(using: dependencies.bringingHere).bring(window)`.
-    4. Then `placement(of snapshot: WindowSnapshot, in pane: PixelSize)`.
+    3. A window with a place (`window.place != nil`) whose request's
+       `bringHere` isn't `.agreed` is refused:
+       `throw Refusal(reply: SessionReplies.notAgreed)`. Nothing has
+       changed on the Mac yet: steps 1 and 2 only read. A window on
+       screen needs no agreement.
+    4. Only then `WindowBringer(using: dependencies.bringingHere).bring(window)`.
+       So `bring` is never called for an off-screen window without the
+       agreement.
+    5. Then `placement(of snapshot: WindowSnapshot, in pane: PixelSize)`.
        It no longer reads; its `noSuchWindow` failure first calls
        `bringer.leave(target)`.
   - **`ShareController`**
@@ -1180,7 +1316,9 @@ The fixtures:
 
 - `docked = Fixtures.window(id: 7, pid: 200, bundleID: "com.apple.Notes", appName: "Notes", title: "Groceries", place: .otherSpace)`;
 - `places = FakePlaces(minimised: [7: .minimised])`;
-- `pane7 = PaneSize(windowID: 7, pixelWidth: 800, pixelHeight: 460)`;
+- `pane7 = PaneSize(windowID: 7, pixelWidth: 800, pixelHeight: 460, bringHere: .agreed)`:
+  every show of an off-screen window here says the person agreed,
+  except in `unagreedShowRefused`;
 - `catalog FakeCatalog([docked])`;
 - `notBroughtHere` as in Task 5.
 
@@ -1197,6 +1335,14 @@ The fixtures:
       arguments: [RefusedShow.remoteViewingOff, .setupNotFinished, .emptyPane])
 func refusedCheckChangesNothing(show: RefusedShow)
 // after the error is sent: bringing.calls == []; places.minimisedReads == []
+
+// Review Focus 1. The spec's "Asking", enforced by the app.
+@Test("a show of a window off screen without the person's agreement is refused and changes nothing")
+func unagreedShowRefused()
+// [.show(PaneSize(windowID: 7, pixelWidth: 800, pixelHeight: 460))], no bringHere
+// sent contains .error(ErrorReply(code: .internal, message:
+//   "The window isn't on the Mac's screen. Pick it again to bring it here.").keyed(.window(7)))
+// bringing.calls == []; capture.started.isEmpty; shareLabels() == []
 
 @Test("a window that doesn't come on screen is sent back and the show refused")
 // sleeper: FakePollSleeper(.immediate), reader [.window(nil)]
@@ -1215,11 +1361,12 @@ func frameThenDock()
 // window 42 in the Dock: catalog [Fixtures.window(id: 42, place: .otherSpace)], places minimised [42: .minimised]
 // resizer FakeResizer(window: Fit.original); reader Fit.following(resizer)
 // seen = Mutex<[Rect?]>([]); bringing FakeBringing(noting: { if $0 == .minimise(42) { seen.withLock { $0.append(resizer.frame) } } })
-// show Rig.pane; await resizer.waitForSets(1); hangUp; await served
+// show PaneSize(windowID: 42, pixelWidth: Rig.pane.pixelWidth, pixelHeight: Rig.pane.pixelHeight, bringHere: .agreed)
+// await resizer.waitForSets(1); hangUp; await served
 // bringing.calls == [.unminimise(42), .minimise(42)]; seen.withLock { $0 } == [Fit.original]
 
-@Test("a window already on screen is shown as before: nothing is brought or sent back")
-// Rig([.show(Rig.pane)]); after hang-up bringing.calls == []; places.minimisedReads == []
+@Test("a window already on screen is shown as before, without agreement: nothing is brought or sent back")
+// Rig([.show(Rig.pane)]) (no bringHere); after hang-up bringing.calls == []; places.minimisedReads == []
 ```
 
 `SessionStateTests` builds `ActiveShare` with `appPID: 100` and
@@ -1236,7 +1383,8 @@ func frameThenDock()
   - In `AppDelegate.dependencies(registry:)`, pass one `AXWindowPlaces()`
     as both `places:` and `bringing:`.
   - Update the docs of `plan(_:)` and `ActiveShare.stop`: the window is
-    brought here after the checks, and sent back after the frame.
+    brought here after the checks, only with the person's agreement,
+    and sent back after the frame.
 
 - [ ] **Step 4: Run `SashwireAppCoreTests` and `SashwireEndToEndTests`.**
   Expected: PASS.
@@ -1409,8 +1557,11 @@ In `AppSessionTests.BringHere`, the first test also expects
   - Tests: add `CatalogFilterPlaceTests` and `CatalogPlacesTests`.
 - §3, a new row after it. Text:
   - "A window in the Dock or of a hidden app is brought onto the screen
-    only after every check of the show passed, and waited for at most
-    2 s. One that doesn't come is sent back and the show refused."
+    only after every check of the show passed, and only when the show
+    says the person agreed in the pane's ask (`bringHere`); a show
+    without it is refused before anything changes. It is waited for at
+    most 2 s. One that doesn't come is sent back and the show
+    refused."
   - "When its last share ends, after its frame is put back, it goes back
     to the Dock. Its app is hidden again once no share of any of its
     windows remains. Three tries; the window number is logged if all
@@ -1419,7 +1570,8 @@ In `AppSessionTests.BringHere`, the first test also expects
   - Code: `WindowBringer.swift`, `BroughtWindows.swift`, and
     `SessionState.swift` (`ActiveShare.stop`).
   - Tests: `WindowBringerTests.*`, `BroughtWindowsTests.*`, and
-    `AppSessionTests.BringHere.refusedCheckChangesNothing`, `.frameThenDock`.
+    `AppSessionTests.BringHere.refusedCheckChangesNothing`,
+    `.unagreedShowRefused`, `.frameThenDock`.
 - §4, the menu row: add "and where its window came from", plus the test
   `MenuTextTests.originNote`.
 - Known limit 10, "Titles with remote viewing off": add "The list also
@@ -1537,6 +1689,7 @@ In `AppSessionTests.BringHere`, the first test also expects
 In `AppSessionTests.BringHere`, add
 `@Test("showing a window on another Space activates its app and notes it in the menu")`:
 
+- the show is `pane7`, which carries `bringHere: .agreed`;
 - `FakePlaces()` leaves the window `.otherSpace`;
 - `focus.calls.contains(.activate)`;
 - `shareLabels().first?.origin == .otherSpace`.
@@ -1609,7 +1762,7 @@ In `AppSessionTests.BringHere`, add
 | §6 Showing: putting back | Tasks 5 and 6 |
 | §6 Showing: the new end with no follow | Task 8 (code `.internal`) |
 | §6 Showing: the full listing as the follow's start list | Task 10 (start lists come from the list) |
-| §4 Ask | Task 4 |
+| §4 Ask | Task 4; the app's agreement gate in Task 6 (wire in Task 1) |
 | §4 Menu note | Task 7 |
 | §4 Fail safe, and the other-Space refusal | Tasks 5 and 11 |
 | §4 More titles noted | Task 9 |
@@ -1628,6 +1781,9 @@ In `AppSessionTests.BringHere`, add
 
 - `WindowPlace` and `WindowEntry.place`; `CatalogWindow.place` and
   `isOnScreen`.
+- `BringHere` (`.agreed`) and `PaneSize.bringHere: BringHere?` (Task 1);
+  `PickerOutcome.bringHere(ResolvedWindow)` and `showWindow`'s
+  `bringHere:` (Task 4); `SessionReplies.notAgreed` (Task 6).
 - `CatalogFilter.isCandidate` and `candidate`; `CatalogPlaces.placed`.
 - `PlaceReading` and `MinimisedState`; `WindowBringing` and `BringCall`.
 - `BroughtChange`, `Brought`, `BroughtWindows.join`, `leave`,
@@ -1642,8 +1798,9 @@ In `AppSessionTests.BringHere`, add
   `askKeys`; `PickerLine.tag`; `WindowPicker.asking`;
   `CLIFailure.windowAway`.
 
-**4. Review Focus.** Five lines, each with its test in the task that owns
-it: Tasks 4, 5, 5, 2 and 3. The spec's own test list (§6 Done when) is
+**4. Review Focus.** Six lines, each with its tests in the tasks that
+own them: Tasks 6 and 4, then 4, 5, 5, 2 and 3. The first replaces an
+accepted gap with a gate in the app. The spec's own test list (§6 Done when) is
 covered by each task's tests, so none of it is repeated there.
 
 **5. Proportion.** Code blocks give tests and signatures only; bodies are
