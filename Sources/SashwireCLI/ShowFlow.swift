@@ -70,6 +70,9 @@ struct ShowFlow {
     /// cleanup's hide timeout and drain.
     let sleeper: any Sleeper
 
+    /// Gives the wait before each pair of status questions.
+    let questionLead: any QuestionLead
+
     /// Stamps the inbox's events and times each frame's drawing.
     let stopwatch: any Stopwatch
 
@@ -78,21 +81,25 @@ struct ShowFlow {
     let timingLog: any TimingLog
 
     /// Writes frames and status questions to `terminal` without holding up
-    /// the loop. Every other write waits for them first.
+    /// the loop. Every other write waits for the writes under way first.
     let output: FrameOutput
 
     /// A show over `link` in `terminal`, timed with `sleeper` and
-    /// `stopwatch`, logging its timings to `timingLog`.
+    /// `stopwatch`, logging its timings to `timingLog`. Its question
+    /// pairs wait `questionLead`'s leads, and their spacing, on
+    /// `questionTimer`.
     init(
-        link: AppLink, terminal: any TerminalIO, sleeper: any Sleeper, stopwatch: any Stopwatch,
+        link: AppLink, terminal: any TerminalIO, sleeper: any Sleeper,
+        questionTimer: any Sleeper, questionLead: any QuestionLead, stopwatch: any Stopwatch,
         timingLog: any TimingLog
     ) {
         self.link = link
         self.terminal = terminal
         self.sleeper = sleeper
+        self.questionLead = questionLead
         self.stopwatch = stopwatch
         self.timingLog = timingLog
-        output = FrameOutput(terminal: terminal, stopwatch: stopwatch)
+        output = FrameOutput(terminal: terminal, stopwatch: stopwatch, timer: questionTimer)
     }
 
     // Runs the session from `opening`, telling the app it comes from
@@ -341,6 +348,7 @@ extension ShowFlow {
 
         let flow = ShowFlow(
             link: link, terminal: environment.terminal, sleeper: environment.sleeper,
+            questionTimer: environment.questionTimer, questionLead: environment.questionLead,
             stopwatch: environment.stopwatch, timingLog: environment.timingLog)
         let client = ClientInfo(sshConnection: environment.sshConnection)
         return await flow.run(opening, client: client)

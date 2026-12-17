@@ -234,6 +234,8 @@ struct LaunchFlowTests {
             runner: FakeRunner([]),
             sleeper: FakeSleeper(.immediate),
             answerTimer: FakeSleeper(.never),
+            questionTimer: FakeSleeper(.never),
+            questionLead: FixedQuestionLead(.zero),
             stopwatch: FakeStopwatch(),
             timingLog: RecordingTimingLog(),
             terminal: terminal,

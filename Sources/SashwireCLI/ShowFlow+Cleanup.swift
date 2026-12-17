@@ -13,7 +13,8 @@ extension ShowFlow {
 
     /// Undoes what `state` says was set up:
     ///
-    ///     stop the ticker, watching signals, the idle timer and sending
+    ///     stop the ticker, watching signals, the idle timer, asking (a
+    ///     question pair still waiting) and sending
     ///     -> hide every pane's window (if any is shown, the link is open
     ///        and no send is under way), waiting at most `hideTimeout`
     ///     -> close the link (unless a terminate signal already did)
@@ -38,6 +39,9 @@ extension ShowFlow {
     /// panes hold is hidden once (`shownWindows(_:)`). A launch waiting
     /// changes nothing here: the shown window's `show` went out all the
     /// same.
+    /// A question pair still waiting for its lead or its spacing asks
+    /// nothing more, so no status question follows the DA1 query that
+    /// ends the drain: its answer would reach the shell as typed text.
     /// The frame being written, and any status question after it, are
     /// waited for only once signals end the CLI again and the app has
     /// stopped sharing, so a frame stuck on a
@@ -53,6 +57,7 @@ extension ShowFlow {
             await watch.value
         }
         state.idleTimer?.cancel()
+        await output.stopAsking()
 
         let sending = await state.sender.stop()
         if !sending {

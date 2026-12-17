@@ -13,6 +13,8 @@ let environment = CLIEnvironment(
     runner: ProcessRunner(),
     sleeper: ClockSleeper(),
     answerTimer: ClockSleeper(),
+    questionTimer: ClockSleeper(),
+    questionLead: RandomQuestionLead(),
     stopwatch: ContinuousStopwatch(),
     timingLog: OSLogTimingLog(),
     terminal: StandardTerminal(),

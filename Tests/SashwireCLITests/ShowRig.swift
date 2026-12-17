@@ -53,6 +53,13 @@ struct ShowRig {
     let sleeper: FakeSleeper
     let drainReply: DrainReply
 
+    // Times the waits of the status questions' pairs: before each, and
+    // between its questions.
+    let questionTimer: FakeSleeper
+
+    // The wait before each pair.
+    let questionLead: Duration
+
     // Reads zero until a test moves it on.
     let stopwatch = FakeStopwatch()
 
@@ -64,13 +71,18 @@ struct ShowRig {
 
     // A run against an app listing `apps` whose sends do as `sending`
     // says, in `terminal`. The probe's timeout, the parser's idle timer,
-    // the hide's timeout and the drain's sleep on `sleeper`.
+    // the hide's timeout and the drain's sleep on `sleeper`; each pair of
+    // status questions waits `questionLead`, then its spacing, on
+    // `questionTimer`. By default those waits never end: a pair writes
+    // its first question only.
     init(
         apps: [AppEntry] = [AppFixtures.safari],
         sending: FakeLink.Sending = .succeeds,
         terminal: FakeTerminal = FakeTerminal(.size(fullSize)),
         sleeper: FakeSleeper = FakeSleeper(.never),
-        drainReply: DrainReply = .answered
+        drainReply: DrainReply = .answered,
+        questionTimer: FakeSleeper = FakeSleeper(.never),
+        questionLead: Duration = .zero
     ) {
         link = FakeLink(
             [.message(.hello(.current)), .message(.listReply(1, apps))], then: .staysOpen,
@@ -78,6 +90,8 @@ struct ShowRig {
         self.terminal = terminal
         self.sleeper = sleeper
         self.drainReply = drainReply
+        self.questionTimer = questionTimer
+        self.questionLead = questionLead
     }
 
     // Window 42 of Safari, which the pane shows in a step-driven test once
@@ -106,7 +120,8 @@ struct ShowRig {
         let stopwatch = FakeStopwatch()
         let state = ShowState(sender: LinkSender(link), stopwatch: stopwatch)
         let flow = ShowFlow(
-            link: link, terminal: terminal, sleeper: sleeper, stopwatch: stopwatch,
+            link: link, terminal: terminal, sleeper: sleeper, questionTimer: FakeSleeper(.never),
+            questionLead: FixedQuestionLead(.zero), stopwatch: stopwatch,
             timingLog: RecordingTimingLog())
         return (flow, state)
     }
@@ -121,6 +136,8 @@ struct ShowRig {
             runner: FakeRunner([]),
             sleeper: sleeper,
             answerTimer: answerTimer,
+            questionTimer: questionTimer,
+            questionLead: FixedQuestionLead(questionLead),
             stopwatch: stopwatch,
             timingLog: timingLog,
             terminal: terminal,
