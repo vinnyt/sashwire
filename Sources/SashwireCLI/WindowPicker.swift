@@ -267,7 +267,9 @@ struct WindowPicker {
         case .window(let resolved):
             let title = resolved.window.title
             let secondary = TerminalText.isBlank(title) ? "" : title
-            return PickerLine(primary: resolved.app.name, secondary: secondary, style: .plain)
+            let tag = resolved.window.place.map(PlaceText.tag) ?? ""
+            return PickerLine(
+                primary: resolved.app.name, secondary: secondary, style: .plain, tag: tag)
         case .launch:
             return PickerLine(primary: launchLabel, secondary: "", style: .plain)
         }

@@ -55,7 +55,7 @@ enum WindowFollow {
         }
 
         let started = Set(closed.app.windows.map(\.id))
-        return app.windows.first { !started.contains($0.id) }.map {
+        return app.windows.first { $0.place == nil && !started.contains($0.id) }.map {
             ResolvedWindow(app: app, window: $0)
         }
     }
