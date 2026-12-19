@@ -36,9 +36,7 @@ struct CatalogFilterTests {
         "windows that can't be shown are left out",
         arguments: [
             Fixtures.window(id: 1, layer: 25),
-            CatalogWindow(
-                id: 2, layer: 0, appPID: 100, bundleID: "com.apple.Safari", appName: "Safari",
-                title: "GitHub", frame: Fixtures.rect(100, 100, 1440, 900), isOnScreen: false),
+            Fixtures.window(id: 2, title: nil, place: .dock),
             Fixtures.window(id: 3, frame: Fixtures.rect(0, 0, 39, 600)),
             Fixtures.window(id: 4, frame: Fixtures.rect(0, 0, 600, 39)),
             Fixtures.window(id: 5, bundleID: Fixtures.ownBundleID),

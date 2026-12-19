@@ -45,7 +45,9 @@ struct AppServerTests {
                     poster: FakePoster(), focus: FakeFocus(states: []),
                     sleeper: FakePollSleeper(.immediate), clock: FakeInputClock()),
                 launching: LaunchDependencies(
-                    scanner: FakeAppScanner([]), launcher: FakeLauncher(.fails))
+                    scanner: FakeAppScanner([]), launcher: FakeLauncher(.fails)),
+                places: FakePlaces(),
+                bringing: FakeBringing()
             )
             server = AppServer(
                 dependencies: dependencies, serverPolicy: ServerPolicy(ownerUID: 501),

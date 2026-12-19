@@ -10,6 +10,7 @@ struct ShareController: Sendable {
     private let state: SessionState
     private let gate: SetupGate
     private let planner: SharePlanner
+    private let bringer: WindowBringer
 
     init(
         connection: any Connection, dependencies: SessionDependencies, state: SessionState,
@@ -20,6 +21,7 @@ struct ShareController: Sendable {
         self.state = state
         self.gate = gate
         planner = SharePlanner(dependencies: dependencies, gate: gate)
+        bringer = WindowBringer(using: dependencies.bringingHere)
     }
 
     // Shares the requested window, or throws why not. A session shares any
@@ -109,23 +111,19 @@ struct ShareController: Sendable {
     // window to the pane. If the session ends meanwhile, or shares the
     // window already, the share stops at once; if the registry stopped it,
     // or remote viewing went off, meanwhile, it stops once installed, and
-    // the CLI is told why.
+    // the CLI is told why. Until the share is made, a plan dropped here
+    // leaves `BroughtWindows` itself; from then on, the share's stop does.
     private func startSharing(_ plan: SharePlan) async throws(Refusal) {
         let windowID = plan.window.id
         let (sink, events) = FrameSink.make()
-        let stream: any CaptureStream
-        do throws(CaptureError) {
-            stream = try await dependencies.capture.start(
-                windowID: windowID, config: plan.config, sink: sink)
-        } catch {
-            throw Refusal(reply: SessionReplies.starting(error, windowID: windowID))
-        }
+        let stream = try await startCapture(plan, sink: sink)
 
         // A session that ended while the capture started never lists it.
         // One that ends from here on refuses the install below, which
         // removes the share again.
         guard await !state.isEnding else {
             await stream.stop()
+            await bringer.leave(plan.target)
             return
         }
 
@@ -133,7 +131,7 @@ struct ShareController: Sendable {
         let id = await register(plan.window, stoppedThrough: slot)
         dependencies.log.record(.sharing(windowID: windowID))
 
-        let target = FocusTarget(pid: plan.window.appPID, windowID: windowID)
+        let target = plan.target
         let wakeup = TrackerWakeup()
         let input = InputInjector(
             target: target,
@@ -142,9 +140,10 @@ struct ShareController: Sendable {
         let fitter = WindowFitter(
             target: target, display: plan.display, wakeup: wakeup, using: dependencies.fitting)
         let share = ActiveShare(
-            id: id, windowID: windowID, stream: stream, sink: sink, wakeup: wakeup, input: input,
+            id: id, windowID: windowID, appPID: plan.window.appPID, stream: stream, sink: sink,
+            wakeup: wakeup, input: input,
             picture: SharePicture(backdrops: dependencies.backdrops, start: plan.config),
-            fitter: fitter, pane: plan.pane)
+            fitter: fitter, bringer: bringer, pane: plan.pane)
         let refused = await state.install(share) { [self] installed in
             startWorkers(
                 for: installed, of: plan.window.appPID, from: plan.config, events: events)
@@ -170,6 +169,21 @@ struct ShareController: Sendable {
         await fitter.fit(to: plan.pane)
     }
 
+    // Starts capturing the planned window into `sink`. When the capture
+    // can't start, the window is sent back where the plan brought it from,
+    // then the show is refused.
+    private func startCapture(_ plan: SharePlan, sink: FrameSink) async throws(Refusal)
+        -> any CaptureStream
+    {
+        do throws(CaptureError) {
+            return try await dependencies.capture.start(
+                windowID: plan.window.id, config: plan.config, sink: sink)
+        } catch {
+            await bringer.leave(plan.target)
+            throw Refusal(reply: SessionReplies.starting(error, windowID: plan.window.id))
+        }
+    }
+
     // Adds `window` to the registry and returns the share's ID. The
     // registry's stopper ends this share only, and tells the CLI why; a
     // stop that comes before the share is installed waits in `slot`.
@@ -179,6 +193,7 @@ struct ShareController: Sendable {
         let client = await state.client
         return await dependencies.registry.add(
             appName: window.appName, windowTitle: window.title ?? "", sshClient: client,
+            origin: window.place,
             onStop: { [self] reply in
                 guard let id = slot.stop(with: reply) else {
                     return
@@ -210,7 +225,8 @@ struct ShareController: Sendable {
                 panel: { await focus.panel(of: target) },
                 apply: { next in await self.reconfigure(share, to: next) },
                 sink: share.sink,
-                wakes: share.wakeup
+                wakes: share.wakeup,
+                away: { await self.isAway(share.windowID) }
             )
         }
         return [frames, tracking]
@@ -341,5 +357,27 @@ extension ShareController {
         if leavesPanel {
             await share.picture.reconfigure(config)
         }
+    }
+}
+
+// MARK: - Telling why a window is gone
+
+extension ShareController {
+    // Whether window `windowID`, which can't be read on screen, is still
+    // there but off screen (the Dock, a hidden app, another Space): the
+    // catalog has it, an ordinary window of another app, with a place,
+    // whatever its title or size, so an untitled window counts too. One
+    // the catalog has on screen, one it doesn't have, or a catalog that
+    // fails, counts as closed.
+    private func isAway(_ windowID: UInt32) async -> Bool {
+        guard let catalog = try? await dependencies.catalog.windows() else {
+            return false
+        }
+
+        let found = catalog.first { window in
+            window.id == windowID
+                && CatalogFilter.isOrdinary(window, excludingBundleID: dependencies.ownBundleID)
+        }
+        return found?.place != nil
     }
 }

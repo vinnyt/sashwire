@@ -91,7 +91,7 @@ public protocol PeerVerifier: Sendable {
 
 /// Lists the windows ScreenCaptureKit can capture.
 public protocol WindowCatalog: Sendable {
-    /// The windows on screen now, in the catalog's order.
+    /// The windows now, on screen or not, in the catalog's order.
     func windows() async throws(CatalogError) -> [CatalogWindow]
 }
 

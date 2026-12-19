@@ -7,6 +7,31 @@ import Testing
 struct TargetResolverTests {
     private let apps = [AppFixtures.safari, AppFixtures.notes(7, "Groceries")]
 
+    @Test("a window id of a window that isn't on screen is windowAway")
+    func windowAway() {
+        let docked = [AppFixtures.notes(7, "Groceries", at: .dock)]
+
+        #expect(
+            TargetResolver.resolve(.windowID(7), in: docked) == .failure(.windowAway(7)))
+    }
+
+    @Test("an app name finds its first window on screen")
+    func firstOnScreen() throws {
+        let notes = AppEntry(
+            pid: 200, bundleID: "com.apple.Notes", name: "Notes",
+            windows: [AppFixtures.window(7, "Docked", at: .dock), AppFixtures.window(8, "Here")])
+
+        #expect(try TargetResolver.resolve(.appName("notes"), in: [notes]).get().window.id == 8)
+    }
+
+    @Test("an app whose windows are all off screen is noSuchApp")
+    func allOffScreen() {
+        let hidden = [AppFixtures.notes(7, "G", at: .hiddenApp)]
+
+        #expect(
+            TargetResolver.resolve(.appName("Notes"), in: hidden) == .failure(.noSuchApp("Notes")))
+    }
+
     @Test(
         "a window id, or an app name in any case, finds the window",
         arguments: [ShowTarget.windowID(42), .appName("safari")]

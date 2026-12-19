@@ -69,9 +69,9 @@ extension AppSessionTests {
         @Test("a resize without a share is ignored")
         func resizeWithoutShare() async {
             let resized = PaneSize(windowID: 42, pixelWidth: 1000, pixelHeight: 580)
-            let rig = Rig([.resize(resized), .listRequest(1)])
+            let rig = Rig([.resize(resized), .listRequest(1)], then: .staysOpen)
 
-            await rig.session.run()
+            await rig.serve(untilSent: 2)
 
             let apps = CatalogFilter.apps(
                 from: [Fixtures.w42], excludingBundleID: Fixtures.ownBundleID)

@@ -275,12 +275,27 @@ sashwire --version
 `sashwire` on its own opens the picker: the open windows, by app. Type to
 filter, move with the arrow keys or the mouse wheel, and press Enter or
 click a row to show the window. Prefix `w` brings the picker back, and Esc
-there returns to the window. If the window closes and its app opens a
-new window within about 2 seconds, as when TextEdit's Open panel gives
-way to a document, that window shows instead, and the title row says
-so: `Open closed, showing Untitled`. Otherwise the picker comes back by
-itself. When the app opens more windows, the title row says so:
-`+1 window, prefix w`.
+there returns to the window; one brought out of the Dock or a hidden app
+goes back there, so Esc asks about it again, as below. If the window
+closes and its app opens a new window within about 2 seconds, as when
+TextEdit's Open panel gives way to a document, that window shows
+instead, and the title row says so: `Open closed, showing Untitled`.
+Otherwise the picker comes back by itself. When the app opens more
+windows, the title row says so: `+1 window, prefix w`.
+
+Windows in the Dock and of hidden apps are listed after their app's
+windows, tagged `in Dock` or `hidden` (`sashwire list` adds the tag as a
+fourth field). Enter on one asks once, in the title row, saying what
+will change on the Mac's screen. The ask stays on that window, even when
+the list changes, and a second Enter brings the window there and shows
+it. Esc goes back. When it stops being shown, after going back to its
+old size, the window goes back to the Dock or its app is hidden again.
+If the window is minimised, hidden or moved to another Space while
+shown, the pane says so and the picker comes back. A window now in the
+Dock or of a hidden app is asked about again before it is shown; one on
+another Space isn't listed yet. `sashwire show` refuses such a window by
+id, and takes an app's first window on screen by name. This is checked
+on macOS 26 only, and is untested on macOS 15.
 
 **Launch…**, the picker's last row, lists the apps in the Applications
 folders. Enter starts one and shows its first window. `sashwire launch`
@@ -553,8 +568,8 @@ These are planned, and not in 1.1.0:
 - **Saying so when the Mac is locked.**
 - **Lowering the frame rate to suit a slow link.**
 - **A config file** for the prefix and key bindings.
-- **Windows on another Space, or minimized to the Dock.** The picker
-  lists only windows on screen.
+- **Windows on another Space or in full screen.** The picker lists
+  windows on screen, in the Dock and of hidden apps.
 - **A Homebrew cask.**
 
 ## Building from source

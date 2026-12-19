@@ -42,6 +42,8 @@ struct SessionRig {
     let settings: FakeSettings
     let scanner: FakeAppScanner
     let launcher: FakeLauncher
+    let places: FakePlaces
+    let bringing: FakeBringing
     let dependencies: SessionDependencies
     let session: AppSession
     private let verifier: FakeVerifier.Answer
@@ -53,8 +55,10 @@ struct SessionRig {
     // place, as for several windows. Rigs may share `log`, as the app's
     // sessions share one. The session reads remote viewing from `sharing`,
     // as the app's sessions read the menu's switch, when a test passes
-    // one, and from `settings` otherwise. Rigs may share `heldRefusals`,
-    // as the app's sessions share one.
+    // one, and from `settings` otherwise. Every app is shown and every
+    // window off screen is not minimised unless `places` says; bringing a
+    // window here, and sending it back, succeed unless `bringing` says.
+    // Rigs may share `heldRefusals`, as the app's sessions share one.
     init(
         _ messages: [Message] = [],
         then ending: FakeConnection.Ending = .hangsUp,
@@ -75,6 +79,8 @@ struct SessionRig {
         backdrops: FakeBackdrops = FakeBackdrops(),
         scanner: FakeAppScanner = FakeAppScanner([]),
         launcher: FakeLauncher = FakeLauncher(.fails),
+        places: FakePlaces = FakePlaces(),
+        bringing: FakeBringing = FakeBringing(),
         log: RecordingLog = RecordingLog(),
         heldRefusals: HeldRefusals = HeldRefusals()
     ) {
@@ -89,6 +95,8 @@ struct SessionRig {
         self.backdrops = backdrops
         self.scanner = scanner
         self.launcher = launcher
+        self.places = places
+        self.bringing = bringing
         permissions = FakePermissions(
             screenRecording: screenRecording, accessibility: accessibility)
         settings = FakeSettings(remoteViewing: remoteViewing)
@@ -113,6 +121,8 @@ struct SessionRig {
             sleeper: sleeper,
             input: input,
             launching: LaunchDependencies(scanner: scanner, launcher: launcher),
+            places: places,
+            bringing: bringing,
             heldRefusals: heldRefusals
         )
         self.verifier = verifier
@@ -127,6 +137,17 @@ struct SessionRig {
     func session(over connection: FakeConnection) -> AppSession {
         AppSession(
             connection: connection, verifier: FakeVerifier(verifier), dependencies: dependencies)
+    }
+
+    // Runs the session until `count` messages were sent, then hangs up and
+    // waits for everything the session started to stop. For a rig whose
+    // CLI stays connected: a list is answered from a session task, which
+    // the session ending would cancel.
+    func serve(untilSent count: Int) async {
+        async let served: Void = session.run()
+        await connection.waitForSent { $0.count == count }
+        connection.hangUp()
+        await served
     }
 
     // The CLI's script: `hello`, then `messages`.
@@ -144,7 +165,7 @@ struct SessionRig {
         await registry.current().map { share in
             Share(
                 id: 0, appName: share.appName, windowTitle: share.windowTitle,
-                sshClient: share.sshClient)
+                sshClient: share.sshClient, origin: share.origin)
         }
     }
 

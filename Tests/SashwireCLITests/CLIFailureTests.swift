@@ -97,6 +97,10 @@ private let messageSamples: [(CLIFailure, String)] = [
         .noSuchApp("No\u{1B}pe"),
         "no app named 'Nope' has a window on screen. Run 'sashwire list'."
     ),
+    (
+        .windowAway(7),
+        "window 7 isn't on the Mac's screen. Run 'sashwire' and pick it to bring it there."
+    ),
     (.noInstalledApp("xyz"), "no installed app matches 'xyz'."),
     (.noInstalledApp("x\u{1B}[2Jyz"), "no installed app matches 'x[2Jyz'."),
 ]

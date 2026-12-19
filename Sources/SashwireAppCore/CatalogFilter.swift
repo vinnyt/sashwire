@@ -26,11 +26,19 @@ public struct CatalogWindow: Equatable, Sendable {
     /// The window's frame, in global display points.
     public let frame: Rect
 
+    /// Where the window is when it isn't on screen; nil means on screen.
+    /// The capture adapter says only `.otherSpace` for every window off
+    /// screen; `CatalogPlaces` tells the Dock and hidden apps apart.
+    public let place: WindowPlace?
+
     /// Whether the window is on screen: not minimised, hidden or on
     /// another Space.
-    public let isOnScreen: Bool
+    public var isOnScreen: Bool {
+        place == nil
+    }
 
-    /// A catalog entry for window `id`.
+    /// A catalog entry for window `id`, on screen unless `place` says
+    /// where it is.
     public init(
         id: UInt32,
         layer: Int,
@@ -39,7 +47,7 @@ public struct CatalogWindow: Equatable, Sendable {
         appName: String,
         title: String?,
         frame: Rect,
-        isOnScreen: Bool
+        place: WindowPlace? = nil
     ) {
         self.id = id
         self.layer = layer
@@ -48,17 +56,20 @@ public struct CatalogWindow: Equatable, Sendable {
         self.appName = appName
         self.title = title
         self.frame = frame
-        self.isOnScreen = isOnScreen
+        self.place = place
     }
 }
 
 /// Which windows Sashwire.app lists, and so can show.
 ///
-/// A window is listed when it is an ordinary window (layer 0) on screen,
-/// its app is not Sashwire itself, its origin is finite, and each side is
-/// at least `minimumSide` points and fits the wire's `UInt32`. At most
-/// `WireLimits.maxListWindows` windows are listed, the first in catalog
-/// order.
+/// A window is a candidate when it is an ordinary window (layer 0), its
+/// app is not Sashwire itself, its origin is finite, each side is at least
+/// `minimumSide` points and fits the wire's `UInt32`, and, when it is off
+/// screen, its title isn't blank (`TerminalText.isBlank(_:)`). A candidate
+/// is listed when it is on screen, in the Dock or of a hidden app; Part 1
+/// lists no window on another Space. At most `WireLimits.maxListWindows`
+/// windows are listed: those on screen first, then those off screen, each
+/// in catalog order.
 public enum CatalogFilter {
     /// Smallest width and height, in points, of a listed window. Smaller
     /// windows are status items and helper windows, not documents.
@@ -69,7 +80,8 @@ public enum CatalogFilter {
 
     /// The apps with listable windows in `catalog`, leaving out the app
     /// `ownBundleID`, sorted by name ignoring case (then process ID). Each
-    /// app's windows keep catalog order; a window without a title gets an
+    /// app lists its windows on screen, then those off screen with their
+    /// place, each in catalog order; a window without a title gets an
     /// empty one.
     ///
     /// Strings are cut to `WireLimits.maxStringBytes` UTF-8 bytes, and
@@ -82,23 +94,24 @@ public enum CatalogFilter {
         from catalog: [CatalogWindow],
         excludingBundleID ownBundleID: String
     ) -> [AppEntry] {
-        let listed = catalog.lazy
-            .compactMap { window in
-                listedEntry(for: window, excluding: ownBundleID).map { (window, $0) }
-            }
-            .prefix(WireLimits.maxListWindows)
+        let listed = catalog.compactMap { window in
+            listedEntry(for: window, excluding: ownBundleID).map { (window: window, entry: $0) }
+        }
+        let onScreenFirst =
+            listed.filter(\.window.isOnScreen) + listed.filter { !$0.window.isOnScreen }
 
         var groups: [Int32: AppGroup] = [:]
-        for (window, entry) in listed {
+        for (window, entry) in onScreenFirst.prefix(WireLimits.maxListWindows) {
             groups[window.appPID, default: AppGroup(owner: window)].windows.append(entry)
         }
 
         return fittedToControlMessage(groups.values.map(\.entry).sorted(by: isOrderedBefore))
     }
 
-    /// The window `id` in `catalog` if it passes the same per-window rules
-    /// as `apps(from:excludingBundleID:)`; otherwise nil. It ignores the
-    /// `WireLimits.maxListWindows` cap, so it also finds a window past it.
+    /// The window `id` in `catalog` if it passes the same rules as
+    /// `apps(from:excludingBundleID:)`, its place's included; otherwise
+    /// nil. It ignores the `WireLimits.maxListWindows` cap, so it also
+    /// finds a window past it.
     public static func window(
         _ id: UInt32,
         in catalog: [CatalogWindow],
@@ -109,19 +122,64 @@ public enum CatalogFilter {
         }
     }
 
-    // The entry `window` is listed with, or nil when it isn't listable.
+    // Whether `window` passes the per-window rules, wherever it is: an
+    // ordinary window, not Sashwire's own, of a listable size and, off
+    // screen, with a title that isn't blank. Listing also needs its place
+    // to be listed (`isListedPlace(_:)`).
+    static func isCandidate(_ window: CatalogWindow, excludingBundleID ownBundleID: String)
+        -> Bool
+    {
+        guard isOrdinary(window, excludingBundleID: ownBundleID),
+            listedSize(of: window.frame) != nil
+        else {
+            return false
+        }
+
+        return window.isOnScreen || !TerminalText.isBlank(window.title ?? "")
+    }
+
+    // The first window `id` in `catalog` that is a candidate
+    // (`isCandidate(_:excludingBundleID:)`), wherever it is; otherwise nil.
+    static func candidate(
+        _ id: UInt32,
+        in catalog: [CatalogWindow],
+        excludingBundleID ownBundleID: String
+    ) -> CatalogWindow? {
+        catalog.first { window in
+            window.id == id && isCandidate(window, excludingBundleID: ownBundleID)
+        }
+    }
+
+    // Whether windows in `place` are listed: Part 1 lists none on another
+    // Space.
+    private static func isListedPlace(_ place: WindowPlace?) -> Bool {
+        place != .otherSpace
+    }
+
+    // Whether `window` is an ordinary window (layer 0) of an app other
+    // than Sashwire, whatever its title, size or place.
+    static func isOrdinary(_ window: CatalogWindow, excludingBundleID ownBundleID: String)
+        -> Bool
+    {
+        window.layer == normalLayer && window.bundleID != ownBundleID
+    }
+
+    // The entry `window` is listed with, place included, or nil when it
+    // isn't listable.
     private static func listedEntry(
         for window: CatalogWindow,
         excluding ownBundleID: String
     ) -> WindowEntry? {
-        guard window.layer == normalLayer, window.isOnScreen, window.bundleID != ownBundleID,
+        guard isCandidate(window, excludingBundleID: ownBundleID), isListedPlace(window.place),
             let size = listedSize(of: window.frame)
         else {
             return nil
         }
 
         let title = WireLimits.clampedForWire(window.title ?? "")
-        return WindowEntry(id: window.id, title: title, width: size.width, height: size.height)
+        return WindowEntry(
+            id: window.id, title: title, width: size.width, height: size.height,
+            place: window.place)
     }
 
     // The size a window is listed with: its points rounded to whole

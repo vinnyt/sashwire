@@ -93,24 +93,26 @@ struct AppSessionTests {
 
     @Test("a list request gets the listable apps and windows")
     func listReplies() async {
-        let rig = Rig([.listRequest(1)])
+        let rig = Rig([.listRequest(1)], then: .staysOpen)
 
-        await rig.session.run()
+        await rig.serve(untilSent: 2)
 
         let apps = CatalogFilter.apps(
             from: [Fixtures.w42], excludingBundleID: "org.vinnyt.sashwire")
         #expect(rig.connection.sent == [.hello(.current), .listReply(1, apps)])
     }
 
+    // The list is answered from a session task, so it goes second: the
+    // apps request ahead of it is answered at once.
     @Test("every answer names the request it answers", arguments: [RequestID(0), 7, .largest])
     func answersEcho(id: RequestID) async {
-        let rig = Rig([.listRequest(id), .appsRequest(id)])
+        let rig = Rig([.appsRequest(id), .listRequest(id)], then: .staysOpen)
 
-        await rig.session.run()
+        await rig.serve(untilSent: 3)
 
         let apps = CatalogFilter.apps(from: [Fixtures.w42], excludingBundleID: Fixtures.ownBundleID)
         #expect(
-            rig.connection.sent == [.hello(.current), .listReply(id, apps), .appsReply(id, [])])
+            rig.connection.sent == [.hello(.current), .appsReply(id, []), .listReply(id, apps)])
     }
 
     @Test(
@@ -125,9 +127,9 @@ struct AppSessionTests {
         ]
     )
     func listCatalogFailure(error: CatalogError, reply: ErrorReply) async {
-        let rig = Rig([.listRequest(1)], catalog: FakeCatalog(failure: error))
+        let rig = Rig([.listRequest(1)], then: .staysOpen, catalog: FakeCatalog(failure: error))
 
-        await rig.session.run()
+        await rig.serve(untilSent: 2)
 
         #expect(rig.connection.sent == [.hello(.current), .error(reply.keyed(.request(1)))])
     }
@@ -135,7 +137,8 @@ struct AppSessionTests {
     @Test("a reply that can't be sent ends the session as an I/O error")
     func replySendFailure() async {
         let script = Rig.opening([.listRequest(1), .listRequest(2)])
-        let rig = Rig(connection: FakeConnection(script, sending: .failsAfter(1)))
+        let rig = Rig(
+            connection: FakeConnection(script, then: .staysOpen, sending: .failsAfter(1)))
 
         await rig.session.run()
 
@@ -154,7 +157,7 @@ struct AppSessionTests {
     func missingPermissionReported(missingAt: MissingAt) async {
         let rig = missingAt.rig()
 
-        await rig.session.run()
+        await rig.serve(untilSent: 2)
 
         #expect(
             rig.connection.sent == [
@@ -190,9 +193,9 @@ struct AppSessionTests {
         ]
     )
     func otherErrorsNotReported(request: Message, catalog: FakeCatalog) async {
-        let rig = Rig([request], catalog: catalog)
+        let rig = Rig([request], then: .staysOpen, catalog: catalog)
 
-        await rig.session.run()
+        await rig.serve(untilSent: 2)
 
         #expect(rig.connection.sent.count == 2)
         #expect(rig.log.events == [.started, .ended(.peerClosed)])
@@ -208,9 +211,9 @@ struct AppSessionTests {
         ]
     )
     func unsupportedRequest(request: Message, key: ErrorKey) async {
-        let rig = Rig([request, .listRequest(2)])
+        let rig = Rig([request, .listRequest(2)], then: .staysOpen)
 
-        await rig.session.run()
+        await rig.serve(untilSent: 3)
 
         let apps = CatalogFilter.apps(from: [Fixtures.w42], excludingBundleID: Fixtures.ownBundleID)
         #expect(
@@ -342,21 +345,28 @@ extension AppSessionTests {
             }
         }
 
-        // A session whose one request is refused at this check.
+        // A session whose one request is refused at this check, and whose
+        // CLI stays connected.
         func rig() -> Rig {
             switch self {
             case .listPermission:
-                Rig([.listRequest(1)], screenRecording: .denied)
+                Rig([.listRequest(1)], then: .staysOpen, screenRecording: .denied)
             case .showPermission:
-                Rig([.show(Rig.pane)], screenRecording: .denied)
+                Rig([.show(Rig.pane)], then: .staysOpen, screenRecording: .denied)
             case .listCatalog:
-                Rig([.listRequest(1)], catalog: FakeCatalog(failure: .permissionMissing))
+                Rig(
+                    [.listRequest(1)], then: .staysOpen,
+                    catalog: FakeCatalog(failure: .permissionMissing))
             case .showCatalog:
-                Rig([.show(Rig.pane)], catalog: FakeCatalog(failure: .permissionMissing))
+                Rig(
+                    [.show(Rig.pane)], then: .staysOpen,
+                    catalog: FakeCatalog(failure: .permissionMissing))
             case .showReader:
-                Rig([.show(Rig.pane)], reader: [.failure(.permissionMissing)])
+                Rig([.show(Rig.pane)], then: .staysOpen, reader: [.failure(.permissionMissing)])
             case .showCapture:
-                Rig([.show(Rig.pane)], capture: FakeCapture(startFailure: .permissionMissing))
+                Rig(
+                    [.show(Rig.pane)], then: .staysOpen,
+                    capture: FakeCapture(startFailure: .permissionMissing))
             }
         }
     }

@@ -297,6 +297,14 @@ raise  (0x13): JSON { windowID }
 others: body is JSON of the type's payload struct
 ```
 
+A window entry in `listReply` and `launchReply` may carry `place`
+(`"dock"`, `"hiddenApp"` or `"otherSpace"`), left out for a window on
+screen; a peer that doesn't know the key ignores it, and an unknown
+value is malformed. It needs no version change. `show`'s pane may carry
+`bringHere` (`"agreed"`), left out unless the person agreed in the pane
+to bring an off-screen window onto the Mac's screen; the app brings none
+without it.
+
 Limits (`WireLimits`): `maxControlBytes = 1 << 20`,
 `maxFrameBytes = 64 << 20`, `maxFrameDimension = 8192`,
 `maxDirtyRects = 1024`, `maxStringBytes = 4096`, `maxListWindows = 4096`,

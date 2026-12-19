@@ -2,11 +2,12 @@ import SashwireCore
 
 /// The text `sashwire list` prints: one line per window, with the window
 /// id, app name and title separated by tabs, for example
-/// `42\tSafari\tGitHub\n`.
+/// `42\tSafari\tGitHub\n`: three fields, and a fourth, the tag, for a
+/// window that isn't on screen.
 ///
 /// App names and titles come from other apps, so they go through
 /// `TerminalText.fitted(_:toCells:)`. That also turns their tabs and line
-/// breaks into spaces, so every window stays one line of three fields. A
+/// breaks into spaces, so every window stays one line. A
 /// blank title (`TerminalText.isBlank(_:)`) prints as
 /// `TerminalText.untitled`.
 public enum ListText {
@@ -26,7 +27,10 @@ public enum ListText {
         for app in apps {
             let name = TerminalText.fitted(app.name, toCells: appCells)
             for window in app.windows {
-                let fields = ["\(window.id)", name, title(of: window)]
+                var fields = ["\(window.id)", name, title(of: window)]
+                if let place = window.place {
+                    fields.append(PlaceText.tag(place))
+                }
                 text += fields.joined(separator: fieldSeparator) + lineEnd
             }
         }

@@ -31,9 +31,10 @@ struct SessionStateTests {
         let (sink, _) = FrameSink.make()
         let wakeup = TrackerWakeup()
         let share = ActiveShare(
-            id: 1, windowID: 42, stream: stream, sink: sink, wakeup: wakeup,
+            id: 1, windowID: 42, appPID: 100, stream: stream, sink: sink, wakeup: wakeup,
             input: InjectorRig().injector, picture: SharePicture(backdrops: FakeBackdrops()),
-            fitter: WindowFitterTests.fitter(resizer, wakeup: wakeup), pane: WindowFitterTests.pane)
+            fitter: WindowFitterTests.fitter(resizer, wakeup: wakeup), bringer: Self.bringer(),
+            pane: WindowFitterTests.pane)
         async let stopped: Void = share.stop(
             registry: ShareRegistry { _ in }, log: RecordingLog())
         await stream.stopGate.waitForArrivals(1)
@@ -232,16 +233,24 @@ struct SessionStateTests {
     }
 
     // Share `id` of window `windowID`, capturing through `stream`, with an
-    // injector and a fitter that touch nothing.
+    // injector, a fitter and a bringer that touch nothing.
     private static func share(
         _ id: UInt64, of windowID: UInt32, streaming stream: FakeStream = FakeStream()
     ) -> ActiveShare {
         let (sink, _) = FrameSink.make()
         let wakeup = TrackerWakeup()
         return ActiveShare(
-            id: id, windowID: windowID, stream: stream, sink: sink, wakeup: wakeup,
+            id: id, windowID: windowID, appPID: 100, stream: stream, sink: sink, wakeup: wakeup,
             input: InjectorRig().injector, picture: SharePicture(backdrops: FakeBackdrops()),
             fitter: WindowFitterTests.fitter(FakeResizer(), wakeup: wakeup),
-            pane: PixelSize(width: 800, height: 460))
+            bringer: Self.bringer(), pane: PixelSize(width: 800, height: 460))
+    }
+
+    // A bringer that touches nothing: these shares brought nothing here.
+    private static func bringer() -> WindowBringer {
+        let dependencies = BringDependencies(
+            places: FakePlaces(), bringing: FakeBringing(), reader: FakeReader([.window(nil)]),
+            windows: BroughtWindows(), sleeper: FakePollSleeper(.immediate), log: RecordingLog())
+        return WindowBringer(using: dependencies)
     }
 }

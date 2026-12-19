@@ -216,7 +216,13 @@ enum PickerText {
         let start = row.used
         row.append(line.primary, upTo: column, tone: primaryTone)
         row.pad(to: start + column + columnGapCells)
-        row.append(line.secondary, tone: line.style == .plain ? .normal : .dim)
+        // The title is cut first, so a tag shows whole (see `PlaceText`).
+        let layout = PlaceText.layout(
+            tag: line.tag, titled: !TerminalText.isBlank(line.secondary), free: row.free)
+        row.append(
+            line.secondary, upTo: layout.titleCells, tone: line.style == .plain ? .normal : .dim)
+        row.pad(to: row.used + layout.gapCells)
+        row.append(line.tag, tone: .dim)
         return row.finished()
     }
 
@@ -313,11 +319,11 @@ private struct RowAllotment {
 }
 
 extension PickerLine {
-    /// Whether the second column shows anything (`TerminalText.isBlank`).
-    /// A line without one shows its first column alone and doesn't widen
-    /// the app-name column.
+    /// Whether the second column shows anything (`TerminalText.isBlank`),
+    /// or the line has a tag. A line without one shows its first column
+    /// alone and doesn't widen the app-name column.
     fileprivate var hasSecondColumn: Bool {
-        !TerminalText.isBlank(secondary)
+        !TerminalText.isBlank(secondary) || !tag.isEmpty
     }
 }
 

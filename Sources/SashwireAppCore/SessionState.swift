@@ -1,11 +1,11 @@
 import SashwireCore
 
 // What an `AppSession` changes while it runs. The session's tasks (the
-// request loop, each share's frame and tracking tasks, a launch, and
-// cancellation) race to stop shares and to end the session, so every
-// change here is atomic: whoever takes a share from `SessionState` stops
-// it, and no one else; the first `finish(_:)` tears the session down and
-// every other waits for it.
+// request loop, each share's frame and tracking tasks, a launch, a list
+// read, and cancellation) race to stop shares and to end the session, so
+// every change here is atomic: whoever takes a share from `SessionState`
+// stops it, and no one else; the first `finish(_:)` tears the session
+// down and every other waits for it.
 
 // A window being shared, and the tasks that serve it.
 struct ActiveShare: Sendable {
@@ -13,6 +13,10 @@ struct ActiveShare: Sendable {
     let id: UInt64
 
     let windowID: UInt32
+
+    // The process ID of the window's app.
+    let appPID: Int32
+
     let stream: any CaptureStream
     let sink: FrameSink
 
@@ -28,6 +32,9 @@ struct ActiveShare: Sendable {
     // Fits the window to the pane, and puts it back.
     let fitter: WindowFitter
 
+    // Sends the window back where the show brought it from (`WindowBringer`).
+    let bringer: WindowBringer
+
     // The pane the CLI shows the window in.
     var pane: PixelSize
 
@@ -37,8 +44,11 @@ struct ActiveShare: Sendable {
     // Ends fitting the window to the pane first, so nothing fits it while
     // the share stops. Then releases every key and button the share's
     // input holds, stops the tasks and the capture, puts the window back
-    // as it was before it was fitted, removes the registry entry and logs
-    // it. Only whoever took the share from `SessionState` calls this.
+    // as it was before it was fitted, then where the show brought it from,
+    // as the share leaves `BroughtWindows`: to the Dock, or its app
+    // hidden, once no other share needs it here. Last it removes the
+    // registry entry and logs it. Only whoever took the share from
+    // `SessionState` calls this.
     func stop(registry: ShareRegistry, log: any SessionLog) async {
         await fitter.end()
         await input.stop()
@@ -47,6 +57,7 @@ struct ActiveShare: Sendable {
         }
         await stream.stop()
         await fitter.restore()
+        await bringer.leave(FocusTarget(pid: appPID, windowID: windowID))
         await registry.remove(id)
         log.record(.stoppedSharing(windowID: windowID))
     }
@@ -83,14 +94,19 @@ actor SessionState {
     // The session's shares, by window ID: one share per window.
     private var shares: [UInt32: ActiveShare] = [:]
 
-    // Every share and launch task still running, by key, so the session
-    // can wait for them. Each lets go of itself as it returns, so shares
-    // and launches that come and go leave none behind.
+    // Every share, launch and list task still running, by key, so the
+    // session can wait for them. Each lets go of itself as it returns, so
+    // shares, launches and lists that come and go leave none behind.
     private var workers: [Int: Task<Void, Never>] = [:]
     private var lastWorkerKey = 0
 
     // The launch running now, if any; also among `workers`.
     private var launch: Task<Void, Never>?
+
+    // The list requests waiting for the next read, oldest first, and the
+    // task reading for them, if any; also among `workers`.
+    private var lists: [RequestID] = []
+    private var lister: Task<Void, Never>?
 
     // The session's teardown, once it is ending.
     private var teardown: Task<Void, Never>?
@@ -111,7 +127,7 @@ actor SessionState {
         self.log = log
     }
 
-    // How many share and launch tasks are still running.
+    // How many share, launch and list tasks are still running.
     var workerCount: Int {
         workers.count
     }
@@ -203,6 +219,45 @@ actor SessionState {
         return .started
     }
 
+    // Queues list request `id`. One read runs at a time, as a session
+    // task: the requests that come while it runs wait, and once it has
+    // answered, one more read answers them all, each by its id, oldest
+    // first, through `answer`. So a burst costs the read running and one
+    // more, each request is answered once, from a read that started after
+    // it came. `read` and `answer` are the same for every request of a
+    // session; the call that starts the task gives the ones it uses. The
+    // teardown cancels the read running, which answers nothing, and drops
+    // the requests waiting; once the session is ending, nothing is queued.
+    func queueList(
+        _ id: RequestID,
+        read: @escaping @Sendable () async -> WindowList,
+        answer: @escaping @Sendable (Message) async -> Void
+    ) {
+        guard teardown == nil else {
+            return
+        }
+
+        lists.append(id)
+        guard lister == nil else {
+            return
+        }
+
+        // The task begins on this actor, so it can't take the requests, or
+        // clear `lister`, before this sets it.
+        lister = start { [self] in
+            while let ids = await nextLists() {
+                let list = await read()
+                for id in ids {
+                    guard await !isEnding else {
+                        break
+                    }
+
+                    await answer(list.answer(id))
+                }
+            }
+        }
+    }
+
     // Takes the share `match` names, if there is one; the caller must stop
     // it.
     func take(_ match: ShareMatch) -> ActiveShare? {
@@ -246,8 +301,8 @@ actor SessionState {
         await teardown.value
     }
 
-    // Returns once every share and launch task has returned. Call after
-    // `finish(_:)`, so no task starts meanwhile.
+    // Returns once every share, launch and list task has returned. Call
+    // after `finish(_:)`, so no task starts meanwhile.
     func drain() async {
         for worker in workers.values {
             await worker.value
@@ -282,6 +337,19 @@ actor SessionState {
         return teardown == nil
     }
 
+    // Every list request waiting, oldest first, taken off the queue for
+    // the next read; nil, freeing the list task's slot, when none waits,
+    // as once the teardown has dropped them.
+    private func nextLists() -> [RequestID]? {
+        guard !lists.isEmpty else {
+            lister = nil
+            return nil
+        }
+
+        defer { lists = [] }
+        return lists
+    }
+
     // Takes every share, so no one else stops them, and stops them side by
     // side: their captures stop, and their put-backs wait between tries,
     // at the same time. Their Accessibility reads and writes still go one
@@ -294,8 +362,12 @@ actor SessionState {
     private func startTeardown(_ end: SessionEnd) -> Task<Void, Never> {
         let stopping = Array(shares.values)
         shares = [:]
-        // A launch waiting for a window stops waiting and answers nothing.
+        // A launch waiting for a window stops waiting, and a list read
+        // stops placing windows; neither answers, and no list request
+        // waiting is read.
         launch?.cancel()
+        lister?.cancel()
+        lists = []
         let task = Task { [connection, registry, log] in
             await withDiscardingTaskGroup { group in
                 for share in stopping {

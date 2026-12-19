@@ -45,6 +45,11 @@ public enum SessionEvent: CustomStringConvertible, Equatable, Sendable {
     /// it is in full screen; its picture is scaled to fit its pane.
     case windowKeptSize(windowID: UInt32)
 
+    /// A window brought onto the Mac's screen for a share couldn't be sent
+    /// back to the Dock, or its app hidden again, once its last share
+    /// ended.
+    case windowNotSentBack(windowID: UInt32)
+
     /// A session ended.
     case ended(SessionEnd)
 
@@ -75,6 +80,7 @@ public enum SessionEvent: CustomStringConvertible, Equatable, Sendable {
         case .stoppedSharing(let windowID): "stopped sharing window \(windowID)"
         case .windowNotPutBack(let windowID): "window \(windowID) not put back"
         case .windowKeptSize(let windowID): "window \(windowID) keeps its size"
+        case .windowNotSentBack(let windowID): "window \(windowID) not sent back"
         case .ended(let end): "session ended: \(Self.name(of: end))"
         case .permissionMissing(let kind): "permission missing: \(kind.rawValue)"
         case .socketHeldByOtherProgram: "socket held by another program"

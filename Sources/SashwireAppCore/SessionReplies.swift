@@ -45,8 +45,23 @@ enum SessionReplies {
     static let leftDisplay = ErrorReply(
         code: .internal, message: "The window moved to another display.")
 
+    static let leftScreen = ErrorReply(
+        code: .internal, message: "The window went to the Dock or another Space.")
+
     static let captureStopped = ErrorReply(
         code: .internal, message: "Capture stopped unexpectedly.")
+
+    // A window off screen didn't come onto the Mac's screen in time, or a
+    // step of bringing it there failed. What was changed was sent back.
+    static let notBroughtHere = ErrorReply(
+        code: .internal, message: "The window didn't come onto the Mac's screen.")
+
+    // A show of a window that isn't on the Mac's screen didn't say the
+    // person agreed to bring it here, so nothing changed. Picking it again
+    // in the CLI asks first.
+    static let notAgreed = ErrorReply(
+        code: .internal,
+        message: "The window isn't on the Mac's screen. Pick it again to bring it here.")
 
     // A launch named no listable bundle in the app's own scan.
     static let noSuchApp = ErrorReply(
@@ -112,6 +127,7 @@ enum SessionReplies {
         switch end {
         case .windowClosed: windowClosed
         case .leftDisplay: leftDisplay
+        case .leftScreen: leftScreen
         case .failed: captureStopped
         }
     }

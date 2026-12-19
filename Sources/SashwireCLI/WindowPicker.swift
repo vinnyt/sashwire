@@ -26,6 +26,10 @@ enum PickerOutcome: Equatable, Sendable {
     /// Shows the window.
     case show(ResolvedWindow)
 
+    /// Shows the window the person agreed, in the ask, to bring onto the
+    /// Mac's screen.
+    case bringHere(ResolvedWindow)
+
     /// Opens the list of installed apps.
     case openLaunchList
 }
@@ -80,6 +84,10 @@ struct WindowPicker {
     /// once a list arrives without it.
     var returnWindow: ResolvedWindow?
 
+    /// The tagged window the header asks about, shown by Enter; nil when
+    /// no ask is open. While one is open its row is the one selected.
+    private(set) var asking: ResolvedWindow?
+
     /// The header's counts, for example `1 app · 1 window`.
     static func counts(apps: Int, windows: Int) -> String {
         counted(apps, "app", "apps") + " · " + counted(windows, "window", "windows")
@@ -95,12 +103,16 @@ struct WindowPicker {
     /// Lists the windows of `apps`, in order. The window to go back to is
     /// taken as `apps` list it now, its app's windows and its title with
     /// it, so going back counts new windows from this list. When it isn't
-    /// among them it has closed, so Esc quits from then on. A setup
-    /// notice ends: setup is done.
+    /// among them it has closed, so Esc quits from then on. The ask stays
+    /// on its window's row as `apps` list it now (`openAsk(_:)`), so its
+    /// text follows the window's place; it closes when the window is
+    /// gone, on screen, or its row is filtered out. A setup notice ends:
+    /// setup is done.
     mutating func listed(_ apps: [AppEntry]) {
         status = .listed
         list.setItems(WindowRow.rows(apps))
         returnWindow = returnWindow.flatMap { Self.relisted($0, in: apps) }
+        openAsk(asking)
         endSetupNotice()
     }
 
@@ -119,9 +131,11 @@ struct WindowPicker {
     /// Replaces the window rows with Sashwire.app's `message` until a list
     /// comes; the Launch… row stays, with the message wrapped after it. A
     /// setup notice ends, so the refusal shows once, in place of the rows.
+    /// The ask closes with its row.
     mutating func refused(_ message: String) {
         status = .refused(message)
         list.setItems([])
+        asking = nil
         endSetupNotice()
     }
 
@@ -134,14 +148,24 @@ struct WindowPicker {
     }
 
     /// Shows `notice` in place of the header until the next command; a
-    /// setup notice also ends at the next list answer (`notice`).
+    /// setup notice also ends at the next list answer (`notice`). The ask
+    /// closes: the notice takes its place.
     mutating func note(_ notice: PickerNotice) {
         self.notice = notice
+        asking = nil
     }
 
     /// Carries out `command` on a terminal of `terminalRows` rows. Every
-    /// command first clears the notice.
+    /// command first clears the notice and closes the ask; showing a
+    /// tagged window asks first (`asked(_:of:open:)`).
     mutating func handle(_ command: PickerCommand, terminalRows: Int) -> PickerOutcome {
+        let open = asking
+        asking = nil
+        return asked(handled(command, terminalRows: terminalRows), of: command, open: open)
+    }
+
+    // What `command` does, the ask aside.
+    private mutating func handled(_ command: PickerCommand, terminalRows: Int) -> PickerOutcome {
         notice = nil
         switch command {
         case .choose:
@@ -166,13 +190,60 @@ struct WindowPicker {
         return .redraw
     }
 
+    // `outcome`, what `command` did, with the ask. With an ask open
+    // (`open`), Enter shows its window, agreed, and Esc closes it.
+    // Otherwise a show of a tagged window asks about it (`openAsk(_:)`),
+    // unless it is the window asked about, clicked: that shows it,
+    // agreed. Only here is a show agreed, so Esc back to a window listed
+    // on screen shows it without agreement, and the app decides; Esc back
+    // to a tagged one no row shows changes nothing.
+    private mutating func asked(
+        _ outcome: PickerOutcome, of command: PickerCommand, open: ResolvedWindow?
+    ) -> PickerOutcome {
+        if let open, command == .choose {
+            return .bringHere(open)
+        }
+        if open != nil, command == .back {
+            return .redraw
+        }
+        guard case .show(let window) = outcome, window.window.place != nil else {
+            return outcome
+        }
+
+        if window.window.id == open?.window.id {
+            return .bringHere(window)
+        }
+
+        openAsk(window)
+        return .redraw
+    }
+
+    // Opens the ask about `window` on its row as listed now, and selects
+    // that row, so Enter shows the window highlighted. When no row shows
+    // it, the filter hiding it or the list lacking it, or it is listed on
+    // screen, no ask is open and the selection stays.
+    private mutating func openAsk(_ window: ResolvedWindow?) {
+        asking = nil
+        let key = window.map { WindowRowKey.window($0.window.id) }
+        guard let index = list.rows.firstIndex(where: { $0.key == key }),
+            let listed = list.rows[index].window, listed.window.place != nil
+        else {
+            return
+        }
+
+        list.select(index)
+        asking = listed
+    }
+
     /// The page to draw on a terminal of `terminalRows` rows, scrolled to
     /// show the selection.
     mutating func page(terminalRows: Int) -> PickerPage {
         let banner = banner
         list.scroll(toShow: visibleRows(terminalRows, banner: banner))
+        // An open ask takes the header, in its window's place as listed now.
+        let header = asking.flatMap { $0.window.place.map(PlaceText.ask) } ?? notice
         return PickerPage(
-            title: Self.title, counts: headerCounts, notice: notice, query: list.query,
+            title: Self.title, counts: headerCounts, notice: header, query: list.query,
             banner: banner, refusal: refusal, lines: list.rows.map(Self.line),
             selected: list.selected == nil ? nil : list.selectedIndex, top: list.top,
             footer: returnWindow == nil ? Self.quitFooter : Self.backFooter)
@@ -267,7 +338,9 @@ struct WindowPicker {
         case .window(let resolved):
             let title = resolved.window.title
             let secondary = TerminalText.isBlank(title) ? "" : title
-            return PickerLine(primary: resolved.app.name, secondary: secondary, style: .plain)
+            let tag = resolved.window.place.map(PlaceText.tag) ?? ""
+            return PickerLine(
+                primary: resolved.app.name, secondary: secondary, style: .plain, tag: tag)
         case .launch:
             return PickerLine(primary: launchLabel, secondary: "", style: .plain)
         }

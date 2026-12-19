@@ -54,12 +54,18 @@ public struct WindowEntry: Codable, Equatable, Sendable {
     /// The window's height, in points, for display.
     public let height: UInt32
 
+    /// Where the window is when it isn't on screen; nil means on screen.
+    public let place: WindowPlace?
+
     /// An entry for the window with ID `id`.
-    public init(id: UInt32, title: String, width: UInt32, height: UInt32) {
+    public init(
+        id: UInt32, title: String, width: UInt32, height: UInt32, place: WindowPlace? = nil
+    ) {
         self.id = id
         self.title = title
         self.width = width
         self.height = height
+        self.place = place
     }
 
     // Throws `.malformed(type)` when the title is over its limit.
@@ -82,11 +88,19 @@ public struct PaneSize: Codable, Equatable, Sendable {
     /// The pane's height, in pixels.
     public let pixelHeight: UInt32
 
+    /// Set when the person agreed to bring an off-screen window onto the
+    /// Mac's screen; nil means not agreed. `resize` carries the same
+    /// payload, and its value means nothing.
+    public let bringHere: BringHere?
+
     /// The size of the pane showing window `windowID`.
-    public init(windowID: UInt32, pixelWidth: UInt32, pixelHeight: UInt32) {
+    public init(
+        windowID: UInt32, pixelWidth: UInt32, pixelHeight: UInt32, bringHere: BringHere? = nil
+    ) {
         self.windowID = windowID
         self.pixelWidth = pixelWidth
         self.pixelHeight = pixelHeight
+        self.bringHere = bringHere
     }
 }
 

@@ -2,11 +2,13 @@ import Dispatch
 
 // Serial queues for Accessibility calls, so a slow app holds one, not a
 // pooled thread: a press's calls on `input`, the tracker's on `tracker`,
-// and fitting the shared window to its pane on `frames`.
+// fitting the shared window to its pane on `frames`, and asking whether
+// listed windows are minimised on `places`.
 enum AccessibilityQueue {
     static let input = DispatchQueue(label: "org.vinnyt.sashwire.accessibility")
     static let tracker = DispatchQueue(label: "org.vinnyt.sashwire.accessibility.tracker")
     static let frames = DispatchQueue(label: "org.vinnyt.sashwire.accessibility.frames")
+    static let places = DispatchQueue(label: "org.vinnyt.sashwire.accessibility.places")
 
     // `work`'s result, run on `queue`.
     static func run<Value: Sendable>(

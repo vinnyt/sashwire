@@ -28,7 +28,10 @@ import SashwireCore
 /// A launched app is started and its first window waited for
 /// (`LaunchRunner`) as a session task, so the session answers other
 /// requests meanwhile; one launch waits at a time, and another is refused
-/// while it does.
+/// while it does. The window list is read as a session task too
+/// (`WindowLister`), as placing windows off screen asks other apps, so
+/// input and hides don't wait for them; one list is read at a time, and
+/// the list requests that come meanwhile are answered from the next.
 ///
 /// After the handshake every error names what it answers (`ErrorKey`): a
 /// refused request its id, a refusal or end about a window that window.
@@ -41,7 +44,8 @@ import SashwireCore
 /// (the CLI closes, I/O fails, a protocol error, a version mismatch,
 /// `run()` is cancelled) every share stops side by side (its capture, its
 /// tasks, its window put back, its registry entry), a launch's wait for a
-/// window is cancelled and the connection is closed, each once.
+/// window and a list's read are cancelled, answering nothing, and the
+/// connection is closed, each once.
 /// The first end found is the one logged: a session that ended for its
 /// own reason before it was cancelled logs that reason. A capture that
 /// ends on its own ends only its share: the CLI is told why, about its
@@ -208,7 +212,7 @@ public final class AppSession: Sendable {
     private func handle(_ message: Message) async -> SessionEnd? {
         switch message {
         case .listRequest(let id):
-            return await reply(await gated(id) { await listing(id) })
+            return await list(id)
         case .show(let pane):
             return await answer(keyedTo: .window(pane.windowID)) { () async throws(Refusal) in
                 try await shares.show(pane)
@@ -265,15 +269,21 @@ public final class AppSession: Sendable {
         return await request()
     }
 
-    // The window list, answering request `id`.
-    private func listing(_ id: RequestID) async -> Message {
-        do throws(CatalogError) {
-            let windows = try await dependencies.catalog.windows()
-            return .listReply(
-                id, CatalogFilter.apps(from: windows, excludingBundleID: dependencies.ownBundleID))
+    // Queues request `id` for the window list, read as a session task
+    // (`WindowLister`) and answered from the next read; until setup is
+    // finished, refuses it here with `setupNeeded`, and nothing is read.
+    private func list(_ id: RequestID) async -> SessionEnd? {
+        do throws(Refusal) {
+            try gate.require()
         } catch {
-            return .error(SessionReplies.listing(error).keyed(.request(id)))
+            return await reply(.error(error.reply.keyed(.request(id))))
         }
+
+        let lister = WindowLister(dependencies: dependencies)
+        await state.queueList(
+            id, read: { await lister.read() },
+            answer: { [self] message in await answerTask(message) })
+        return nil
     }
 
     // The installed apps, from a scan made for request `id`.
@@ -296,14 +306,15 @@ public final class AppSession: Sendable {
         let runner = LaunchRunner(dependencies: dependencies)
         let start = await state.startLaunch(
             { await runner.run(target, answering: id) },
-            answer: { [self] message in await answerLaunch(message) })
+            answer: { [self] message in await answerTask(message) })
         guard start != .busy else {
             throw Refusal(reply: SessionReplies.launchBusy)
         }
     }
 
-    // Sends a launch's answer; when the peer is gone, the session ends.
-    private func answerLaunch(_ message: Message) async {
+    // Sends the answer a session task gives, a launch's or a list's; when
+    // the peer is gone, the session ends.
+    private func answerTask(_ message: Message) async {
         if await reply(message) != nil {
             await state.finish(.ioError)
         }
