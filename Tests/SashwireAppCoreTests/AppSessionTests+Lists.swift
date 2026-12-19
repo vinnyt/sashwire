@@ -22,8 +22,11 @@ extension AppSessionTests {
             id: 8, pid: 300, bundleID: "com.apple.TextEdit", appName: "TextEdit", title: "Draft",
             place: .otherSpace)
 
-        // Window 42 on screen, and Notes' window off screen.
-        static let catalog = FakeCatalog([Fixtures.w42, groceries])
+        // A new catalog of window 42 on screen and Notes' window off
+        // screen, so each test counts its own reads.
+        static var catalog: FakeCatalog {
+            FakeCatalog([Fixtures.w42, groceries])
+        }
 
         // The list once placed: Notes' window isn't minimised, so it stays
         // on another Space and isn't listed.
@@ -60,26 +63,31 @@ extension AppSessionTests {
             #expect(!listedEarly)
         }
 
-        @Test("list requests that come while a list is read are each answered once, in turn")
-        func queuedListsAnswered() async {
+        // A burst costs the read running and one more, whatever its size.
+        @Test("list requests that come while a list is read are answered from one more read")
+        func waitingListsShareRead() async {
             let places = FakePlaces(reads: .held)
+            let catalog = Self.catalog
             let rig = Rig(
-                [.listRequest(1), .listRequest(2)], then: .staysOpen, catalog: Self.catalog,
-                places: places)
+                [.listRequest(1), .listRequest(2), .listRequest(3)], then: .staysOpen,
+                catalog: catalog, places: places)
             async let served: Void = rig.session.run()
             await places.hiddenGate.waitForArrivals(1)
-            // The hello, both requests, then the read that waits for more.
-            await rig.connection.waitForReceives(4)
+            // The hello, the three requests, then the read that waits for
+            // more.
+            await rig.connection.waitForReceives(5)
 
             places.hiddenGate.release()
-            await rig.connection.waitForSent { $0.count == 3 }
+            await rig.connection.waitForSent { $0.count == 4 }
             rig.connection.hangUp()
             await served
 
             #expect(
                 rig.connection.sent == [
                     .hello(.current), .listReply(1, Self.apps), .listReply(2, Self.apps),
+                    .listReply(3, Self.apps),
                 ])
+            #expect(catalog.callCount == 2)
             #expect(places.hiddenReads == [200, 200])
         }
 

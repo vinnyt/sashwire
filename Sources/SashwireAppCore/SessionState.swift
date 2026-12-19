@@ -84,13 +84,6 @@ enum LaunchStart: Sendable {
     case ending
 }
 
-// A list request waiting in `SessionState.queueList(_:answer:)`: the read
-// that gives its answer, and what sends that answer.
-struct QueuedList: Sendable {
-    let read: @Sendable () async -> Message
-    let answer: @Sendable (Message) async -> Void
-}
-
 // The client label, the shares, the run of refusals and how the session
 // ends.
 actor SessionState {
@@ -110,9 +103,9 @@ actor SessionState {
     // The launch running now, if any; also among `workers`.
     private var launch: Task<Void, Never>?
 
-    // The list requests waiting for their read, oldest first, and the task
-    // reading them in turn, if any; also among `workers`.
-    private var lists: [QueuedList] = []
+    // The list requests waiting for the next read, oldest first, and the
+    // task reading for them, if any; also among `workers`.
+    private var lists: [RequestID] = []
     private var lister: Task<Void, Never>?
 
     // The session's teardown, once it is ending.
@@ -226,35 +219,41 @@ actor SessionState {
         return .started
     }
 
-    // Queues a list request: `read` gives its answer, and `answer` sends
-    // it. One read runs at a time, as a session task, so a request that
-    // comes while one is read waits its turn, and each is answered once.
-    // The teardown cancels the read running then, which answers nothing,
-    // and none waiting is read; once the session is ending, nothing is
-    // queued.
+    // Queues list request `id`. One read runs at a time, as a session
+    // task: the requests that come while it runs wait, and once it has
+    // answered, one more read answers them all, each by its id, oldest
+    // first, through `answer`. So a burst costs the read running and one
+    // more, each request is answered once, from a read that started after
+    // it came. `read` and `answer` are the same for every request of a
+    // session; the call that starts the task gives the ones it uses. The
+    // teardown cancels the read running, which answers nothing, and drops
+    // the requests waiting; once the session is ending, nothing is queued.
     func queueList(
-        _ read: @escaping @Sendable () async -> Message,
+        _ id: RequestID,
+        read: @escaping @Sendable () async -> WindowList,
         answer: @escaping @Sendable (Message) async -> Void
     ) {
         guard teardown == nil else {
             return
         }
 
-        lists.append(QueuedList(read: read, answer: answer))
+        lists.append(id)
         guard lister == nil else {
             return
         }
 
-        // The task begins on this actor, so it can't take a request, or
+        // The task begins on this actor, so it can't take the requests, or
         // clear `lister`, before this sets it.
         lister = start { [self] in
-            while let list = await nextList() {
-                let reply = await list.read()
-                guard await !isEnding else {
-                    return
-                }
+            while let ids = await nextLists() {
+                let list = await read()
+                for id in ids {
+                    guard await !isEnding else {
+                        break
+                    }
 
-                await list.answer(reply)
+                    await answer(list.answer(id))
+                }
             }
         }
     }
@@ -338,15 +337,17 @@ actor SessionState {
         return teardown == nil
     }
 
-    // The oldest list request waiting, taken off the queue; nil, freeing
-    // the list task's slot, when none waits or the session is ending.
-    private func nextList() -> QueuedList? {
-        guard teardown == nil, !lists.isEmpty else {
+    // Every list request waiting, oldest first, taken off the queue for
+    // the next read; nil, freeing the list task's slot, when none waits,
+    // as once the teardown has dropped them.
+    private func nextLists() -> [RequestID]? {
+        guard !lists.isEmpty else {
             lister = nil
             return nil
         }
 
-        return lists.removeFirst()
+        defer { lists = [] }
+        return lists
     }
 
     // Takes every share, so no one else stops them, and stops them side by
@@ -362,9 +363,11 @@ actor SessionState {
         let stopping = Array(shares.values)
         shares = [:]
         // A launch waiting for a window stops waiting, and a list read
-        // stops placing windows; neither answers.
+        // stops placing windows; neither answers, and no list request
+        // waiting is read.
         launch?.cancel()
         lister?.cancel()
+        lists = []
         let task = Task { [connection, registry, log] in
             await withDiscardingTaskGroup { group in
                 for share in stopping {

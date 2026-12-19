@@ -31,7 +31,7 @@ import SashwireCore
 /// while it does. The window list is read as a session task too
 /// (`WindowLister`), as placing windows off screen asks other apps, so
 /// input and hides don't wait for them; one list is read at a time, and
-/// a list request that comes meanwhile waits its turn.
+/// the list requests that come meanwhile are answered from the next.
 ///
 /// After the handshake every error names what it answers (`ErrorKey`): a
 /// refused request its id, a refusal or end about a window that window.
@@ -269,9 +269,9 @@ public final class AppSession: Sendable {
         return await request()
     }
 
-    // Queues reading the window list for request `id` as a session task
-    // (`WindowLister`), which answers it in turn; until setup is finished,
-    // refuses it here with `setupNeeded`, and nothing is read.
+    // Queues request `id` for the window list, read as a session task
+    // (`WindowLister`) and answered from the next read; until setup is
+    // finished, refuses it here with `setupNeeded`, and nothing is read.
     private func list(_ id: RequestID) async -> SessionEnd? {
         do throws(Refusal) {
             try gate.require()
@@ -281,7 +281,7 @@ public final class AppSession: Sendable {
 
         let lister = WindowLister(dependencies: dependencies)
         await state.queueList(
-            { await lister.list(answering: id) },
+            id, read: { await lister.read() },
             answer: { [self] message in await answerTask(message) })
         return nil
     }
