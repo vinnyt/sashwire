@@ -60,6 +60,10 @@ struct ShownWindow {
     /// latest list; never below 0. The title row's hint counts them.
     var extraWindows = 0
 
+    /// Whether Sashwire may control the shown app, as the latest list with
+    /// the app in it says; nil until one comes after the show's own.
+    var listedControl: Permission?
+
     /// Where the show stands with following the app's new window: waiting
     /// for one since the window closed, or followed to with its notice;
     /// nil for neither.
@@ -78,7 +82,7 @@ struct ShownWindow {
     /// The title row, drawn on the first row of `canvas`, the pane's. It is
     /// the first of these there is: the closed notice while the session
     /// waits for the app's new window, its `closed` never cut; the follow
-    /// notice; the window's title with the hint (`WindowTitle.row`). Each
+    /// notice, or why input was refused; the window's title with the hint (`WindowTitle.row`). Each
     /// is fitted to the canvas's columns.
     func titleRow(on canvas: PaneCanvas) -> String {
         canvas.row(0, titleText(columns: canvas.columns))
@@ -94,7 +98,9 @@ struct ShownWindow {
             return TerminalText.fitted(followNotice, toCells: columns)
         }
 
-        return WindowTitle.row(window.title, extra: extraWindows, columns: columns)
+        return WindowTitle.row(
+            window.title, extra: extraWindows, control: listedControl ?? window.app.control,
+            columns: columns)
     }
 }
 

@@ -246,10 +246,10 @@ private func cases(like permission: Permission) -> [Permission] {
 
 private func cases(like code: ErrorCode) -> [ErrorCode] {
     switch code {
-    case .versionMismatch, .notAllowed, .permissionMissing, .noSuchWindow,
+    case .versionMismatch, .notAllowed, .permissionMissing, .viewOnly, .noSuchWindow,
         .noSuchApp, .malformed, .internal, .unsupported:
         [
-            .versionMismatch, .notAllowed, .permissionMissing, .noSuchWindow,
+            .versionMismatch, .notAllowed, .permissionMissing, .viewOnly, .noSuchWindow,
             .noSuchApp, .malformed, .internal, .unsupported,
         ]
     }

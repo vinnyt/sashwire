@@ -88,8 +88,8 @@ enum FollowStage: Equatable, Sendable {
     /// the close.
     case waiting(ticks: Int)
 
-    /// The window was followed to: its title row reads `notice` until it
-    /// ends. `ticks` counts the hint's ticks since the window's first
-    /// frame.
+    /// The window was followed to, or refused input: its title row reads
+    /// `notice` until it ends. `ticks` counts the hint's ticks since the window's first
+    /// frame, or since the refusal.
     case followed(notice: String, ticks: Int)
 }

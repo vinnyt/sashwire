@@ -20,6 +20,27 @@ struct CatalogFilterTests {
         try WireEncoder.encode(.listReply(.largest, apps)).reduce(0) { $0 + $1.count }
     }
 
+    // Titles too long to all fit are cut, which makes every entry anew.
+    @Test("each app's control is kept, even when the list is cut to fit", arguments: [1, 700])
+    func controlKept(windows: UInt32) {
+        let title = String(repeating: "t", count: 4000)
+        let catalog = [("com.example.yes", Int32(1)), ("com.example.no", 2)].flatMap { id, pid in
+            (1...windows).map { number in
+                CatalogWindow(
+                    id: UInt32(pid) * 10_000 + number, layer: 0, appPID: pid, bundleID: id,
+                    appName: id, title: title, frame: Fixtures.rect(0, 0, 600, 400),
+                    isOnScreen: true)
+            }
+        }
+
+        let apps = CatalogFilter.apps(from: catalog, excludingBundleID: Fixtures.ownBundleID) {
+            $0 == "com.example.yes" ? .granted : .denied
+        }
+
+        #expect(apps.map(\.bundleID) == ["com.example.no", "com.example.yes"])
+        #expect(apps.map(\.control) == [.denied, .granted])
+    }
+
     @Test("a normal window is listed under its app")
     func listsWindow() {
         let expected = AppEntry(

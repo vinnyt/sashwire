@@ -170,7 +170,9 @@ extension ShowFlow {
     /// until setup is done. `.internal` is the app failing, as when
     /// the window moved to another display or capture stopped: the picker
     /// opens with its message, and Esc goes back to the window, whatever
-    /// opened it. Anything else ends the run.
+    /// opened it. `.viewOnly` is the app refusing input for a window it
+    /// goes on showing: the title row says why for a while. Anything else
+    /// ends the run.
     ///
     /// The first frame is the first the show took (`ShownWindow.lastFrame`):
     /// input goes out only after it, so a refusal of input can't come
@@ -200,6 +202,8 @@ extension ShowFlow {
             try await backToPicker(from: shown, notice: PickerNotice.refusal(reply), &state)
         case .internal:
             try await pickAfterFailure(shown, notice: PickerNotice.refusal(reply), &state)
+        case .viewOnly:
+            try await sayInTitle(reply.message, &state)
         default:
             throw .failed(.server(reply))
         }

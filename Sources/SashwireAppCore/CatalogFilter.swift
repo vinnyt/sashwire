@@ -77,10 +77,12 @@ public enum CatalogFilter {
     /// `WireLimits.maxControlBytes`, whatever request id it names, as the
     /// real encoder measures it: titles first, evenly; app names and
     /// bundle IDs only if titles alone can't make room. Windows are never
-    /// dropped for size.
+    /// dropped for size. Each app is marked as `control` says of its bundle
+    /// ID.
     public static func apps(
         from catalog: [CatalogWindow],
-        excludingBundleID ownBundleID: String
+        excludingBundleID ownBundleID: String,
+        control: (String) -> Permission = { _ in .granted }
     ) -> [AppEntry] {
         let listed = catalog.lazy
             .compactMap { window in
@@ -93,7 +95,8 @@ public enum CatalogFilter {
             groups[window.appPID, default: AppGroup(owner: window)].windows.append(entry)
         }
 
-        return fittedToControlMessage(groups.values.map(\.entry).sorted(by: isOrderedBefore))
+        let entries = groups.values.map { $0.entry(control: control($0.owner.bundleID)) }
+        return fittedToControlMessage(entries.sorted(by: isOrderedBefore))
     }
 
     /// The window `id` in `catalog` if it passes the same per-window rules
@@ -157,12 +160,13 @@ private struct AppGroup {
     let owner: CatalogWindow
     var windows: [WindowEntry] = []
 
-    var entry: AppEntry {
+    func entry(control: Permission) -> AppEntry {
         AppEntry(
             pid: owner.appPID,
             bundleID: WireLimits.clampedForWire(owner.bundleID),
             name: WireLimits.clampedForWire(owner.appName),
-            windows: windows
+            windows: windows,
+            control: control
         )
     }
 }

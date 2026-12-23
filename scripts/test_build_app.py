@@ -129,7 +129,7 @@ class InfoPlistTests(unittest.TestCase):
         "CFBundleInfoDictionaryVersion": "6.0",
         "CFBundleShortVersionString": "0.1.0",
         "CFBundleVersion": "0.1.0",
-        "LSMinimumSystemVersion": "15.0",
+        "LSMinimumSystemVersion": "26.0",
         "LSUIElement": True,
         "CFBundleIconFile": "AppIcon",
         "SUPublicEDKey": SPARKLE_PUBLIC_KEY,

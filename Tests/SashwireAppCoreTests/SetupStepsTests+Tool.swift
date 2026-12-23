@@ -25,7 +25,7 @@ extension SetupStepsTests {
         ) -> SetupFacts {
             SetupFacts(
                 screenRecording: screenRecording,
-                accessibility: .denied,
+                reach: .noApps,
                 input: input,
                 deferred: deferred,
                 remoteLogin: .accepting,
@@ -42,7 +42,7 @@ extension SetupStepsTests {
             userName: "v", localHostName: "Vs-Mac", homeDirectory: "/Users/v",
             bundlePath: "/private/var/folders/x1/abc123/T/AppTranslocation/"
                 + "6A1D9C2E-0F3B-4C5D-8E7F-9A0B1C2D3E4F/d/Sashwire.app",
-            processID: 4242)
+            processID: 4242, controlPermission: .accessibility)
 
         // Whether a launch opens the window with everything granted and
         // the tool as given.
@@ -80,8 +80,10 @@ extension SetupStepsTests {
             #expect(
                 page.panel
                     == SetupPanel(
-                        message: SetupText.message(of: .commandLineTool),
+                        message: SetupText.message(
+                            of: .commandLineTool, control: .accessibility),
                         detail: nil,
+                        caution: nil,
                         commands: [],
                         iconNote: nil,
                         buttons: [
@@ -140,6 +142,7 @@ extension SetupStepsTests {
                     == SetupPanel(
                         message: ToolInstallText.unavailable(problem).body,
                         detail: nil,
+                        caution: nil,
                         commands: [],
                         iconNote: nil,
                         buttons: [SetupButton(title: "Skip", action: .skip, emphasis: .link)],
@@ -168,6 +171,7 @@ extension SetupStepsTests {
                     == SetupPanel(
                         message: ToolInstallText.unavailable(problem).title,
                         detail: ToolInstallText.unavailable(problem).body,
+                        caution: nil,
                         commands: [],
                         iconNote: SetupText.iconNote,
                         buttons: [SetupButton(title: "Done", action: .done, emphasis: .prominent)],

@@ -20,7 +20,7 @@ extension SetupStepsTests {
         ) -> SetupFacts {
             SetupFacts(
                 screenRecording: screenRecording,
-                accessibility: accessibility,
+                reach: ControlReach(accessibility),
                 input: .available,
                 deferred: [],
                 remoteLogin: remoteLogin,
