@@ -28,6 +28,11 @@ enum SetupPalette {
     private static let greenLight = HexColor(hex: 0x1E9E45)
     private static let greenDark = HexColor(hex: 0x30D158)
 
+    // Cautions: a cream that stays clean over the current card's teal in
+    // light mode, and amber for tints and edges. Both too light for text.
+    private static let cream = HexColor(hex: 0xFFF6DC)
+    private static let amber = HexColor(hex: 0xF5B301)
+
     // Neutral overlays: black darkens in light mode, white lightens in
     // dark mode.
     private static let black = HexColor(hex: 0x000000)
@@ -54,6 +59,10 @@ enum SetupPalette {
     static var noticeFill: NSColor { greenAt(Alphas(light: 0.13, dark: 0.13)) }
     static var noticeEdge: NSColor { greenAt(Alphas(light: 0.4, dark: 0.4)) }
 
+    /// A caution: cream or an amber tint, and its edge.
+    static var cautionFill: NSColor { dynamic(cream, amber, Alphas(light: 1, dark: 0.14)) }
+    static var cautionEdge: NSColor { dynamic(amber, amber, Alphas(light: 0.6, dark: 0.45)) }
+
     /// A command's box on Ready: lighter than the card in light mode,
     /// darker in dark mode, like a text field; and its edge.
     static var fieldFill: NSColor { dynamic(white, black, Alphas(light: 0.78, dark: 0.22)) }
@@ -62,6 +71,10 @@ enum SetupPalette {
     /// The drag helper's dashed ring around Sashwire's icon, and its fill.
     static var ring: NSColor { tealAt(Alphas(light: 0.7, dark: 0.7)) }
     static var ringFill: NSColor { tealAt(Alphas(light: 0.07, dark: 0.07)) }
+
+    /// The ring around Sashwire's row in System Settings: lighter than the
+    /// accent in dark mode, to stand out from the list.
+    static var rowRing: NSColor { dynamic(tealLight, linkDark, .opaque) }
 
     private static func tealAt(_ alphas: Alphas) -> NSColor {
         dynamic(tealLight, tealDark, alphas)

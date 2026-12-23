@@ -201,9 +201,9 @@ extension ShowFlow {
 
     // Counts the shown app's windows in `apps`, the app's list, beyond
     // those it had when the show started, passing over new ones other
-    // panes show (`ShownWindow.newWindows(in:skipping:)`). When the count
-    // changed the title row is drawn again; while the help covers the
-    // pane, once it closes.
+    // panes show (`ShownWindow.newWindows(in:skipping:)`). Notes whether
+    // Sashwire may control the app, too. When either changed the title row
+    // is drawn again; while the help covers the pane, once it closes.
     private func countNewWindows(in apps: [AppEntry], _ state: inout ShowState)
         async throws(ShowEnd)
     {
@@ -213,11 +213,14 @@ extension ShowFlow {
 
         let elsewhere = state.panes.windows(besides: state.panes.current.id)
         let extra = shown.newWindows(in: apps, skipping: elsewhere)
-        guard extra != shown.extraWindows else {
+        let known = shown.listedControl ?? shown.window.app.control
+        let control = apps.first { $0.pid == shown.window.app.pid }?.control ?? known
+        guard extra != shown.extraWindows || control != known else {
             return
         }
 
         shown.extraWindows = extra
+        shown.listedControl = control
         state.shown = shown
         guard !state.helpOpen else {
             return

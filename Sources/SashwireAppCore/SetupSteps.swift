@@ -5,7 +5,8 @@ public enum SettingsPane: Equatable, Sendable {
     /// Privacy & Security › Screen & System Audio Recording.
     case screenRecording
 
-    /// Privacy & Security › Accessibility.
+    /// Privacy & Security › Accessibility, or, from macOS 27, the page
+    /// `ControlPermission.settingsName` names. The address is the same.
     case accessibility
 
     /// General › Sharing, where Remote Login is.
@@ -43,6 +44,10 @@ public enum DeferrableStep: String, CaseIterable, Equatable, Sendable {
     /// Accessibility, put off with "Not now".
     case accessibility
 
+    /// Control of every app, put off with "Use Chosen Apps": the person
+    /// allowed only some, and wants it so.
+    case fullAccess
+
     /// Remote Login, put off with "Skip".
     case remoteLogin
 
@@ -50,102 +55,11 @@ public enum DeferrableStep: String, CaseIterable, Equatable, Sendable {
     case commandLineTool
 }
 
-/// Facts about this Mac and this copy of Sashwire.app that setup shows or
-/// relaunches with.
-public struct HostFacts: Equatable, Sendable {
-    /// The short name of the user running Sashwire.app, such as `v`.
-    public let userName: String
-
-    /// The Mac's local host name without `.local`, such as `Vs-Mac`, if
-    /// known.
-    public let localHostName: String?
-
-    /// The user's home folder, such as `/Users/v`.
-    public let homeDirectory: String
-
-    /// Sashwire.app's path, such as `/Users/v/Applications/Sashwire.app`.
-    public let bundlePath: String
-
-    /// This copy's process ID.
-    public let processID: Int32
-
-    /// Facts as read from macOS.
-    public init(
-        userName: String,
-        localHostName: String?,
-        homeDirectory: String,
-        bundlePath: String,
-        processID: Int32
-    ) {
-        self.userName = userName
-        self.localHostName = localHostName
-        self.homeDirectory = homeDirectory
-        self.bundlePath = bundlePath
-        self.processID = processID
-    }
-}
-
-// Whether Screen Recording works in this copy of Sashwire.app.
-enum ScreenRecordingState: Equatable, Sendable {
-    // Not granted.
-    case missing
-
-    // Granted while this copy runs; it takes effect after a reopen.
-    case needsReopen
-
-    // Granted and in effect.
-    case ready
-}
-
-// Whether something on this Mac accepts SSH connections.
-enum RemoteLoginState: Equatable, Sendable {
-    // Not checked yet; the step doesn't tick off.
-    case unknown
-
-    // Nothing accepted a connection.
-    case off
-
-    // Something accepts SSH connections: a connection was accepted.
-    case accepting
-}
-
-// Whether `sashwire` runs by name: the menu item's Install Command-Line
-// Tool… would find it there already.
-enum ToolStepState: Equatable, Sendable {
-    // /usr/local/bin/sashwire links to this copy, or Homebrew's link is
-    // there.
-    case installed
-
-    // Anything else: nothing, a link to another copy, or a file Sashwire
-    // didn't make.
-    case notInstalled
-
-    // This copy can't install it, for the reason given.
-    case unavailable(ToolInstallProblem)
-}
-
-// Everything the step list depends on.
-struct SetupFacts: Equatable, Sendable {
-    let screenRecording: ScreenRecordingState
-    let accessibility: Permission
-    let input: InputSupport
-
-    // Steps the person put off with "Not now" or "Skip".
-    let deferred: Set<DeferrableStep>
-
-    let remoteLogin: RemoteLoginState
-    let commandLineTool: ToolStepState
-
-    // Permissions whose System Settings page was opened in this run.
-    let settingsOpened: Set<PermissionKind>
-
-    let notice: GrantNotice
-
-    let host: HostFacts
-}
-
 // Derives the setup page from the facts as they are now, not from saved
 // progress.
+//
+// From macOS 27.3 the permission to control apps comes first: with it,
+// setup can point at Sashwire on Screen Recording's page.
 //
 // Rows: Screen Recording and Ready always; Reopen only when a grant
 // waits for it; Accessibility only with input and not put off; Remote
@@ -154,21 +68,29 @@ struct SetupFacts: Equatable, Sendable {
 // there always is one), the rest ○. Rows are numbered from 1; Reopen
 // takes Screen Recording's number and isn't counted, so the count stays
 // put while it comes and goes. The panel is the ● row's. The notice
-// shows above the rows while `GrantNotice.shown(on:)` keeps it.
+// shows above the rows while `GrantNotice.shown(on:)` keeps it. While the
+// notice is held on a step, that row is the ● one, and its panel only says
+// that its permission is on.
 enum SetupSteps {
-    private static let order: [SetupStep] = [
-        .screenRecording, .reopen, .accessibility, .remoteLogin, .commandLineTool, .done,
-    ]
+    // Reopen follows Screen Recording, whose number it takes.
+    private static func order(_ control: ControlPermission) -> [SetupStep] {
+        let recording: [SetupStep] = [.screenRecording, .reopen]
+        let permissions =
+            control.takesDrag ? recording + [.accessibility] : [.accessibility] + recording
+        return permissions + [.remoteLogin, .commandLineTool, .done]
+    }
 
     static func page(for facts: SetupFacts) -> SetupPage {
-        let shown = order.filter { isShown($0, facts) }
-        let current = shown.first { !isSatisfied($0, facts) } ?? .done
+        let shown = order(facts.host.controlPermission).filter { isShown($0, facts) }
+        let held = facts.notice.held
+        let current = held ?? shown.first { !isSatisfied($0, facts) } ?? .done
         let rows = zip(shown, numbers(of: shown)).map { step, number in
             SetupRow(
                 step: step,
                 mark: mark(of: step, current: current, facts: facts),
-                title: SetupText.title(of: step),
+                title: SetupText.title(of: step, control: facts.host.controlPermission),
                 reason: SetupText.reason(of: step),
+                limit: step == .accessibility ? SetupText.limit(of: facts.reach) : nil,
                 number: number
             )
         }
@@ -176,12 +98,12 @@ enum SetupSteps {
         // Ready is always the last row, so its number is the count.
         let count = rows.last?.number ?? 0
         let position = rows.first { $0.step == current }?.number ?? count
-        let panel = panel(for: current, facts: facts)
+        let panel = held == nil ? panel(for: current, facts: facts) : heldPanel(facts)
 
         // A notice can first appear on Ready; under a warning there,
         // nothing is celebrated.
         return SetupPage(
-            notice: SetupText.notice(for: facts.notice.shown(on: current).kinds),
+            notice: held == nil ? lines(facts.notice.shown(on: current).kinds, facts) : [],
             subtitle: SetupText.subtitle(step: position, of: count),
             rows: rows,
             panel: panel,
@@ -221,7 +143,7 @@ enum SetupSteps {
         case .screenRecording:
             facts.screenRecording != .missing
         case .accessibility:
-            facts.accessibility == .granted
+            facts.reach.settled(facts.deferred) == .granted
         case .remoteLogin:
             facts.remoteLogin == .accepting
         case .commandLineTool:
@@ -234,11 +156,26 @@ enum SetupSteps {
     private static func mark(of step: SetupStep, current: SetupStep, facts: SetupFacts)
         -> StepMark
     {
-        if isSatisfied(step, facts) {
-            return .done
+        if step == current {
+            return .current
         }
 
-        return step == current ? .current : .upcoming
+        return isSatisfied(step, facts) ? .done : .upcoming
+    }
+
+    // The notice's lines for the permissions in `kinds`.
+    private static func lines(_ kinds: Set<PermissionKind>, _ facts: SetupFacts) -> [GrantLine] {
+        SetupText.notice(
+            for: kinds, control: facts.host.controlPermission, reach: facts.reach)
+    }
+
+    // The panel of the step the notice is held on: its permission is on,
+    // and there is nothing to press.
+    private static func heldPanel(_ facts: SetupFacts) -> SetupPanel {
+        let kinds = facts.notice.kinds.filter { $0.step == facts.notice.held }
+        return SetupPanel(
+            message: lines(kinds, facts).map(\.spoken).joined(), detail: nil, caution: nil,
+            commands: [], iconNote: nil, buttons: [], readyMark: nil)
     }
 
     // Putting the step off is a link; of the other buttons, the last is
@@ -250,6 +187,7 @@ enum SetupSteps {
         return SetupPanel(
             message: message(for: step, facts: facts),
             detail: detail(for: step, facts: facts),
+            caution: SetupText.caution(for: step, control: facts.host.controlPermission),
             commands: step == .done
                 ? SetupText.connectCommands(facts.host, tool: facts.commandLineTool) : [],
             iconNote: step == .done ? SetupText.iconNote : nil,
@@ -284,7 +222,9 @@ enum SetupSteps {
     // and its detail the body.
     private static func message(for step: SetupStep, facts: SetupFacts) -> String {
         guard step == .commandLineTool || step == .done, let problem = toolProblem(facts) else {
-            return SetupText.message(of: step)
+            return step == .accessibility && facts.reach == .chosenApps
+                ? SetupText.chosenAppsMessage
+                : SetupText.message(of: step, control: facts.host.controlPermission)
         }
 
         let alert = ToolInstallText.unavailable(problem)
@@ -300,7 +240,9 @@ enum SetupSteps {
         case .done:
             toolProblem(facts).map { ToolInstallText.unavailable($0).body }
                 ?? SetupText.connectDetail
-        case .reopen, .accessibility, .remoteLogin, .commandLineTool:
+        case .accessibility:
+            facts.reach == .chosenApps ? SetupText.chosenAppsDetail : nil
+        case .reopen, .remoteLogin, .commandLineTool:
             nil
         }
     }
@@ -332,7 +274,8 @@ enum SetupSteps {
         case .reopen:
             return [.reopen]
         case .accessibility:
-            return [.openSettings(.accessibility), .notNow]
+            let open = SetupAction.openSettings(.accessibility)
+            return facts.reach == .chosenApps ? [.useChosenApps, open] : [open, .notNow]
         case .remoteLogin:
             return [.openSettings(.sharing), .skip]
         case .commandLineTool:

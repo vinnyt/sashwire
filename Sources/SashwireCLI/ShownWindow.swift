@@ -77,12 +77,16 @@ struct ShownWindow {
         return max(0, windows.count - startWindows - elsewhere.count)
     }
 
-    /// A note of the CLI's own that the title row shows in place of the
-    /// title, such as `PaneText.noRoom`, until the hint tick at which
-    /// `WindowFollow.noticeEnds(atTick:)` holds, or the window closes; one
-    /// set while the session waits for the app's new window, in place of
-    /// the closed notice until the wait ends. Nil for none.
+    /// A note that the title row shows in place of the title, such as
+    /// `PaneText.noRoom` or why the app refused input, until the hint tick
+    /// at which `WindowFollow.noticeEnds(atTick:)` holds, or the window
+    /// closes; one set while the session waits for the app's new window,
+    /// in place of the closed notice until the wait ends. Nil for none.
     var note: TitleNote?
+
+    /// Whether Sashwire may control the shown app, as the latest list with
+    /// the app in it says; nil until one comes after the show's own.
+    var listedControl: Permission?
 
     /// Where the show stands with following the app's new window: waiting
     /// for one since the window closed, or followed to with its notice;
@@ -124,12 +128,14 @@ struct ShownWindow {
             return TerminalText.fitted(followNotice, toCells: columns)
         }
 
-        return WindowTitle.row(window.title, extra: extraWindows, columns: columns)
+        return WindowTitle.row(
+            window.title, extra: extraWindows, control: listedControl ?? window.app.control,
+            columns: columns)
     }
 }
 
-/// A note of the CLI's own on a window's title row, and the hint ticks
-/// counted since it was set.
+/// A note on a window's title row, and the hint ticks counted since it was
+/// set.
 struct TitleNote: Equatable {
     /// What the title row says.
     let text: String

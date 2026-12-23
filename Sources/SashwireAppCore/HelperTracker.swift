@@ -30,10 +30,17 @@ final class HelperTracker {
         self.finder = finder
     }
 
-    // Shows the helper for `step` beside System Settings, else beside the
-    // setup window at `setupFrame` (AppKit space). Showing again places it
-    // anew.
-    func show(for step: SetupStep, setupFrame: Rect?) {
+    // The helper's frame, in AppKit space; nil while it is closed.
+    var frame: Rect? {
+        shown.map { Rect(origin: $0.origin, size: helper.size) }
+    }
+
+    // Shows the helper for `step`, saying `text`, beside System Settings,
+    // else beside the setup window at `setupFrame` (AppKit space). Showing
+    // again places it anew. The text comes first: it sets the size the
+    // helper is placed at.
+    func show(for step: SetupStep, text: HelperText, setupFrame: Rect?) {
+        helper.explain(text)
         let window = finder.settingsWindow()
         let origin = place(beside: window, setupFrame: setupFrame)
         shown = Shown(step: step, origin: origin, sawSettings: window != .closed)
@@ -97,7 +104,7 @@ final class HelperTracker {
 
 extension SettingsWindow {
     // The windows' bounds, in window-list space; none while closed.
-    fileprivate var bounds: [Rect] {
+    var bounds: [Rect] {
         switch self {
         case .closed:
             []

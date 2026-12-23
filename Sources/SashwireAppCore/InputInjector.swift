@@ -47,6 +47,9 @@ import SashwireCore
 /// repeat: check ─ focused ─▶ post; not ─▶ drop (the key stays held)
 /// ```
 ///
+/// With control of only chosen apps (`InputRouter`), a move is hit-tested
+/// as a click is, and a press for an Open or Save panel is dropped.
+///
 /// `raise()`, for the CLI's `raise`, takes a press's steps within the
 /// same budget, and posts nothing.
 ///
@@ -58,9 +61,9 @@ import SashwireCore
 /// landing is being decided then is dropped when the decision ends. Callers
 /// inject one event at a time, awaiting each, so events keep their order.
 actor InputInjector {
-    /// Where a button press or scroll maps to.
+    /// Where a button press or scroll, or a move that names its window, maps.
     private enum PressPoint: Equatable {
-        /// The event isn't a button press or scroll.
+        /// The event is none of these.
         case notAPress
 
         /// It maps to this global point.
@@ -96,6 +99,7 @@ actor InputInjector {
 
     private let target: FocusTarget
     private let dependencies: InputDependencies
+    private var router: InputRouter
     private var geometry: ShareGeometry
     private var inputState = InputState()
     private var isStopped = false
@@ -109,11 +113,17 @@ actor InputInjector {
     /// scroll lands on the panel or sheet it found.
     private var lastFocus = FocusReport.unchecked
 
-    /// An injector for `target`, mapping pointer events with `geometry`.
-    init(target: FocusTarget, geometry: ShareGeometry, dependencies: InputDependencies) {
+    /// An injector for `target`, mapping pointer events with `geometry`,
+    /// that sends input as `permissions` allow at each event.
+    init(
+        target: FocusTarget, geometry: ShareGeometry, dependencies: InputDependencies,
+        permissions: any PermissionReading
+    ) {
         self.target = target
         self.geometry = geometry
         self.dependencies = dependencies
+        router = InputRouter(
+            pid: target.pid, poster: dependencies.poster, permissions: permissions)
     }
 
     /// Records a picture about to be sent: its size, and the capture
@@ -148,6 +158,9 @@ actor InputInjector {
         if !steps.isEmpty, let reason = await focusRefusal(taking: steps, by: deadline) {
             return .dropped(reason)
         }
+        guard steps.isEmpty || router.canReach(lastFocus) else {
+            return .dropped(.systemPanel)
+        }
 
         let area: PressPart?
         var stray: StrayLanding?
@@ -175,7 +188,7 @@ actor InputInjector {
             return .dropped(.nothingToPost)
         }
 
-        dependencies.poster.post(inputs)
+        router.post(inputs, onto: area?.window)
         isReportArmed = true
         return .posted
     }
@@ -214,7 +227,7 @@ actor InputInjector {
         guard !releases.isEmpty else {
             return
         }
-        dependencies.poster.post(releases)
+        router.post(releases)
     }
 
     /// Whether to report a refusal now: true once, then false until input
@@ -263,8 +276,10 @@ actor InputInjector {
             let again = await focus.window(at: point)
             return again?.windowID == hit.window?.windowID ? found : nil
         }
-        let isMenu = hit.window?.isMenu(of: target.pid) ?? false
-        return area.map { PressPart(frame: $0, isMenu: isMenu) }
+        guard let area, let window = hit.window else {
+            return nil
+        }
+        return PressPart(frame: area, isMenu: window.isMenu(of: target.pid), window: window)
     }
 
     /// Where a drag or release off its press's part goes: onto where a
@@ -318,10 +333,12 @@ actor InputInjector {
         }
     }
 
-    /// Where a button press or scroll maps to; `.notAPress` for any other
-    /// event.
+    /// Where a button press or scroll maps to, or a move that names its
+    /// window; `.notAPress` for any other event.
     private func pressPoint(of event: InputEvent) -> PressPoint {
-        guard case .mouse(let mouse) = event, mouse.action == .down || mouse.action == .scroll
+        guard case .mouse(let mouse) = event,
+            mouse.action == .down || mouse.action == .scroll
+                || (mouse.action == .move && router.isDirect)
         else {
             return .notAPress
         }

@@ -57,6 +57,12 @@ struct WindowPicker {
     /// The Launch… row's text.
     static let launchLabel = "Launch…"
 
+    /// Marks a window that can be shown but takes no input.
+    private static let viewOnly = "view only"
+
+    /// What joins the mark to the title.
+    private static let markJoin = " · "
+
     /// The footer when Esc quits.
     static let quitFooter = "↑↓ move · Enter show · Esc quit · Ctrl-] ? keys"
 
@@ -287,13 +293,18 @@ struct WindowPicker {
     }
 
     /// A row's line: the app name, then the window's title, left empty
-    /// when blank (`TerminalText.isBlank`) so the app name shows alone.
+    /// when blank (`TerminalText.isBlank`) so the app name shows alone. An
+    /// app Sashwire may not control has `view only` before the title,
+    /// where a long title can't push it out.
     private static func line(_ row: WindowRow) -> PickerLine {
         switch row {
         case .window(let resolved):
             let title = resolved.window.title
-            let secondary = TerminalText.isBlank(title) ? "" : title
-            return PickerLine(primary: resolved.app.name, secondary: secondary, style: .plain)
+            let shown = TerminalText.isBlank(title) ? [] : [title]
+            let mark = resolved.app.control == .denied ? [viewOnly] : []
+            return PickerLine(
+                primary: resolved.app.name, secondary: (mark + shown).joined(separator: markJoin),
+                style: .plain)
         case .launch:
             return PickerLine(primary: launchLabel, secondary: "", style: .plain)
         }

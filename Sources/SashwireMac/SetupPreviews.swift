@@ -26,6 +26,10 @@
         SetupPreviews.window(.reopenOffered)
     }
 
+    #Preview("Just reopened, held") {
+        SetupPreviews.window(.held)
+    }
+
     #Preview("Reopened, notice") {
         SetupPreviews.window(.reopened)
     }
@@ -46,6 +50,18 @@
         SetupPreviews.window(.accessibility)
     }
 
+    #Preview("Accessibility, macOS 27.3") {
+        SetupPreviews.window(.protectionOverride)
+    }
+
+    #Preview("Accessibility, chosen apps") {
+        SetupPreviews.window(.chosenApps)
+    }
+
+    #Preview("Settled for chosen apps") {
+        SetupPreviews.window(.settledForChosen)
+    }
+
     #Preview("Ready") {
         SetupPreviews.window(.ready)
     }
@@ -59,7 +75,11 @@
     }
 
     #Preview("Drag helper") {
-        SetupPreviews.lightAndDark(SetupPreviews.dragHelper)
+        SetupPreviews.lightAndDark { SetupPreviews.dragHelper(.accessibility) }
+    }
+
+    #Preview("Drag helper, macOS 27.3") {
+        SetupPreviews.lightAndDark { SetupPreviews.dragHelper(.protectionOverride) }
     }
 
     // A state of setup, as the facts it reads then.
@@ -70,6 +90,10 @@
         // System Settings was opened for Screen Recording, so the step
         // offers Reopen.
         case reopenOffered
+
+        // Just reopened with Screen Recording on: the window is held on
+        // its step for a moment.
+        case held
 
         // Reopened with Screen Recording on: the notice announces it above
         // Remote Login.
@@ -89,6 +113,15 @@
         // Once input lands: Screen Recording on, Accessibility not yet.
         case accessibility
 
+        // As `accessibility`, on macOS 27.3 or later.
+        case protectionOverride
+
+        // As `protectionOverride`, once the person allowed only some apps.
+        case chosenApps
+
+        // As `chosenApps`, once they went on with those.
+        case settledForChosen
+
         // Everything on.
         case ready
 
@@ -101,13 +134,16 @@
         case readyToolMissing
 
         // This Mac, as setup's tests describe it.
-        private static let host = HostFacts(
-            userName: "v",
-            localHostName: "Vs-Mac",
-            homeDirectory: "/Users/v",
-            bundlePath: "/Users/v/Applications/Sashwire.app",
-            processID: 4321
-        )
+        private static func host(_ control: ControlPermission) -> HostFacts {
+            HostFacts(
+                userName: "v",
+                localHostName: "Vs-Mac",
+                homeDirectory: "/Users/v",
+                bundlePath: "/Users/v/Applications/Sashwire.app",
+                processID: 4321,
+                controlPermission: control
+            )
+        }
 
         var facts: SetupFacts {
             switch self {
@@ -115,30 +151,44 @@
                 Self.facts(.missing)
             case .reopenOffered:
                 Self.facts(.missing, settingsOpened: [.screenRecording])
+            case .held:
+                Self.facts(
+                    .ready, reach: .everyApp,
+                    notice: GrantNotice(kinds: [.screenRecording], step: nil).heldAtLaunch)
             case .reopened:
                 Self.facts(
-                    .ready, accessibility: .granted,
+                    .ready, reach: .everyApp,
                     notice: GrantNotice(kinds: [.screenRecording], step: nil))
             case .remoteLogin:
-                Self.facts(.ready, accessibility: .granted)
+                Self.facts(.ready, reach: .everyApp)
             case .commandLineTool:
-                Self.facts(.ready, accessibility: .granted, remoteLogin: .accepting)
+                Self.facts(.ready, reach: .everyApp, remoteLogin: .accepting)
             case .commandLineToolMove:
                 Self.facts(
-                    .ready, accessibility: .granted, remoteLogin: .accepting,
+                    .ready, reach: .everyApp, remoteLogin: .accepting,
                     tool: .unavailable(.needsMove))
             case .accessibility:
                 Self.facts(.ready, input: .available)
+            case .protectionOverride:
+                Self.facts(.ready, input: .available, control: .protectionOverride)
+            case .chosenApps:
+                Self.facts(
+                    .ready, reach: .chosenApps, input: .available, control: .protectionOverride)
+            case .settledForChosen:
+                Self.facts(
+                    .ready, reach: .chosenApps, input: .available, deferred: [.fullAccess],
+                    notice: GrantNotice(kinds: [.accessibility], step: nil),
+                    control: .protectionOverride)
             case .ready:
                 Self.facts(
-                    .ready, accessibility: .granted, remoteLogin: .accepting, tool: .installed)
+                    .ready, reach: .everyApp, remoteLogin: .accepting, tool: .installed)
             case .readyMove:
                 Self.facts(
-                    .ready, accessibility: .granted, remoteLogin: .accepting,
+                    .ready, reach: .everyApp, remoteLogin: .accepting,
                     tool: .unavailable(.needsMove), deferred: [.commandLineTool])
             case .readyToolMissing:
                 Self.facts(
-                    .ready, accessibility: .granted, remoteLogin: .accepting,
+                    .ready, reach: .everyApp, remoteLogin: .accepting,
                     tool: .unavailable(.helperMissing), deferred: [.commandLineTool])
             }
         }
@@ -148,24 +198,25 @@
         // off, unless given.
         private static func facts(
             _ screenRecording: ScreenRecordingState,
-            accessibility: Permission = .denied,
+            reach: ControlReach = .noApps,
             input: InputSupport = .current,
             remoteLogin: RemoteLoginState = .off,
             tool: ToolStepState = .notInstalled,
             deferred: Set<DeferrableStep> = [],
             settingsOpened: Set<PermissionKind> = [],
-            notice: GrantNotice = .empty
+            notice: GrantNotice = .empty,
+            control: ControlPermission = .accessibility
         ) -> SetupFacts {
             SetupFacts(
                 screenRecording: screenRecording,
-                accessibility: accessibility,
+                reach: reach,
                 input: input,
                 deferred: deferred,
                 remoteLogin: remoteLogin,
                 commandLineTool: tool,
                 settingsOpened: settingsOpened,
                 notice: notice,
-                host: host
+                host: host(control)
             )
         }
     }
@@ -193,19 +244,21 @@
                 let page = SetupSteps.page(for: state.facts)
                 let content = SetupPageView.make(
                     page, target: InertTarget.shared, action: #selector(InertTarget.chose(_:)))
-                return onBackdrop(content)
+                return onBackdrop(content.view)
             }
         }
 
-        // The drag helper's card, taken from its panel, which a preview
-        // can't show. Its icon is the built Sashwire.app's, if there is
+        // The drag helper's card for Accessibility's page, taken from its
+        // panel, which a preview can't show. Its icon is the built Sashwire.app's, if there is
         // one.
-        static func dragHelper() -> NSView {
+        static func dragHelper(_ control: ControlPermission) -> NSView {
             let built = root.appending(path: builtAppPath)
             let bundle =
                 FileManager.default.fileExists(atPath: built.path(percentEncoded: false))
                 ? built : Bundle.main.bundleURL
             let helper = DragHelperPanel(bundleURL: bundle)
+            helper.explain(
+                HelperText(for: .accessibility, control: control))
             let panel = NSApp.windows.first { $0.delegate === helper }
             guard let panel, let card = panel.contentView else {
                 return NSView()

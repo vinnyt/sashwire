@@ -161,7 +161,9 @@ struct LaunchRunner: Sendable {
             return nil
         }
 
-        let apps = CatalogFilter.apps(from: windows, excludingBundleID: dependencies.ownBundleID)
+        let apps = CatalogFilter.apps(
+            from: windows, excludingBundleID: dependencies.ownBundleID,
+            control: dependencies.permissions.control)
         return apps.first { $0.pid == pid && !$0.windows.isEmpty }
     }
 }

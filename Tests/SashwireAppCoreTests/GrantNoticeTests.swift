@@ -15,7 +15,7 @@ struct GrantNoticeTests {
     private static func facts(notice: GrantNotice, remoteLogin: RemoteLoginState) -> SetupFacts {
         SetupFacts(
             screenRecording: .ready,
-            accessibility: .denied,
+            reach: .noApps,
             input: .unavailable,
             deferred: [],
             remoteLogin: remoteLogin,
@@ -97,7 +97,10 @@ struct GrantNoticeTests {
 
         let page = SetupSteps.page(for: Self.facts(notice: notice, remoteLogin: .off))
 
-        #expect(page.notice == SetupText.notice(for: [.screenRecording]))
+        #expect(
+            page.notice
+                == SetupText.notice(
+                    for: [.screenRecording], control: .accessibility, reach: .everyApp))
     }
 
     @Test("the notice goes once another step is current")
