@@ -276,7 +276,18 @@ emphasis on individual windows rather than the desktop supports it.
   stop limit. `raise` raises a shared window and confirms its focus, as
   before a key, within 300 ms, posting nothing; it is ignored for a
   window the session doesn't share, while remote viewing is off, and
-  until setup is finished.
+  until setup is finished. The CLI sends it when focus moves to a pane
+  by keys, for the window that pane shows, once its first frame has
+  come and unless it closed and the pane waits for the app's new one;
+  a pane with its picker raises nothing. A moved share is a `resize`:
+  when `y` answers the picker's same-window question, the window moves
+  to that pane, and the CLI sends one `resize` for the new pane's size,
+  no `show` and no `hide`. The app keeps its share and its fit. Asking
+  sends nothing. Two panes hold one window id only while one waits for
+  the app's new window since it closed: the app's errors about the
+  window go to the pane that shows it again, the waiting pane sends it
+  no `resize`, and a pane that lets it go hides it only when no other
+  pane has its frames.
 
 Wire format:
 
@@ -331,7 +342,14 @@ Limits (`WireLimits`): `maxControlBytes = 1 << 20`,
   (Cmd-C, Cmd-W…). When the terminal reports the Super modifier, forward
   it as Cmd. Fallback: prefix then a key sends Cmd+that key.
 - **Focus:** only the focused pane gets keys. Clicking a pane focuses it
-  and raises its window on the Mac.
+  and raises its window on the Mac. So does moving focus by keys: the
+  prefix, then an arrow for the pane that way or `o` for the next pane
+  (debug builds with splits on). Keys typed after one, in the same
+  read, go to the pane focused then. Leaving a pane releases what it
+  holds: its window gets the ups of every key and button it holds
+  before the new pane's window is raised, and a prefix armed there is
+  disarmed. A pane whose window closed and waits for the app's new one
+  sends no ups, as the app let go of them when that share ended.
 - **Without Accessibility** nothing is served, viewing included, until
   setup at the Mac is finished. Input that arrives once it is missing
   stops the share, and the CLI opens the picker with the message to
@@ -407,22 +425,31 @@ Decisions (2026-12-10):
   `casement launch <app>` for scripts.
 - Default prefix **Ctrl-]**. Ctrl-B (tmux's default) moves the cursor in
   Cocoa text fields; Ctrl-] is rarely used by Mac apps. After the prefix:
-  - `|` split right, `-` split below (new pane opens with the picker)
-  - arrow keys or `o` move focus
+  - `|` split the focused pane right, `-` below; the new pane takes focus
+    and opens with the picker
+  - arrow keys move focus to the pane that way, `o` to the next pane
   - `w` reopen the picker in this pane (switch window)
   - `m` open the shared app's menu bar as a text menu in the pane, read
     and pressed through the Accessibility API (the real menu bar isn't
     part of the window, so it can't be captured)
-  - `x` close pane, `q` quit
+  - `x` close the pane, quitting in the last; `q` quit, every pane
   - the prefix again sends the prefix key itself
-  - `?` shows the bindings
-- Every other key, Ctrl-C included, goes to the shown window. Until
-  splits, the picker, the text menu and the help exist, prefix followed
-  by one of their keys (`|`, `-`, `o`, `w`, `m`, `x`, `?`, the arrows)
-  does nothing. In Kitty mode every real key arrives as a key event, so
-  raw text taps are dropped unless they are Ghostty's keybinds or
-  non-ASCII text (from an input method, dictation or the emoji picker):
-  any other is the tail of a stalled sequence.
+  - `?` shows the bindings over every pane: the keys after the prefix
+    that work, the pane keys only with splits on; any key closes it, and
+    every pane is drawn again
+- Esc and Ctrl-C close the focused pane where they would quit, and quit
+  in the last one: Esc in a picker with no window to go back to; Ctrl-C
+  in a picker or launch list, before the first frame of a window chosen
+  there, or while the pane waits for the app's new window.
+- Every other key, Ctrl-C included, goes to the shown window. In release
+  builds, after the prefix, `|`, `-`, `o`, `x` and the arrows do nothing
+  until splits are turned on; `m` waits for the text menu. In Kitty mode
+  every real key arrives as a key event, so raw text taps are dropped
+  unless they are Ghostty's keybinds or non-ASCII text (from an input
+  method, dictation or the emoji picker): any other is the tail of a
+  stalled sequence.
+- Each pane has a title row. With several panes, the focused pane's ends
+  in ● and the others' are dimmed; one pane has no mark.
 - Panes don't follow new windows automatically. When the shared app opens
   a new window, the pane's title row shows a hint ("+1 window, prefix w").
 - Config at `~/.config/casement/config.toml` on the Mac: prefix,

@@ -22,10 +22,10 @@ extension InputForwarder {
         /// reports super's press.
         private var modifiers: KeyModifiers = []
 
-        init(windowID: UInt32, keyboard: KeyboardProtocol) {
+        init(windowID: UInt32, keyboard: KeyboardProtocol, splits: SplitsSwitch) {
             self.windowID = windowID
             self.keyboard = keyboard
-            prefix = PrefixKeys(keyboard: keyboard)
+            prefix = PrefixKeys(keyboard: keyboard, splits: splits)
         }
 
         /// Command while super is held, for mouse events: SGR reports have
@@ -82,6 +82,8 @@ extension InputForwarder {
                 return [.windows]
             case .help:
                 return [.help]
+            case .pane(let command):
+                return [.pane(command)]
             case .sendPrefix:
                 return tapped(PrefixKeys.prefix)
             case .sendWithCommand:

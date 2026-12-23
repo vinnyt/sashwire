@@ -488,8 +488,11 @@ Test names are `Suite.test` (Swift, under `Tests/`) or `file::test`
     right after a gap between bursts gets through, and so does all of a
     rest that comes after 50 ms with no input, whatever held it back.
     Text in the rest is always typed, and, in the window, Return and
-    Tab. So the guard narrows what a forged end can do; the terminal's
-    filter is the defence. The guard has costs a person can notice.
+    Tab. Text right after a paste's end can also answer the picker's
+    same-window question, which only moves or shows the window the
+    person chose there; a paste itself never answers it. So the guard
+    narrows what a forged end can do; the terminal's filter is the
+    defence. The guard has costs a person can notice.
     Input that keeps arriving from the paste's end on, such as a drag or
     a held arrow, is dropped until it pauses for 50 ms. In the picker or
     the help, so is a Return within 50 ms of the latest input, which can

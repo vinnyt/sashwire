@@ -29,19 +29,22 @@ struct PickerRig {
     let link: FakeLink
     let terminal: FakeTerminal
     let sleeper: FakeSleeper
+    let splits: SplitsSwitch
 
     // A run against an app whose sends do as `sending` says, in
-    // `terminal`. The probe's timeout, the ticker, the parser's idle timer
-    // and the drain sleep on `sleeper`, which by default never wakes: the
-    // ticker never ticks.
+    // `terminal`, with splits as `splits` says. The probe's timeout, the
+    // ticker, the parser's idle timer and the drain sleep on `sleeper`,
+    // which by default never wakes: the ticker never ticks.
     init(
         sending: FakeLink.Sending = .succeeds,
         terminal: FakeTerminal = FakeTerminal(.size(ShowRig.fullSize)),
-        sleeper: FakeSleeper = FakeSleeper(.never)
+        sleeper: FakeSleeper = FakeSleeper(.never),
+        splits: SplitsSwitch = .off
     ) {
         link = FakeLink([.message(.hello(.current))], then: .staysOpen, sending: sending)
         self.terminal = terminal
         self.sleeper = sleeper
+        self.splits = splits
     }
 
     // `sashwire`, with no arguments.
@@ -59,7 +62,8 @@ struct PickerRig {
             terminal: terminal,
             sshConnection: ShowRig.sshConnection,
             resolvedExecutable: nil,
-            userID: EnvironmentFixtures.userID
+            userID: EnvironmentFixtures.userID,
+            splits: splits
         )
         return await CLIRunner.run([], environment: environment)
     }

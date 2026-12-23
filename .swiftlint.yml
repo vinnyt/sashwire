@@ -38,7 +38,7 @@ line_length:
   ignores_urls: true
 
 identifier_name:
-  excluded: [id, x, y, i, ok, up] # up: Direction.up (pane focus), KeyPhase.up, MouseAction.up
+  excluded: [id, x, y, i, ok, up, on] # up: Direction.up (pane focus), KeyPhase.up, MouseAction.up; on: SplitsSwitch.on
 
 cyclomatic_complexity:
   warning: 10

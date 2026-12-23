@@ -320,20 +320,26 @@ the windows by itself once setup is finished; so does the launch list.
 Key bindings use a prefix, then a key. The default prefix is **Ctrl-]**,
 chosen because Mac apps rarely use it. Ctrl-B, tmux's default, moves the
 cursor in Mac text fields. Keys marked *coming* are reserved: they do
-nothing yet.
+nothing yet. For now the pane keys after the prefix work only in
+development builds that turn splits on.
 
 | Keys | Action |
 |---|---|
-| prefix `\|` | split: new pane to the right (*coming*) |
-| prefix `-` | split: new pane below (*coming*) |
-| prefix arrows / `o` | move focus between panes (*coming*) |
+| prefix `\|` | split right (*coming*) |
+| prefix `-` | split below (*coming*) |
+| prefix arrows | move focus that way (*coming*) |
+| prefix `o` | move focus to the next pane (*coming*) |
 | prefix `w` | pick a different window |
 | prefix `m` | open the app's menu bar as a text menu (*coming*) |
-| prefix `x` | close the pane (*coming*) |
+| prefix `x` | close the pane, quitting in the last (*coming*) |
 | prefix `q` | quit |
 | prefix `?` | show the bindings |
 | prefix prefix | send Ctrl-] itself |
 | prefix *key* | send Cmd+*key* (for Cmd shortcuts your terminal keeps) |
+
+A new pane takes focus and opens with the picker. Esc and Ctrl-C close
+a pane where they would quit, as in a picker with no window to go back
+to, and quit in the last one.
 
 Everything else you type goes to the window, `q` and Ctrl-C included.
 A paste is typed into it too. If the pasted text holds the code that

@@ -57,8 +57,32 @@ struct ShownWindow {
     }
 
     /// How many windows more than `startWindows` the shown app had in the
-    /// latest list; never below 0. The title row's hint counts them.
+    /// latest list, less the new ones other panes show
+    /// (`newWindows(in:skipping:)`); never below 0. The title row's hint
+    /// counts them.
     var extraWindows = 0
+
+    /// How many windows more than `startWindows` the shown app has in
+    /// `apps`, by its pid, none once it is gone, less those in
+    /// `shownElsewhere`, the windows other panes show, that it didn't have
+    /// at the start; never below 0. With none elsewhere, 1.1's count.
+    ///
+    ///     start 42, 43; now 42, 43, 50; 50 shown elsewhere -> 0
+    func newWindows(in apps: [AppEntry], skipping shownElsewhere: Set<UInt32>) -> Int {
+        let windows = apps.first { $0.pid == window.app.pid }?.windows ?? []
+        let started = Set(window.app.windows.map(\.id))
+        let elsewhere = windows.filter {
+            shownElsewhere.contains($0.id) && !started.contains($0.id)
+        }
+        return max(0, windows.count - startWindows - elsewhere.count)
+    }
+
+    /// A note that the title row shows in place of the title, such as
+    /// `PaneText.noRoom` or why the app refused input, until the hint tick
+    /// at which `WindowFollow.noticeEnds(atTick:)` holds, or the window
+    /// closes; one set while the session waits for the app's new window,
+    /// in place of the closed notice until the wait ends. Nil for none.
+    var note: TitleNote?
 
     /// Whether Sashwire may control the shown app, as the latest list with
     /// the app in it says; nil until one comes after the show's own.
@@ -80,16 +104,22 @@ struct ShownWindow {
     }
 
     /// The title row, drawn on the first row of `canvas`, the pane's. It is
-    /// the first of these there is: the closed notice while the session
-    /// waits for the app's new window, its `closed` never cut; the follow
-    /// notice, or why input was refused; the window's title with the hint (`WindowTitle.row`). Each
-    /// is fitted to the canvas's columns.
-    func titleRow(on canvas: PaneCanvas) -> String {
-        canvas.row(0, titleText(columns: canvas.columns))
+    /// the first of these there is: the note (`note`), while the session
+    /// waits for the app's new window too; the closed notice while it
+    /// waits, its `closed` never cut; the follow notice; the window's title
+    /// with the hint (`WindowTitle.row`). Each is fitted to the canvas's
+    /// columns, less ●'s cells beside other panes, and takes `mark`
+    /// (`PaneTitle`): none in one pane, 1.1's row.
+    func titleRow(on canvas: PaneCanvas, mark: TitleMark = .unmarked) -> String {
+        let text = PaneTitle.row({ titleText(columns: $0) }, mark: mark, columns: canvas.columns)
+        return PaneTitle.drawn(text, mark: mark, on: canvas)
     }
 
-    /// The title row's text at `columns`, as `titleRow(on:)` says.
+    /// The title row's text at `columns`, as `titleRow(on:mark:)` says.
     private func titleText(columns: Int) -> String {
+        if let note {
+            return TerminalText.fitted(note.text, toCells: columns)
+        }
         if waitsForFollow {
             return WindowTitle.row(
                 window.title, suffix: WindowPicker.closedSuffix, columns: columns)
@@ -102,6 +132,16 @@ struct ShownWindow {
             window.title, extra: extraWindows, control: listedControl ?? window.app.control,
             columns: columns)
     }
+}
+
+/// A note on a window's title row, and the hint ticks counted since it was
+/// set.
+struct TitleNote: Equatable {
+    /// What the title row says.
+    let text: String
+
+    /// The hint ticks since the note was set.
+    var ticks = 0
 }
 
 /// A frame handed to the terminal, and where it was placed.

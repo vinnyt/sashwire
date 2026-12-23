@@ -17,8 +17,13 @@ enum PickerOutcome: Equatable, Sendable {
     /// Draws the picker again.
     case redraw
 
-    /// Ends the session.
+    /// Ends the session: prefix `q`.
     case quit
+
+    /// Leaves the pane: Esc with no window to go back to, or Ctrl-C. The
+    /// session closes the pane, and in the last pane ends
+    /// (`ShowFlow.closePane(_:)`).
+    case leave
 
     /// Opens the key help.
     case help
@@ -101,8 +106,9 @@ struct WindowPicker {
     /// Lists the windows of `apps`, in order. The window to go back to is
     /// taken as `apps` list it now, its app's windows and its title with
     /// it, so going back counts new windows from this list. When it isn't
-    /// among them it has closed, so Esc quits from then on. A setup
-    /// notice ends: setup is done.
+    /// among them it has closed, so from then on Esc ends the run in one
+    /// pane and closes the pane beside others. A setup notice ends: setup
+    /// is done.
     mutating func listed(_ apps: [AppEntry]) {
         status = .listed
         list.setItems(WindowRow.rows(apps))
@@ -146,30 +152,12 @@ struct WindowPicker {
     }
 
     /// Carries out `command` on a terminal of `terminalRows` rows. Every
-    /// command first clears the notice.
+    /// command first clears the notice, then edits the list if it is a
+    /// filter edit or a move.
     mutating func handle(_ command: PickerCommand, terminalRows: Int) -> PickerOutcome {
         notice = nil
-        switch command {
-        case .choose:
-            return chosen
-        case .click(let row):
-            return clicked(row, terminalRows: terminalRows)
-        case .back:
-            return returnWindow.map(PickerOutcome.show) ?? .quit
-        case .quit:
-            return .quit
-        case .help:
-            return .help
-        case .type(let text):
-            list.type(text)
-        case .deleteBackward:
-            list.deleteBackward()
-        case .clearQuery:
-            list.clearQuery()
-        case .move, .pageUp, .pageDown, .first, .last:
-            move(command, terminalRows: terminalRows)
-        }
-        return .redraw
+        edit(command, terminalRows: terminalRows)
+        return outcome(command, terminalRows: terminalRows)
     }
 
     /// The page to draw on a terminal of `terminalRows` rows, scrolled to
@@ -221,6 +209,44 @@ struct WindowPicker {
         let windows = list.rows.compactMap(\.window)
         let apps = Set(windows.map(\.app.pid))
         return Self.counts(apps: apps.count, windows: windows.count)
+    }
+
+    /// Edits the filter or moves the selection; other commands leave the
+    /// list alone.
+    private mutating func edit(_ command: PickerCommand, terminalRows: Int) {
+        switch command {
+        case .type(let text):
+            list.type(text)
+        case .deleteBackward:
+            list.deleteBackward()
+        case .clearQuery:
+            list.clearQuery()
+        case .move, .pageUp, .pageDown, .first, .last:
+            move(command, terminalRows: terminalRows)
+        case .choose, .click, .back, .quit, .interrupt, .help, .pane:
+            return
+        }
+    }
+
+    /// What the session does after `command`; list edits redraw.
+    private mutating func outcome(_ command: PickerCommand, terminalRows: Int) -> PickerOutcome {
+        switch command {
+        case .choose:
+            return chosen
+        case .click(let row):
+            return clicked(row, terminalRows: terminalRows)
+        case .back:
+            return returnWindow.map(PickerOutcome.show) ?? .leave
+        case .quit:
+            return .quit
+        case .interrupt:
+            return .leave
+        case .help:
+            return .help
+        case .type, .deleteBackward, .clearQuery, .move, .pageUp, .pageDown, .first, .last,
+            .pane:
+            return .redraw
+        }
     }
 
     /// Enter: shows the selected window, or opens the launch list from the

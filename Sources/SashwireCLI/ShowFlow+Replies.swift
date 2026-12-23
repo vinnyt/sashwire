@@ -7,8 +7,8 @@ import SashwireCore
 //     listReply(id)   --answers a list request-->   every pane, in the
 //                     layout's order: shown, waiting for the app's new
 //                     window: look for it (ShowFlow+Follow); shown: count
-//                     the app's new windows for the hint; picker: list
-//                     the windows
+//                     the app's new windows no other pane shows, for the
+//                     hint; picker: list the windows
 //     appsReply(id)   --answers an apps request-->  every launch list not
 //                     starting an app: its apps
 //     launchReply(id) --answers a launch-->         its pane: its first
@@ -200,10 +200,10 @@ extension ShowFlow {
     }
 
     // Counts the shown app's windows in `apps`, the app's list, beyond
-    // those it had when the show started: by its pid, none once it is
-    // gone. Notes whether Sashwire may control the app, too. When either
-    // changed the title row is drawn again; while
-    // the help covers the pane, once it closes.
+    // those it had when the show started, passing over new ones other
+    // panes show (`ShownWindow.newWindows(in:skipping:)`). Notes whether
+    // Sashwire may control the app, too. When either changed the title row
+    // is drawn again; while the help covers the pane, once it closes.
     private func countNewWindows(in apps: [AppEntry], _ state: inout ShowState)
         async throws(ShowEnd)
     {
@@ -211,10 +211,10 @@ extension ShowFlow {
             return
         }
 
-        let app = apps.first { $0.pid == shown.window.app.pid }
-        let extra = max(0, (app?.windows.count ?? 0) - shown.startWindows)
+        let elsewhere = state.panes.windows(besides: state.panes.current.id)
+        let extra = shown.newWindows(in: apps, skipping: elsewhere)
         let known = shown.listedControl ?? shown.window.app.control
-        let control = app?.control ?? known
+        let control = apps.first { $0.pid == shown.window.app.pid }?.control ?? known
         guard extra != shown.extraWindows || control != known else {
             return
         }
@@ -226,7 +226,7 @@ extension ShowFlow {
             return
         }
 
-        try await write(shown.titleRow(on: state.canvas(in: state.terminal)))
+        try await write(shown.titleRow(on: state.canvas(in: state.terminal), mark: state.titleMark))
     }
 
     // Draws the window list's page, unless the launch list is up in its
