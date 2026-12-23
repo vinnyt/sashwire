@@ -141,6 +141,19 @@ over the setup window. So macOS doesn't add Casement to the list
 beforehand: the person drags the helper's icon into the list, or adds
 Casement with the list's **+** button, then turns it on.
 
+**Changed in December 2026, for macOS 27.3 and later.** System Settings'
+lists take no drag there, so setup does ask for Screen Recording, moves its
+window clear of the alert, and rings the app's row on the page. Finding the
+row needs control of System Settings, so that step comes first. Setup never
+turns the switch on itself.
+
+The person can also let the app control only the apps they choose. Setup
+recommends full access, says that it covers data the app doesn't need and
+that the limit to shown windows is the app's own,
+and takes chosen apps if the person wants it so (**Use Chosen Apps**). Other
+apps, and every Open and Save panel, are then view-only, and the terminal says
+so. Setup doesn't ask again until it is opened from the menu.
+
 ### Drag helper
 
 A small floating panel. It:
@@ -170,6 +183,12 @@ second and updates the steps.
   **Reopen Casement** next to **Open System Settings**, with "Turned it
   on? Reopen Casement to use it." After reopening, the grant reads true
   and the step ticks off.
+
+**Changed in December 2026.** After a reopen the window comes back on the
+Screen Recording step, says that it is on, and about a second later goes on
+to the next step. Every page change is one movement: the finished step
+ticks off and closes as the next one opens, and the window's top edge stays
+where it is. With Reduce Motion on, the page changes at once.
 
 When a permission the person was sent to grant is in effect, the window
 announces it above the steps, one line each (a green check, then the

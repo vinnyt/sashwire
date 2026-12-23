@@ -74,8 +74,24 @@ public enum SettingsWindow: Equatable, Sendable {
     }
 }
 
-/// Finds System Settings' windows.
+/// The alert macOS shows when an app asks for a permission.
+public enum PermissionAlert {
+    /// The bundle ID of the process that shows it, which finds it.
+    public static let appBundleID = "com.apple.accessibility.universalAccessAuthWarn"
+
+    /// The alerts' bounds among `entries`, in window-list space; none when
+    /// `alertPID` is nil, as the process isn't running.
+    public static func frames(in entries: [WindowListEntry], alertPID: Int32?) -> [Rect] {
+        SettingsWindow.from(entries, settingsPID: alertPID).bounds
+    }
+}
+
+/// Finds System Settings' windows and macOS's permission alerts.
 public protocol SettingsWindowFinding: Sendable {
+    /// The permission alerts on screen now, in window-list space (top-left
+    /// origin, y down).
+    func permissionAlerts() -> [Rect]
+
     /// System Settings' windows on screen now.
     func settingsWindow() -> SettingsWindow
 }
@@ -90,6 +106,10 @@ public protocol DragHelperShowing {
     /// The screens now.
     func layout() -> ScreenLayout
 
+    /// Shows `text` beside the icon from now on, which can change `size`.
+    /// Called before the first `show`.
+    func explain(_ text: HelperText)
+
     /// Shows the panel with its bottom-left corner at `origin`, in AppKit
     /// space (bottom-left origin, y up), without taking focus. `onClose`
     /// runs only when the person closes the panel. Called while shown, it
@@ -102,6 +122,14 @@ public protocol DragHelperShowing {
 
     /// Closes the panel. Never runs the `onClose` given to `show`.
     func close()
+}
+
+/// Asks macOS for a permission.
+public protocol PermissionAsking: Sendable {
+    /// Asks for Screen Recording, without waiting for the answer. macOS
+    /// then lists Sashwire.app on the permission's page, switched off, and
+    /// shows its alert if Sashwire hasn't asked before.
+    func askForScreenRecording()
 }
 
 /// Opens System Settings.
@@ -183,6 +211,10 @@ public protocol SetupWindowShowing {
     /// change.
     func update(_ page: SetupPage)
 
+    /// Moves the window's bottom-left corner to `origin`, in AppKit space
+    /// (bottom-left origin, y up). Its order and focus don't change.
+    func move(to origin: Point)
+
     /// Closes the window. Sends no `.closed`.
     func close()
 }
@@ -195,7 +227,11 @@ public struct SetupDependencies {
     /// Opens System Settings' pages.
     public let settings: any SettingsOpening
 
-    /// Finds System Settings' windows, which the drag helper sits beside.
+    /// Asks macOS for Screen Recording.
+    public let asking: any PermissionAsking
+
+    /// Finds System Settings' windows, which the drag helper sits beside,
+    /// and macOS's permission alerts.
     public let settingsWindows: any SettingsWindowFinding
 
     /// Checks whether Remote Login is on.
@@ -212,6 +248,9 @@ public struct SetupDependencies {
 
     /// The drag helper.
     public let helper: any DragHelperShowing
+
+    /// What points at Sashwire's row in System Settings.
+    public let pointing: RowPointing
 
     /// How setup waits between polls while the window is open.
     public let sleeper: any PollSleeper
@@ -231,12 +270,14 @@ public struct SetupDependencies {
     public init(
         permissions: any PermissionReading,
         settings: any SettingsOpening,
+        asking: any PermissionAsking,
         settingsWindows: any SettingsWindowFinding,
         remoteLogin: any RemoteLoginProbing,
         memory: any SetupMemory,
         relauncher: any AppRelaunching,
         window: any SetupWindowShowing,
         helper: any DragHelperShowing,
+        pointing: RowPointing,
         sleeper: any PollSleeper,
         host: HostFacts,
         input: InputSupport,
@@ -244,12 +285,14 @@ public struct SetupDependencies {
     ) {
         self.permissions = permissions
         self.settings = settings
+        self.asking = asking
         self.settingsWindows = settingsWindows
         self.remoteLogin = remoteLogin
         self.memory = memory
         self.relauncher = relauncher
         self.window = window
         self.helper = helper
+        self.pointing = pointing
         self.sleeper = sleeper
         self.host = host
         self.input = input

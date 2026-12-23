@@ -13,6 +13,11 @@ struct ActiveShare: Sendable {
     let id: UInt64
 
     let windowID: UInt32
+
+    // The window's app, which macOS may not let Sashwire control.
+    let bundleID: String
+    let appName: String
+
     let stream: any CaptureStream
     let sink: FrameSink
 

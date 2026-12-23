@@ -5,7 +5,7 @@ import Testing
 @testable import SashwireAppCore
 
 // While the setup window is open, the coordinator reads the permissions
-// about once a second, probes Remote Login until it is on, and shows what
+// again and again, probes Remote Login until it is on, and shows what
 // changed.
 //
 // A tick is `sleeper.advance()`, then `waitForPark()`: the poll has done
@@ -41,16 +41,29 @@ struct SetupCoordinatorPollingTests {
 
     // MARK: - Reading
 
-    @Test("while the window is open, the permissions are read once a second")
-    func pollsEverySecond() async {
-        let rig = Rig(screenRecording: .denied)
-        await rig.coordinator.launched()
+    // So a grant ticks off, and the window makes way, almost at once.
+    @Test("on a permission's step the permissions are read four times a second")
+    func pollsPermissionStepsQuickly() async {
+        let quick = Duration.milliseconds(250)
+        let screen = Rig(screenRecording: .denied)
+        let control = Rig(accessibility: .denied, input: .available)
+
+        for rig in [screen, control] {
+            await rig.coordinator.launched()
+            await Self.tick(rig)
+
+            #expect(rig.sleeper.recorded == [quick, quick])
+        }
+    }
+
+    @Test("on the other steps the permissions are read once a second")
+    func pollsOtherStepsEverySecond() async {
+        let rig = Rig()
+        await rig.coordinator.openFromMenu()
 
         await Self.tick(rig)
-        await Self.tick(rig)
 
-        #expect(SetupCoordinator.pollInterval == .seconds(1))
-        #expect(rig.sleeper.recorded == [.seconds(1), .seconds(1), .seconds(1)])
+        #expect(rig.sleeper.recorded == [.seconds(1), .seconds(1)])
     }
 
     @Test("a Screen Recording grant shows on the next poll, which brings Reopen to the front")

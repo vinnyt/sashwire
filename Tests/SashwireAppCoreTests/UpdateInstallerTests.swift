@@ -28,7 +28,8 @@ private final class InstallerRig {
         relauncher = FakeRelauncher(relaunch)
         let host = HostFacts(
             userName: "v", localHostName: nil, homeDirectory: "/Users/v",
-            bundlePath: bundlePath, processID: AppCoreFixtures.host.processID)
+            bundlePath: bundlePath, processID: AppCoreFixtures.host.processID,
+            controlPermission: .accessibility)
         installer = UpdateInstaller(gate: gate, relauncher: relauncher, host: host) {
             events.append("stop")
             await stopping.pass()

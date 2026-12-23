@@ -1,4 +1,4 @@
-/// A step of the setup window, in the order the steps show.
+/// A step of the setup window. `SetupSteps` orders them.
 public enum SetupStep: Equatable, Sendable {
     /// Turn on Screen Recording.
     case screenRecording
@@ -55,6 +55,10 @@ public struct SetupRow: Equatable, Sendable {
     /// Ready.
     public let reason: String
 
+    /// What the step was granted for, when that isn't everything, such as
+    /// "chosen apps only"; nil otherwise.
+    public let limit: String?
+
     /// Its number, from 1. Reopen Sashwire finishes Screen Recording, so
     /// it takes that step's number.
     public let number: Int
@@ -72,18 +76,25 @@ public struct SetupRow: Equatable, Sendable {
         }
     }
 
-    /// What the row shows after its name: its reason while it is to do.
-    /// Nil once done (the row is its name alone), while current (its card
-    /// shows the message instead), and for Ready, which has no reason.
+    /// What the row shows after its name: its reason while it is to do,
+    /// and its limit, if any, once done. Nil while current (its card shows
+    /// the message instead), and for Ready, which has no reason.
     public var caption: String? {
-        mark == .upcoming && !reason.isEmpty ? reason : nil
+        switch mark {
+        case .done:
+            limit
+        case .current:
+            nil
+        case .upcoming:
+            reason.isEmpty ? nil : reason
+        }
     }
 }
 
 /// What a setup button does.
 public enum SetupAction: Equatable, Sendable {
-    /// Opens a System Settings page. macOS is never asked for the
-    /// permission.
+    /// Opens a System Settings page. From macOS 27.3, Screen Recording is
+    /// asked for first.
     case openSettings(SettingsPane)
 
     /// Quits Sashwire and opens it again.
@@ -91,6 +102,9 @@ public enum SetupAction: Equatable, Sendable {
 
     /// Puts the Accessibility step off.
     case notNow
+
+    /// Goes on with control of only the apps the person chose.
+    case useChosenApps
 
     /// Puts the current step off: Remote Login or the command-line tool.
     case skip
@@ -138,6 +152,22 @@ public enum ReadyMark: Equatable, Sendable {
     case warning
 }
 
+/// What to know before a step, shown with a warning sign.
+public struct SetupCaution: Equatable, Sendable {
+    private static let sentenceGap = ". "
+
+    /// The warning in a few words.
+    public let headline: String
+
+    /// What the step lets others do, and how to undo it.
+    public let detail: String
+
+    /// Both, as VoiceOver reads them.
+    public var spoken: String {
+        headline + Self.sentenceGap + detail
+    }
+}
+
 /// The current step's text and buttons.
 public struct SetupPanel: Equatable, Sendable {
     /// What the step asks for, and why.
@@ -146,6 +176,9 @@ public struct SetupPanel: Equatable, Sendable {
     /// More text under the message, if any: the Reopen hint, or, once
     /// setup is done, the line above the commands.
     public let detail: String?
+
+    /// What to know before the step, if anything.
+    public let caution: SetupCaution?
 
     /// Commands to copy, each whole: on Ready, how to connect; empty on
     /// every other step.

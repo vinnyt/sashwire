@@ -3,7 +3,7 @@ import SashwireAppCore
 import SashwireCore
 
 /// Reads Sashwire.app's Screen Recording and Accessibility permissions.
-/// It asks macOS for neither; nothing in Sashwire does.
+/// It asks macOS for neither.
 public struct ScreenRecordingPermission: PermissionReading {
     /// A reader of the permissions as macOS reports them.
     public init() {}

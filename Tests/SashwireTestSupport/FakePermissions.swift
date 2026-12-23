@@ -9,6 +9,9 @@ public final class FakePermissions: PermissionReading {
     private struct Readings {
         var screenRecording: Permission
         var accessibility: Permission
+
+        // The bundle IDs of the apps the person chose; nil for every app.
+        var chosen: Set<String>?
     }
 
     private let readings: Mutex<Readings>
@@ -36,8 +39,35 @@ public final class FakePermissions: PermissionReading {
         readings.withLock { $0.screenRecording }
     }
 
-    /// The Accessibility permission as set.
-    public func accessibility() -> Permission {
-        readings.withLock { $0.accessibility }
+    /// Lets Sashwire control only the apps `bundleIDs`, from now on.
+    public func choose(_ bundleIDs: Set<String>) {
+        readings.withLock { $0.chosen = bundleIDs }
+    }
+
+    /// Lets Sashwire control every app, from now on.
+    public func chooseEveryApp() {
+        readings.withLock { state in
+            state.accessibility = .granted
+            state.chosen = nil
+        }
+    }
+
+    /// No app while Accessibility is denied, else those chosen, or every
+    /// app.
+    public func reach() -> ControlReach {
+        readings.withLock { state in
+            guard state.accessibility == .granted else {
+                return .noApps
+            }
+            return state.chosen == nil ? .everyApp : .chosenApps
+        }
+    }
+
+    /// Whether `bundleID` is within `reach()`.
+    public func control(of bundleID: String) -> Permission {
+        readings.withLock { state in
+            let isChosen = state.chosen?.contains(bundleID) ?? true
+            return state.accessibility == .granted && isChosen ? .granted : .denied
+        }
     }
 }

@@ -79,13 +79,13 @@ extension ShowFlow {
     /// Acts on the app's error `reply` about the closed window while the
     /// session waits for the app's new window. (A refusal of the wait's
     /// list request ends the wait in the picker, as `listRefused(_:_:)`
-    /// says.) Another `.noSuchWindow`, a setup refusal of the closed
+    /// says.) Another `.noSuchWindow`, a refusal of the closed
     /// window's input or a capture failure is the closed window's, whose
     /// share has ended: it changes nothing, and the wait goes on. Anything
     /// else ends the run, as it would over the window.
     static func waitError(_ reply: ErrorReply) throws(ShowEnd) {
         switch reply.code {
-        case .noSuchWindow, .permissionMissing, .internal:
+        case .noSuchWindow, .permissionMissing, .viewOnly, .internal:
             return
         default:
             throw .failed(.server(reply))
@@ -119,6 +119,18 @@ extension ShowFlow {
 
         state.shown?.follow = .waiting(ticks: ticks)
         await ask(.list, by: state.panes.current.id, &state)
+    }
+
+    /// Makes `notice` the shown window's title row for a while, as long as
+    /// the follow notice stays (`WindowFollow.noticeEnds(atTick:)`). Under
+    /// the help nothing is drawn: its closing draws the title row.
+    func sayInTitle(_ notice: String, _ state: inout ShowState) async throws(ShowEnd) {
+        state.shown?.follow = .followed(notice: notice, ticks: 0)
+        guard let shown = state.shown, !state.helpOpen else {
+            return
+        }
+
+        try await write(shown.titleRow(on: state.canvas(in: state.terminal)))
     }
 
     // Counts a hint tick after the followed window's first frame. At the

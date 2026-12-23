@@ -14,7 +14,8 @@ struct SetupTextTests {
             localHostName: name,
             homeDirectory: host.homeDirectory,
             bundlePath: host.bundlePath,
-            processID: host.processID
+            processID: host.processID,
+            controlPermission: host.controlPermission
         )
     }
 
@@ -32,7 +33,7 @@ struct SetupTextTests {
         ]
     )
     func rowText(step: SetupStep, title: String, reason: String) {
-        #expect(SetupText.title(of: step) == title)
+        #expect(SetupText.title(of: step, control: .accessibility) == title)
         #expect(SetupText.reason(of: step) == reason)
     }
 
@@ -72,26 +73,56 @@ struct SetupTextTests {
     )
     func spokenRow(mark: StepMark, step: SetupStep, spoken: String) {
         let row = SetupRow(
-            step: step, mark: mark, title: SetupText.title(of: step),
-            reason: SetupText.reason(of: step), number: 1)
+            step: step, mark: mark, title: SetupText.title(of: step, control: .accessibility),
+            reason: SetupText.reason(of: step), limit: nil, number: 1)
 
         #expect(SetupText.spokenRow(row) == spoken)
     }
 
-    // Nothing works until setup is finished, Accessibility included.
-    @Test("the Accessibility step says Sashwire can't be used without it")
-    func accessibilityMessage() {
+    // The person looks for this name in System Settings.
+    @Test(
+        "the Accessibility step has the name this macOS gives it",
+        arguments: [
+            ControlPermission.accessibility, .deviceControl, .protectionOverride,
+        ]
+    )
+    func accessibilityName(control: ControlPermission) {
+        let name = control.settingsName
+
+        #expect(SetupText.title(of: .accessibility, control: control) == name)
         #expect(
-            SetupText.message(of: .accessibility)
-                == "Sashwire needs Accessibility to type and click into windows for you, "
+            SetupText.notice(for: [.accessibility], control: control, reach: .everyApp).map(
+                \.headline)
+                == ["\(name) is on."])
+    }
+
+    // Nothing works until setup is finished, Accessibility included.
+    @Test(
+        "before macOS 27.3 the Accessibility step says Sashwire can't be used without it",
+        arguments: [ControlPermission.accessibility, .deviceControl]
+    )
+    func accessibilityMessage(control: ControlPermission) {
+        #expect(
+            SetupText.message(of: .accessibility, control: control)
+                == "Sashwire needs \(control.settingsName) to type and click into windows for you, "
                 + "and to resize the one you show to fit your terminal. "
                 + "It can't be used until this is on.")
+    }
+
+    // From macOS 27.3 the person can also allow single apps, which works
+    // for those apps alone.
+    @Test("from macOS 27.3 the step recommends full access, and says why")
+    func fullAccessMessage() {
+        #expect(
+            SetupText.message(of: .accessibility, control: .protectionOverride)
+                == "Sashwire needs this to type, click and resize in the windows you show. Full "
+                + "access is best: it works in every app, and in their Open and Save panels.")
     }
 
     @Test("the command-line tool's step says what it does for SSH, and its button installs it")
     func toolText() {
         #expect(
-            SetupText.message(of: .commandLineTool)
+            SetupText.message(of: .commandLineTool, control: .accessibility)
                 == "Install the sashwire command so you can run it by name after you ssh in.")
         #expect(SetupText.label(of: .installTool) == "Install…")
         #expect(SetupText.label(of: .skip) == "Skip")
@@ -106,7 +137,7 @@ struct SetupTextTests {
             Sashwire's icon, a circle, is usually in the menu bar near the clock. \
             If you can't see it, the menu bar may be full: quit another menu bar app \
             or hide its icon, then hold ⌘ and drag Sashwire's icon right, toward the \
-            clock. On macOS 26, also check that Sashwire is on in System Settings › \
+            clock. From macOS 26, also check that Sashwire is on in System Settings › \
             Menu Bar, under Allow in the Menu Bar. To see this again, open Sashwire again.
             """
 
@@ -133,20 +164,22 @@ struct SetupTextTests {
                 [
                     GrantLine(
                         headline: "Accessibility is on.",
-                        detail: "You can now type and click into windows.")
+                        detail: "Sashwire can now type and click for you.")
                 ]
             ),
             ([], []),
         ] as [(Set<PermissionKind>, [GrantLine])]
     )
     func grantNotice(kinds: Set<PermissionKind>, notice: [GrantLine]) {
-        #expect(SetupText.notice(for: kinds) == notice)
+        #expect(SetupText.notice(for: kinds, control: .accessibility, reach: .everyApp) == notice)
     }
 
     @Test("two permissions turned on at once are announced one line each, Screen Recording first")
     func grantNoticeForBoth() {
         #expect(
-            SetupText.notice(for: [.accessibility, .screenRecording]).map(\.headline) == [
+            SetupText.notice(
+                for: [.accessibility, .screenRecording], control: .accessibility, reach: .everyApp
+            ).map(\.headline) == [
                 "Screen Recording is on.", "Accessibility is on.",
             ]
         )
@@ -155,9 +188,10 @@ struct SetupTextTests {
     @Test("VoiceOver reads a notice line's two sentences in order")
     func spokenGrantLine() {
         #expect(
-            SetupText.notice(for: [.screenRecording]).map(\.spoken) == [
-                "Screen Recording is on. Sashwire can now show your windows."
-            ]
+            SetupText.notice(for: [.screenRecording], control: .accessibility, reach: .everyApp)
+                .map(\.spoken) == [
+                    "Screen Recording is on. Sashwire can now show your windows."
+                ]
         )
     }
 
@@ -269,15 +303,9 @@ struct SetupTextTests {
 
     // MARK: - Window and helper
 
-    // Nothing asks macOS for the permission, so Sashwire isn't listed
-    // until the person adds it. The helper says what to do, then, more
-    // quietly, what to do if it is listed already.
-    @Test("the window and drag helper titles and the helper's text")
-    func helperText() {
+    @Test("the window and drag helper titles")
+    func titles() {
         #expect(SetupText.windowTitle == "Set up Sashwire")
         #expect(SetupText.helperTitle == "Sashwire")
-        #expect(SetupText.helperAction == "Drag this icon into the list, then turn Sashwire on.")
-        #expect(SetupText.helperHint == "Already listed? Just turn it on.")
-        #expect(SetupText.helperIconName == "Sashwire.app, drag into the list")
     }
 }

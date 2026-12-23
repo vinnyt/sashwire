@@ -3,6 +3,9 @@ import Synchronization
 
 /// What setup asked of macOS, in order.
 public enum SetupSystemCall: Equatable, Sendable {
+    /// Asked for Screen Recording.
+    case askForScreenRecording
+
     /// Opened a System Settings page.
     case open(SettingsPane)
 
@@ -10,9 +13,9 @@ public enum SetupSystemCall: Equatable, Sendable {
     case probe
 }
 
-/// System Settings and the Remote Login probe, recorded in one list so a
-/// test sees their order.
-public final class FakeSetupSystem: SettingsOpening, RemoteLoginProbing {
+/// System Settings, the request for Screen Recording and the Remote Login
+/// probe, recorded in one list so a test sees their order.
+public final class FakeSetupSystem: SettingsOpening, PermissionAsking, RemoteLoginProbing {
     private struct State {
         var calls: [SetupSystemCall] = []
         var probes: [RemoteLoginProbe]
@@ -36,6 +39,11 @@ public final class FakeSetupSystem: SettingsOpening, RemoteLoginProbing {
     /// Records the page opened.
     public func open(_ pane: SettingsPane) {
         record(.open(pane))
+    }
+
+    /// Records the request.
+    public func askForScreenRecording() {
+        record(.askForScreenRecording)
     }
 
     /// Records the probe, waits at the gate, then gives the next answer.

@@ -57,6 +57,20 @@ struct PanelMatchingTests {
         #expect(match == PanelMatch(kind: .sheet, frames: [Self.sheet], windowIDs: [78]))
     }
 
+    // macOS runs both in the process of its Open and Save panels, so
+    // neither takes input sent to the app.
+    @Test("a Save sheet, and a sheet hanging from it, are the panel service's")
+    func saveSheetHost() {
+        let save = Self.window(
+            Self.sheet, role: "AXSheet", identifier: "save-panel", number: 78,
+            parent: Self.sharedWindow())
+        let alert = Self.window(Self.alert, role: "AXSheet", parent: save)
+
+        #expect(Self.match(.value(save))?.host == .panelService)
+        #expect(Self.match(.value(alert))?.host == .panelService)
+        #expect(Self.match(.value(Self.sheetWindow()))?.host == .app)
+    }
+
     @Test("a sheet on a sheet of the shared window joins with the sheet it hangs from")
     func sheetOnSheetMatches() {
         let alert = Self.window(Self.alert, role: "AXSheet", parent: Self.sheetWindow())

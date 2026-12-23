@@ -270,7 +270,10 @@ public final class AppSession: Sendable {
         do throws(CatalogError) {
             let windows = try await dependencies.catalog.windows()
             return .listReply(
-                id, CatalogFilter.apps(from: windows, excludingBundleID: dependencies.ownBundleID))
+                id,
+                CatalogFilter.apps(
+                    from: windows, excludingBundleID: dependencies.ownBundleID,
+                    control: dependencies.permissions.control))
         } catch {
             return .error(SessionReplies.listing(error).keyed(.request(id)))
         }

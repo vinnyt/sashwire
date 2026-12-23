@@ -100,6 +100,52 @@ enum HelperPlacement {
     }
 }
 
+// Where the setup window goes when other windows cover it.
+extension HelperPlacement {
+    // The nearest place on `window`'s screen that `others` leave clear,
+    // else the one they cover least; nil when `window` is best where it is.
+    // Places are beside, above and below each of `others`, and along the
+    // screen's edges, `gap` away.
+    static func clearOrigin(of window: Rect, avoiding others: [Rect], layout: ScreenLayout)
+        -> Point?
+    {
+        let covered = coverage(of: window, by: others)
+        guard covered > 0, let first = layout.visibleFrames.first else {
+            return nil
+        }
+
+        let display = screen(holding: window, in: layout.visibleFrames) ?? first
+        let size = window.size
+        let lefts =
+            [window.minX, display.minX + gap, display.maxX - gap - size.width]
+            + others.flatMap { [$0.minX - gap - size.width, $0.maxX + gap] }
+        let bottoms =
+            [window.minY, display.minY + gap, display.maxY - gap - size.height]
+            + others.flatMap { [$0.minY - gap - size.height, $0.maxY + gap] }
+
+        let places = lefts.flatMap { left in
+            bottoms.map { Rect(origin: Point(x: left, y: $0), size: size) }
+        }
+        let ranked = places.filter(display.holds).map { place in
+            (
+                covered: coverage(of: place, by: others), distance: window.distance(to: place),
+                origin: place.origin
+            )
+        }
+        let best = ranked.min { ($0.covered, $0.distance) < ($1.covered, $1.distance) }
+        guard let best, best.covered < covered else {
+            return nil
+        }
+
+        return best.origin
+    }
+
+    // How much of `window` the `others` cover, each counted by itself.
+    private static func coverage(of window: Rect, by others: [Rect]) -> Double {
+        others.reduce(0) { $0 + window.overlap(with: $1) }
+    }
+}
+
 // Edges and measures of a rectangle in a space with y up or down: `minY`
 // is its smaller y, whichever edge that is.
 extension Rect {
@@ -117,6 +163,19 @@ extension Rect {
     // so a point on a shared edge belongs to one screen.
     fileprivate func contains(_ point: Point) -> Bool {
         point.x >= minX && point.x < maxX && point.y >= minY && point.y < maxY
+    }
+
+    // Whether all of `other` is inside.
+    fileprivate func holds(_ other: Rect) -> Bool {
+        other.minX >= minX && other.maxX <= maxX && other.minY >= minY && other.maxY <= maxY
+    }
+
+    // The square of how far apart this rectangle's and `other`'s origins
+    // are, which orders places by distance.
+    fileprivate func distance(to other: Rect) -> Double {
+        let across = minX - other.minX
+        let up = minY - other.minY
+        return across * across + up * up
     }
 
     // The area this rectangle and `other` share; 0 when they don't meet.

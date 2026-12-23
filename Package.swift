@@ -22,7 +22,7 @@ let swiftLintRelease = "https://github.com/realm/SwiftLint/releases/download/\(s
 let package = Package(
     name: "Sashwire",
     platforms: [
-        .macOS(.v15)
+        .macOS(.v26)
     ],
     products: [
         .executable(name: "sashwire", targets: ["sashwire"]),

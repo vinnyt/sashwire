@@ -164,7 +164,7 @@ SPARKLE_SIGNED_FEED = (
     "      <pubDate>Mon, 07 Dec 2026 14:37:16 +0000</pubDate>\n"
     "      <sparkle:version>0.4.0</sparkle:version>\n"
     "      <sparkle:shortVersionString>0.4.0</sparkle:shortVersionString>\n"
-    "      <sparkle:minimumSystemVersion>15.0</sparkle:minimumSystemVersion>\n"
+    "      <sparkle:minimumSystemVersion>26.0</sparkle:minimumSystemVersion>\n"
     '      <enclosure url="https://sashwire.homelab.digital/updates/Sashwire-0.4.0.zip"'
     ' length="3884379" type="application/octet-stream"'
     f' sparkle:edSignature="{SIGNATURE}"></enclosure>\n'
@@ -933,7 +933,7 @@ class AppcastTests(unittest.TestCase):
             "      <pubDate>Fri, 04 Dec 2026 18:30:05 +0000</pubDate>\n"
             "      <sparkle:version>1.2.3</sparkle:version>\n"
             "      <sparkle:shortVersionString>1.2.3</sparkle:shortVersionString>\n"
-            "      <sparkle:minimumSystemVersion>15.0</sparkle:minimumSystemVersion>\n"
+            "      <sparkle:minimumSystemVersion>26.0</sparkle:minimumSystemVersion>\n"
             '      <enclosure url="https://sashwire.homelab.digital/updates/Sashwire-1.2.3.zip"'
             f' length="{SIGNED_LENGTH}" type="application/octet-stream"'
             f' sparkle:edSignature="{SIGNATURE}"/>\n'

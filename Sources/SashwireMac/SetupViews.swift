@@ -30,6 +30,13 @@ struct CardStyle {
             radius: radius)
     }
 
+    // What to know before a step, inside its card.
+    static var caution: CardStyle {
+        CardStyle(
+            fill: SetupPalette.cautionFill, edge: SetupPalette.cautionEdge, edgeWidth: hairline,
+            radius: fieldRadius)
+    }
+
     // A command's box on Ready.
     static var command: CardStyle {
         CardStyle(
@@ -46,10 +53,20 @@ struct CardStyle {
 // A rounded card holding one view inside its insets. It draws itself, so
 // its dynamic colours follow the appearance whenever AppKit redraws it.
 final class CardView: NSView {
+    // The step's mark, which hops once the step is ticked off; nil on a card
+    // that never is.
+    let mark: NSImageView?
+
+    // How round its corners are, in points.
+    var radius: CGFloat {
+        style.radius
+    }
+
     private let style: CardStyle
 
-    init(_ content: NSView, insets: NSEdgeInsets, style: CardStyle) {
+    init(_ content: NSView, insets: NSEdgeInsets, style: CardStyle, mark: NSImageView? = nil) {
         self.style = style
+        self.mark = mark
         super.init(frame: .zero)
         translatesAutoresizingMaskIntoConstraints = false
         content.translatesAutoresizingMaskIntoConstraints = false
