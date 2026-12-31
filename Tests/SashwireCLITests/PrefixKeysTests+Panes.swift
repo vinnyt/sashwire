@@ -143,7 +143,8 @@ extension PrefixKeysTests {
             let transport = FakeTransport([])
             let splitsOn = CLIEnvironment(
                 transport: transport, runner: FakeRunner([]), sleeper: FakeSleeper(.never),
-                answerTimer: FakeSleeper(.never), stopwatch: FakeStopwatch(),
+                answerTimer: FakeSleeper(.never), questionTimer: FakeSleeper(.never),
+                questionLead: FixedQuestionLead(.zero), stopwatch: FakeStopwatch(),
                 timingLog: RecordingTimingLog(), terminal: FakeTerminal(.notATerminal),
                 sshConnection: nil, resolvedExecutable: nil, userID: EnvironmentFixtures.userID,
                 splits: .on)

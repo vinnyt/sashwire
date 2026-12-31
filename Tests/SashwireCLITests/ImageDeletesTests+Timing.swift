@@ -24,7 +24,8 @@ extension ImageDeletesTests {
             let link = AppLink(FakeLink([], then: .staysOpen))
             let flow = ShowFlow(
                 link: link, terminal: SlowDeletes(stopwatch, taking: Self.deleteTime),
-                sleeper: FakeSleeper(.never), stopwatch: stopwatch,
+                sleeper: FakeSleeper(.never), questionTimer: FakeSleeper(.never),
+                questionLead: FixedQuestionLead(.zero), stopwatch: stopwatch,
                 timingLog: RecordingTimingLog())
             var state = try await Self.twoPanes(flow, link, stopwatch)
             // Another size than frame 1's, as after a refit: drawn whole.
@@ -102,8 +103,8 @@ private final class SlowDeletes: TerminalIO {
         try await terminal.write(bytes)
     }
 
-    func input() -> AsyncThrowingStream<Data, any Error> {
-        terminal.input()
+    func input(stampedBy stopwatch: any Stopwatch) -> AsyncThrowingStream<TerminalRead, any Error> {
+        terminal.input(stampedBy: stopwatch)
     }
 
     func signals() -> AsyncStream<TerminalSignal> {

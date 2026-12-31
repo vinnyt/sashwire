@@ -57,6 +57,8 @@ struct PickerRig {
             runner: FakeRunner([]),
             sleeper: sleeper,
             answerTimer: FakeSleeper(.never),
+            questionTimer: FakeSleeper(.never),
+            questionLead: FixedQuestionLead(.zero),
             stopwatch: FakeStopwatch(),
             timingLog: RecordingTimingLog(),
             terminal: terminal,
@@ -99,7 +101,8 @@ struct PickerRig {
         state.terminal = fullTerminal
         state.cell = CellSize(width: 10, height: 20)
         let flow = ShowFlow(
-            link: link, terminal: terminal, sleeper: sleeper, stopwatch: stopwatch,
+            link: link, terminal: terminal, sleeper: sleeper, questionTimer: FakeSleeper(.never),
+            questionLead: FixedQuestionLead(.zero), stopwatch: stopwatch,
             timingLog: RecordingTimingLog())
         return (flow, state)
     }

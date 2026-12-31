@@ -221,6 +221,8 @@ struct EndToEndRig {
             runner: FakeRunner([]),
             sleeper: sleeper,
             answerTimer: answerTimer,
+            questionTimer: FakeSleeper(.never),
+            questionLead: FixedQuestionLead(.zero),
             stopwatch: FakeStopwatch(),
             timingLog: RecordingTimingLog(),
             terminal: terminal,
