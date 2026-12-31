@@ -255,6 +255,6 @@ struct FramingTests {
 
     @Test("current hello carries the build's versions")
     func currentHello() {
-        #expect(Hello.current == Hello(version: 2, release: "1.2.0"))
+        #expect(Hello.current == Hello(version: 2, release: "1.2.1-dev"))
     }
 }
