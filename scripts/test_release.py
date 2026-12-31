@@ -1051,7 +1051,7 @@ class RefusalTests(ReleaseTestCase):
         code, stdout, stderr = self.run_main(fake)
 
         self.assert_failed(code, stdout, stderr, "release: sparkle tools: ")
-        self.assertIn(f"{self.sign_update} isn't Sparkle 2.10.1's sign_update", stderr)
+        self.assertIn(f"{self.sign_update} isn't Sparkle 2.11.0's sign_update", stderr)
         self.assertEqual(fake.commands(), self.checks())
 
     def make_unexecutable(self):
