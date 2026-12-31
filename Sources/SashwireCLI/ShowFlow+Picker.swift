@@ -147,7 +147,8 @@ extension ShowFlow {
     /// list sees, draws the page first if the read changed it, then acts
     /// (`paneCommand(_:_:)`), and returns the inputs after it, for
     /// the pane focused then. Otherwise none. The mouse outside the pane
-    /// does nothing, and a click counts rows from the pane's top. A window
+    /// does nothing (a press in another pane, which moves focus, never gets
+    /// here), and a click counts rows from the pane's top. A window
     /// that isn't on screen is shown only once the person agreed in the
     /// ask (`WindowPicker.asking`): a command that opens the ask draws it
     /// and drops the commands after it, as a show does.

@@ -188,7 +188,11 @@ window holds, as terminal focus lost does (`InputForwarder.swift:129-130`).
   "dividers only focus" (open to change).
 - Wheel and pointer moves over an unfocused pane are ignored.
 - A button pressed in the focused pane keeps going to it until released,
-  clamped to its picture's edge as today.
+  clamped to its picture's edge as today. A press of another button in
+  another pane meanwhile does nothing; one of the same button means its
+  release was lost, so it moves focus.
+- Under the help or the same-window question, a press in another pane
+  does nothing: they read only their keys.
 - In a focused picker pane, clicks and the wheel work as in 1.1, rows
   counted from the pane's top, not the screen's
   (`PickerKeys.swift:170-195`).

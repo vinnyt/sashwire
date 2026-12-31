@@ -141,6 +141,12 @@ struct InputForwarder {
             return []
         }
     }
+
+    /// Whether a mouse button other than `button` was sent down and isn't
+    /// up yet.
+    func holdsButton(otherThan button: PointerButton) -> Bool {
+        mouse.holds(otherThan: button)
+    }
 }
 
 // Pasted text.
