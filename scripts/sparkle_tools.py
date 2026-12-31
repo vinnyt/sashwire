@@ -40,15 +40,15 @@ import build_app
 from build_steps import BuildError, StepFailed, step
 
 # Package.resolved's Sparkle; test_sparkle_tools fails until they agree.
-SPARKLE_VERSION = "2.10.1"
+SPARKLE_VERSION = "2.11.0"
 ARCHIVE_NAME = "Sparkle-for-Swift-Package-Manager.zip"
 ARCHIVE_URL = (
     f"https://github.com/sparkle-project/Sparkle/releases/download/{SPARKLE_VERSION}/{ARCHIVE_NAME}"
 )
-# The checksum Sparkle's Package.swift gives for that archive at 2.10.1
-# (commit ab7d71291238df6e0492143b120c9b696a35f603), which SwiftPM checks;
+# The checksum Sparkle's Package.swift gives for that archive at 2.11.0
+# (commit bef2743ccad93e1c04e70c44cd80252d90d2637f), which SwiftPM checks;
 # a download of it hashes the same. A new Sparkle needs the new one.
-ARCHIVE_SHA256 = "4c2e48a3e50ebcc2c88a58a4c7264a1a99c3c31857ce754357afb9cdb323022a"
+ARCHIVE_SHA256 = "f5328479d1cc4474e22ee872b4bba05f1db736490aedf9edfa50cf07f98a6c15"
 MEMBER = "bin/sign_update"
 TOOL = "sign_update"
 # Sparkle signs its tools ad hoc, with no team ID to pin, so its

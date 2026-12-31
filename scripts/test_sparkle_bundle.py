@@ -18,7 +18,7 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 FRAMEWORKS_RPATH = "@executable_path/../Frameworks"
 EXECUTABLE = Path("/out/Sashwire.app/Contents/MacOS/Sashwire")
 
-# Sparkle.framework's code, as SwiftPM's bin directory holds it (2.10.1).
+# Sparkle.framework's code, as SwiftPM's bin directory holds it (2.11.0).
 FRAMEWORK_CODE = {
     "Sparkle": "framework binary",
     "Autoupdate": "autoupdate binary",
