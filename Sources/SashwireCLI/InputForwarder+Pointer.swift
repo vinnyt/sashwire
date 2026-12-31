@@ -20,6 +20,11 @@ extension InputForwarder {
             self.windowID = windowID
         }
 
+        /// Whether a button other than `button` is down.
+        func holds(otherThan button: PointerButton) -> Bool {
+            held.contains { $0.button != button }
+        }
+
         /// The actions for `report` over `pointer`, with `extra` held too
         /// (Command while super is held). Without a `pointer` only a held
         /// button's release is sent.

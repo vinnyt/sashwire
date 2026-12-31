@@ -8,8 +8,9 @@ import SashwireCore
 /// pixels  x, y from 0                --> column x / width, row y / height
 /// ```
 ///
-/// The picker's clicks (`PickerKeys`) and the focused pane's hold on the
-/// mouse (`ShowFlow.pick(_:_:)`) both map through here, so they agree.
+/// The picker's clicks (`PickerKeys`), the focused pane's hold on the mouse
+/// (`ShowFlow.pick(_:_:)`) and the press that moves focus
+/// (ShowFlow+InputReads) all map through here, so they agree.
 enum PaneMouse {
     /// The 0-based screen row of a report at `y`. Cell reports are
     /// 1-based, and 0, which a terminal shouldn't send, counts as 1; pixel

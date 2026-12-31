@@ -1,12 +1,15 @@
 import SashwireCore
 
-// Focus moved, panes split and closed by keys, with splits on
-// (`SplitsSwitch`). A pane key comes from whichever reader the focused
-// pane has (ShowFlow+Input, ShowFlow+Picker); the reader hands the inputs
-// after it on, so they reach the pane focused then.
+// Focus moved, panes split and closed by keys, and focus moved by a
+// click, with splits on (`SplitsSwitch`). A pane key comes from whichever
+// reader the focused pane has (ShowFlow+Input, ShowFlow+Picker); the
+// reader hands the inputs after it on, so they reach the pane focused
+// then. A click in another pane is found before any reader
+// (ShowFlow+InputReads).
 //
 //     prefix arrow --> the pane bordering the focused one that way
 //     prefix o -----> the next pane in reading order
+//     a press ------> the pane it lies in, if another
 //         focus moved --> the pane left lets go of what it holds:
 //                         its window gets the ups of its keys and
 //                         buttons held, unless it waits for the app's new

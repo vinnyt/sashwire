@@ -20,7 +20,12 @@ import SashwireCore
 // typed in that read between the pane key and a paste may be dropped.
 //
 // Opening or closing the help, or a pane key, hands the read's later
-// inputs to what reads them next (`deliver(_:judged:_:)`).
+// inputs to what reads them next (`deliver(_:judged:_:)`). So does a
+// button pressed in another pane, which only moves focus there:
+//
+//     keys, press in pane 2, release, keys
+//     --> pane 1      |      --> pane 2, which drops the release of a
+//                 focus moves    press it never got
 //
 // A read that leaves the parser waiting for more bytes (a lone ESC, half
 // a sequence, an open paste) starts an idle timer; once the wait is over
@@ -89,6 +94,8 @@ extension ShowFlow {
     // a pane that reads as a menu, from a read judged for a window, it
     // judges again for the menu (`PasteGuard.flushed(_:for:)`), at the
     // same read's time, so Return and Tab behind a paste's end don't pass.
+    // A press in another pane goes to no reader: it moves focus
+    // (`takePress(_:_:)`) once the inputs before it were read.
     private func deliver(
         _ inputs: [TerminalInput], judged reader: PasteGuard.Reader, _ state: inout ShowState
     ) async throws(ShowEnd) {
@@ -103,14 +110,70 @@ extension ShowFlow {
                 rest = state.pasteGuard.flushed(rest, for: .menu)
                 judged = .menu
             }
-            if state.helpOpen {
-                rest = try await readHelp(rest, &state)
-            } else if state.shown == nil {
-                rest = try await pick(rest, &state)
-            } else {
-                rest = try await forward(rest, &state)
+            if let press = Self.pressElsewhere(rest[0], state) {
+                rest.removeFirst()
+                try await takePress(press, &state)
+                continue
             }
+
+            let end = rest.firstIndex { Self.pressElsewhere($0, state) != nil } ?? rest.endIndex
+            let later = rest[end...]
+            rest = try await readFocused(Array(rest[..<end]), &state) + later
         }
+    }
+
+    // Hands `inputs` to what the focused pane, the current one, reads with:
+    // the help while it is open, its picker or its shown window. Returns
+    // what is left for the next reader.
+    private func readFocused(
+        _ inputs: [TerminalInput], _ state: inout ShowState
+    ) async throws(ShowEnd) -> [TerminalInput] {
+        if state.helpOpen {
+            return try await readHelp(inputs, &state)
+        }
+        if state.shown == nil {
+            return try await pick(inputs, &state)
+        }
+        return try await forward(inputs, &state)
+    }
+
+    // A button pressed in a pane that doesn't have focus.
+    private struct PanePress {
+        let pane: PaneID
+        let button: PointerButton
+    }
+
+    // The press `input` is, when it lies in a pane other than the focused
+    // one. A divider, and the terminal's padding, are in no pane.
+    private static func pressElsewhere(_ input: TerminalInput, _ state: ShowState) -> PanePress? {
+        guard case .mouse(let report) = input, case .press(let button) = report.action,
+            let spot = PaneMouse.cell(of: report, encoding: state.modes.mouse, cell: state.cell),
+            let pane = state.layout.pane(
+                atColumn: spot.column, row: spot.row, in: state.terminal),
+            pane != state.layout.focused
+        else {
+            return nil
+        }
+
+        return PanePress(pane: pane, button: button)
+    }
+
+    // Moves focus to the pane `press` lies in (`changeFocus(from:_:)`); the
+    // press itself goes nowhere. It does nothing under the help, which
+    // reads only a key, under a question, which reads only its answer, or
+    // while another button is down in the focused window, whose drag may
+    // cross panes. The same button down there means its release was lost:
+    // leaving the pane sends it.
+    private func takePress(_ press: PanePress, _ state: inout ShowState) async throws(ShowEnd) {
+        let old = state.layout.focused
+        let holdsButton = state.shown?.forwarder.holdsButton(otherThan: press.button) ?? false
+        guard !state.helpOpen, state.panes.current.question == nil, !holdsButton,
+            state.layout.focus(press.pane)
+        else {
+            return
+        }
+
+        try await changeFocus(from: old, &state)
     }
 
     // A task that posts `.inputIdle(token)` once `delay` has passed,
