@@ -18,12 +18,20 @@ public struct Share: Equatable, Sendable {
     /// security input.
     public let sshClient: ShareClient
 
+    /// Where the window was before it was brought here. Nil when it was
+    /// already on the Mac's screen.
+    public let origin: WindowPlace?
+
     /// Share `id`.
-    public init(id: UInt64, appName: String, windowTitle: String, sshClient: ShareClient) {
+    public init(
+        id: UInt64, appName: String, windowTitle: String, sshClient: ShareClient,
+        origin: WindowPlace? = nil
+    ) {
         self.id = id
         self.appName = appName
         self.windowTitle = windowTitle
         self.sshClient = sshClient
+        self.origin = origin
     }
 }
 
@@ -73,11 +81,13 @@ public actor ShareRegistry {
     /// started yet must stop as soon as it starts.
     public func add(
         appName: String, windowTitle: String, sshClient: ShareClient,
+        origin: WindowPlace? = nil,
         onStop: @escaping @Sendable (ErrorReply) async -> Void
     ) -> UInt64 {
         lastID += 1
         let share = Share(
-            id: lastID, appName: appName, windowTitle: windowTitle, sshClient: sshClient)
+            id: lastID, appName: appName, windowTitle: windowTitle, sshClient: sshClient,
+            origin: origin)
         entries.append(Entry(share: share, stop: onStop))
         onChange(current())
         return lastID

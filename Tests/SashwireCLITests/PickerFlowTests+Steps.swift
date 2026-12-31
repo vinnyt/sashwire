@@ -165,5 +165,91 @@ extension PickerFlowTests {
             #expect(await state.inbox.counts.replaced == 0)
             flow.stopTicker(&state)
         }
+
+        // The spec's "Asking": nothing is sent before the second Enter, and
+        // only that show says the person agreed.
+        @Test("Enter on a row in the Dock asks first; only the second Enter shows it, agreed")
+        func askBeforeShow() async throws {
+            let fake = FakeLink([], then: .staysOpen)
+            let (flow, start) = Rig.steps(over: fake)
+            var state = start
+            try await flow.enterWindowList(&state)
+            let docked = AppFixtures.notes(7, "Groceries", at: .dock)
+            try await flow.handleServerMessage(.listReply(1, [docked]), &state)
+
+            try await flow.read(Data("\r".utf8), &state)
+            #expect(state.shown == nil)
+            #expect(state.picker.asking?.window.id == 7)
+
+            try await flow.read(Data("\r".utf8), &state)
+            await fake.waitForSent { !Self.shows($0).isEmpty }
+            let pane = PaneSize(windowID: 7, pixelWidth: 800, pixelHeight: 460)
+            let agreed = PaneSize(
+                windowID: 7, pixelWidth: 800, pixelHeight: 460, bringHere: .agreed)
+            // In order: one show only, after both Enters, and it agreed.
+            #expect(fake.sent == [.listRequest(1), .show(agreed)])
+            // The pane kept for the resize check carries no agreement.
+            #expect(state.shown?.pane == pane)
+            flow.stopTicker(&state)
+        }
+
+        // Two Enters in one read, as a quick double press over a slow link
+        // brings: the first asks, and the ask is drawn before any key can
+        // answer it, so the second is dropped.
+        @Test("two Enters in one read on a row in the Dock draw the ask and send nothing")
+        func doubleEnterOnlyAsks() async throws {
+            let fake = FakeLink([], then: .staysOpen)
+            let terminal = FakeTerminal(.size(ShowRig.fullSize))
+            let (flow, start) = Rig.steps(over: fake, in: terminal)
+            var state = start
+            try await flow.enterWindowList(&state)
+            let docked = AppFixtures.notes(7, "Groceries", at: .dock)
+            try await flow.handleServerMessage(.listReply(1, [docked]), &state)
+
+            try await flow.read(Data("\r\r".utf8), &state)
+            await state.sender.queue(Self.marker)
+
+            // Sent in order: the marker after the list request alone.
+            await fake.waitForSent { $0.last == Self.marker }
+            #expect(fake.sent == [.listRequest(1), Self.marker])
+            #expect(state.picker.asking?.window.id == 7)
+            #expect(state.shown == nil)
+            let drawn = terminal.written.last.flatMap { String(bytes: $0, encoding: .utf8) }
+            #expect(drawn?.contains(PlaceText.ask(.dock).text) == true)
+            flow.stopTicker(&state)
+        }
+
+        // Review Focus 1.
+        @Test("Esc back before the list arrives sends its show without agreement")
+        func escBackSendsNoAgreement() async throws {
+            let fake = FakeLink([], then: .staysOpen)
+            let terminal = FakeTerminal(.size(ShowRig.fullSize))
+            let (flow, start) = Rig.steps(over: fake, in: terminal)
+            var state = start
+            state.modes = ShowRig.kitty
+            state.keys = PickerKeys(modes: ShowRig.kitty)
+            try await flow.showWindow(ShowRig.window, origin: .picker, &state)
+            state.shown?.lastFrame = ShowFlowLoopTests.frame(1)
+
+            // The window went to the Dock; Esc comes before any list.
+            try await flow.pickAnother(&state)
+            try await flow.read(Data(PickerSwitchTests.kittyEscape.utf8), &state)
+
+            await fake.waitForSent { Self.shows($0).count == 2 }
+            #expect(Self.shows(fake.sent) == [ShowRig.pane, ShowRig.pane])
+            #expect(Self.shows(fake.sent).allSatisfy { $0.bringHere == nil })
+            flow.stopTicker(&state)
+        }
+
+        // The panes of the `show` messages among `messages`, in order.
+        private static func shows(_ messages: [Message]) -> [PaneSize] {
+            messages.compactMap { message in
+                guard case .show(let pane) = message else {
+                    return nil
+                }
+
+                return pane
+            }
+        }
     }
 }

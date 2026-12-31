@@ -47,7 +47,8 @@ enum AppCoreFixtures {
         controlPermission: .accessibility
     )
 
-    // An on-screen window on layer 0; every other field can be changed.
+    // A window on layer 0, on screen unless `place` says where it is;
+    // every other field can be changed.
     static func window(
         id: UInt32,
         layer: Int = 0,
@@ -55,7 +56,8 @@ enum AppCoreFixtures {
         bundleID: String = "com.apple.Safari",
         appName: String = "Safari",
         title: String? = "GitHub",
-        frame: Rect = rect(100, 100, 1440, 900)
+        frame: Rect = rect(100, 100, 1440, 900),
+        place: WindowPlace? = nil
     ) -> CatalogWindow {
         CatalogWindow(
             id: id,
@@ -65,7 +67,7 @@ enum AppCoreFixtures {
             appName: appName,
             title: title,
             frame: frame,
-            isOnScreen: true
+            place: place
         )
     }
 

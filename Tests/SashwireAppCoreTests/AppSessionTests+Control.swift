@@ -38,10 +38,10 @@ extension AppSessionTests {
             "the list says whether each app takes input",
             arguments: [Permission.granted, .denied])
         func listSays(control: Permission) async {
-            let rig = Rig([.listRequest(1)])
+            let rig = Rig([.listRequest(1)], then: .staysOpen)
             rig.permissions.choose(control == .granted ? [Fixtures.w42.bundleID] : [])
 
-            await rig.session.run()
+            await rig.serve(untilSent: 2)
 
             let apps = CatalogFilter.apps(
                 from: [Fixtures.w42], excludingBundleID: Fixtures.ownBundleID)

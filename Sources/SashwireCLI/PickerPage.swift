@@ -24,6 +24,10 @@ struct PickerLine: Equatable, Sendable {
     var secondary: String
 
     var style: Style
+
+    /// Where the window is when it isn't on screen, such as "in Dock",
+    /// drawn dim after the title; empty for none. Our own copy.
+    var tag = ""
 }
 
 /// Everything a picker shows, whatever list it comes from.

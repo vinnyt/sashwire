@@ -84,19 +84,36 @@ public enum MenuText {
 
     /// The line for one share: app name (30 cells), quoted title (40
     /// cells) and SSH client (45 cells, then its mark), such as
-    /// `Safari — "GitHub"   ssh 10.0.0.12`. A verified client on this Mac
+    /// `Safari — "GitHub"   ssh 10.0.0.12`. A window brought here from
+    /// elsewhere says so after its title: `Notes — "Groceries" from the
+    /// Dock   ssh 10.0.0.12`. A verified client on this Mac
     /// is marked `(via this Mac)`. A reported one is marked `(unverified)`,
     /// or shows as `unknown` when missing or blank.
     public static func shareLine(_ share: Share) -> String {
         let app = TerminalText.fitted(share.appName, toCells: appCells)
         let title = quote + shownTitle(share.windowTitle) + quote
-        return app + titleSeparator + title + clientPrefix + shownClient(share.sshClient)
+        return app + titleSeparator + title + originNote(share.origin) + clientPrefix
+            + shownClient(share.sshClient)
     }
 
     /// The SF Symbol for the menu bar item: `circle` when idle,
     /// `circle.inset.filled` while sharing.
     public static func symbolName(shareCount: Int) -> String {
         shareCount > 0 ? sharingSymbol : idleSymbol
+    }
+
+    // Our own copy, so it isn't fitted: only the title is another app's.
+    private static func originNote(_ origin: WindowPlace?) -> String {
+        switch origin {
+        case nil:
+            ""
+        case .dock:
+            " from the Dock"
+        case .hiddenApp:
+            " from a hidden app"
+        case .otherSpace:
+            " from another Space"
+        }
     }
 
     private static func sharingLine(_ shareCount: Int) -> String {

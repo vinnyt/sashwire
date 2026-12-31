@@ -12,6 +12,25 @@ struct ListTextTests {
         #expect(text == "42\tSafari\tGitHub\n7\tNotes\tGroceries\n")
     }
 
+    @Test("a window that isn't on screen gets its tag as a fourth field")
+    func tagField() {
+        #expect(
+            ListText.render([AppFixtures.notes(7, "Groceries", at: .dock)])
+                == "7\tNotes\tGroceries\tin Dock\n")
+        #expect(ListText.render([AppFixtures.safari]) == "42\tSafari\tGitHub\n")
+    }
+
+    // Review Focus 6.
+    @Test("a tagged line stays one line of four fields whatever its title holds")
+    func taggedLineStaysOneLine() {
+        let title = "a\tb\nc\r"
+        let text = ListText.render([AppFixtures.notes(7, title, at: .otherSpace)])
+
+        #expect(text.split(separator: "\n").count == 1)
+        #expect(text.hasSuffix("\tother Space\n"))
+        #expect(text.split(separator: "\t").count == 4)
+    }
+
     @Test("no apps print nothing")
     func noApps() {
         #expect(ListText.render([]).isEmpty)

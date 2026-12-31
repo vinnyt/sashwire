@@ -60,7 +60,8 @@ public struct CaptureTracker: Sendable {
     /// again once an `interval` passed on `clock` since it last was and
     /// since such reads began, so a menu kept open can't hide it, however
     /// often reads come. A new configuration goes to `apply`; a closed
-    /// window ends `sink` with `.windowClosed`, one on another display with
+    /// window ends `sink` with `.leftScreen` if `away` says it is off
+    /// screen, else with `.windowClosed`, one on another display with
     /// `.leftDisplay`, and a wait that fails, or a read that fails other
     /// than right after one that found a menu open, with `.failed`: a read
     /// that fails then is tried again an `interval` later. Cancelling, even
@@ -72,7 +73,8 @@ public struct CaptureTracker: Sendable {
         panel: @escaping @Sendable () async -> PanelMatch? = { nil },
         apply: @escaping @Sendable (CaptureConfig) async -> Void,
         sink: FrameSink,
-        wakes: TrackerWakeup = TrackerWakeup()
+        wakes: TrackerWakeup = TrackerWakeup(),
+        away: @escaping @Sendable () async -> Bool = { false }
     ) async {
         let reads = Reads(pane: pane, panel: panel)
         var current = config
@@ -93,7 +95,14 @@ public struct CaptureTracker: Sendable {
                     return
                 }
             case .act(.closed):
-                sink.end(.windowClosed)
+                // Gone from the reads: off screen (the Dock, a hidden app,
+                // another Space) or closed.
+                let isAway = await away()
+                guard !Task.isCancelled else {
+                    return
+                }
+
+                sink.end(isAway ? .leftScreen : .windowClosed)
                 return
             case .act(.leftDisplay):
                 sink.end(.leftDisplay)

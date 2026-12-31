@@ -85,6 +85,11 @@ struct PickerKeys {
         .escape: .back,
     ]
 
+    /// Keys whose repeats do nothing: a held Esc that went back, or closed
+    /// the help, mustn't then quit; a held Enter that opened an ask
+    /// mustn't then answer it.
+    private static let unrepeated: [TerminalKey] = [.named(.escape), .named(.enter)]
+
     /// What each character does with Control alone; Ctrl-C is apart.
     private static let controlCommands: [Unicode.Scalar: PickerCommand] = [
         "u": .clearQuery, "p": rowUp, "n": rowDown,
@@ -140,9 +145,8 @@ struct PickerKeys {
     /// What the prefix makes of `press`, then the key itself when the
     /// prefix passes it. A Kitty-mode tap a stall left behind is dropped
     /// first, as the forwarder drops it, so it never reaches the prefix
-    /// and a timed-out ESC never goes back. Releases and Esc's repeats do
-    /// nothing: a held Esc that went back, or closed the help, mustn't
-    /// then quit.
+    /// and a timed-out ESC never goes back. Releases do nothing, nor do
+    /// the repeats of `unrepeated` keys.
     private mutating func key(_ press: KeyPress) -> PickerCommand? {
         guard let press = KittyTaps.admitted(press, keyboard: keyboard) else {
             return nil
@@ -150,7 +154,7 @@ struct PickerKeys {
         if press.action == .release {
             return nil
         }
-        if press.action == .repeated, press.key == .named(.escape) {
+        if press.action == .repeated, Self.unrepeated.contains(press.key) {
             return nil
         }
 

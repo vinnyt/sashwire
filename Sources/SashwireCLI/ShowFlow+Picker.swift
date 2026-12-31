@@ -36,6 +36,10 @@ enum PickStep: Equatable, Sendable {
     /// A window took the pane: the read's later commands are dropped.
     case left
 
+    /// An ask opened and was drawn: the read's later commands are
+    /// dropped, so none answers an ask the person hasn't seen.
+    case asked
+
     /// The pane closed (`closePane(_:)`): the read's later inputs go to
     /// the pane focused then.
     case closed
@@ -46,7 +50,8 @@ private enum PickRead: Equatable {
     /// The read goes on with the next input.
     case goesOn
 
-    /// A window took the pane: the read's later inputs are dropped.
+    /// A window took the pane, or an ask opened: the read's later inputs
+    /// are dropped.
     case left
 
     /// The pane closed: the read's later inputs go to the pane focused
@@ -142,7 +147,10 @@ extension ShowFlow {
     /// list sees, draws the page first if the read changed it, then acts
     /// (`paneCommand(_:_:)`), and returns the inputs after it, for
     /// the pane focused then. Otherwise none. The mouse outside the pane
-    /// does nothing, and a click counts rows from the pane's top.
+    /// does nothing, and a click counts rows from the pane's top. A window
+    /// that isn't on screen is shown only once the person agreed in the
+    /// ask (`WindowPicker.asking`): a command that opens the ask draws it
+    /// and drops the commands after it, as a show does.
     func pick(_ inputs: [TerminalInput], _ state: inout ShowState)
         async throws(ShowEnd) -> [TerminalInput]
     {
@@ -289,7 +297,7 @@ extension ShowFlow {
                 changed = true
             case .drawn:
                 changed = false
-            case .left:
+            case .left, .asked:
                 return .left
             case .closed:
                 return .closed
@@ -347,17 +355,22 @@ extension ShowFlow {
         let rows = state.canvas(in: state.terminal).rows
         switch state.picker.handle(command, terminalRows: rows) {
         case .redraw:
-            return .changed
+            // Only a command that opens an ask leaves one open.
+            guard state.picker.asking != nil else {
+                return .changed
+            }
+
+            try await drawPicker(&state)
+            return .asked
         case .quit:
             throw .quit
         case .leave:
             try await closePane(&state)
             return .closed
         case .show(let window):
-            try await showWindow(window, origin: .picker, &state)
-            // No room, or another pane shows it: the page was drawn with
-            // the notice, or the question.
-            return state.shown == nil ? .drawn : .left
+            return try await shown(window, bringHere: nil, &state)
+        case .bringHere(let window):
+            return try await shown(window, bringHere: .agreed, &state)
         case .help:
             try await openHelp(&state)
             return .drawn
@@ -365,5 +378,17 @@ extension ShowFlow {
             try await openLaunchList(&state)
             return .drawn
         }
+    }
+
+    // Shows `window`, chosen in the window list, with `bringHere` in its
+    // show request: `.agreed` only for the window the person agreed, in
+    // the ask, to bring onto the Mac's screen.
+    private func shown(
+        _ window: ResolvedWindow, bringHere: BringHere?, _ state: inout ShowState
+    ) async throws(ShowEnd) -> PickStep {
+        try await showWindow(window, origin: .picker, bringHere: bringHere, &state)
+        // No room, or another pane shows it: the page was drawn with the
+        // notice, or the question.
+        return state.shown == nil ? .drawn : .left
     }
 }

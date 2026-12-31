@@ -22,7 +22,7 @@ struct PickerEndToEndTests {
     // Notes, process 77, with its window 7, "Groceries".
     static let notesWindow = CatalogWindow(
         id: 7, layer: 0, appPID: 77, bundleID: "com.apple.Notes", appName: "Notes",
-        title: "Groceries", frame: Rig.rect(200, 200, 800, 600), isOnScreen: true)
+        title: "Groceries", frame: Rig.rect(200, 200, 800, 600))
 
     // Notes' bundle in /System/Applications, as the scanner reads it.
     static let notesBundle = ScannedBundle(

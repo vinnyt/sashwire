@@ -28,8 +28,10 @@ public enum TargetResolver {
     /// Returns the window `target` names in `apps`.
     ///
     /// A window id must match exactly. An app name matches in any case; the
-    /// first matching app, in list order, that has a window wins, and its
-    /// first window is chosen. Fails with `.noSuchWindow` or `.noSuchApp`.
+    /// first matching app, in list order, that has a window on screen wins,
+    /// and its first window on screen is chosen. A window id of a window
+    /// that isn't on screen fails with `.windowAway`. Fails with
+    /// `.noSuchWindow` or `.noSuchApp` when nothing matches.
     public static func resolve(
         _ target: ShowTarget,
         in apps: [AppEntry]
@@ -49,6 +51,11 @@ public enum TargetResolver {
     ) -> Result<ResolvedWindow, CLIFailure> {
         for app in apps {
             if let window = app.windows.first(where: { $0.id == windowID }) {
+                // Only a window on screen can be shown by id.
+                if window.place != nil {
+                    return .failure(.windowAway(windowID))
+                }
+
                 return .success(ResolvedWindow(app: app, window: window))
             }
         }
@@ -61,7 +68,7 @@ public enum TargetResolver {
     ) -> Result<ResolvedWindow, CLIFailure> {
         let wanted = name.lowercased()
         for app in apps where app.name.lowercased() == wanted {
-            if let window = app.windows.first {
+            if let window = app.windows.first(where: { $0.place == nil }) {
                 return .success(ResolvedWindow(app: app, window: window))
             }
         }

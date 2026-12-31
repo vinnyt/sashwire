@@ -35,6 +35,17 @@ struct ShareRegistryTests {
         #expect(await registry.current() == [share])
     }
 
+    @Test("a share keeps where its window came from")
+    func addKeepsOrigin() async {
+        let registry = ShareRegistry(onChange: { _ in })
+
+        _ = await registry.add(
+            appName: "Notes", windowTitle: "Groceries", sshClient: .reported(nil),
+            origin: .dock, onStop: { _ in })
+
+        #expect(await registry.current().first?.origin == .dock)
+    }
+
     @Test("removing a share reports the rest")
     func removeReports() async {
         let log = ChangeLog()

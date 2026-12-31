@@ -56,6 +56,9 @@ public enum CLIFailure: Error, Equatable, Sendable {
     /// No window on screen has this id.
     case noSuchWindow(UInt32)
 
+    /// The window exists but isn't on the Mac's screen.
+    case windowAway(UInt32)
+
     /// No app with this name has a window on screen.
     case noSuchApp(String)
 
@@ -136,6 +139,10 @@ public enum CLIFailure: Error, Equatable, Sendable {
 
         case .noSuchWindow(let windowID):
             return "no window with id \(windowID) is on screen. \(Self.listHint)"
+
+        case .windowAway(let windowID):
+            return "window \(windowID) isn't on the Mac's screen. "
+                + "Run 'sashwire' and pick it to bring it there."
 
         case .noSuchApp(let name):
             let fittedName = TerminalText.fitted(name, toCells: Self.textCells)

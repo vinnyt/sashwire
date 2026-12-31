@@ -91,20 +91,23 @@ extension AppSessionTests {
             #expect(rig.launcher.opened.isEmpty)
         }
 
+        // The list is answered from a session task, so it goes last: every
+        // request ahead of it is answered, or goes ahead, first.
         @Test("a finished setup serves every request")
         func finishedServes() async {
             let rig = Self.rig(
-                [.listRequest(1), .appsRequest(2), .show(Rig.pane), .launch(3, Launch.notes)],
+                [.appsRequest(2), .show(Rig.pane), .launch(3, Launch.notes), .listRequest(1)],
                 then: .staysOpen)
             async let served: Void = rig.session.run()
 
             await rig.launcher.waitForOpens(1)
+            await rig.connection.waitForSent { $0.count == 3 }
             rig.connection.hangUp()
             await served
 
             #expect(
                 rig.connection.sent == [
-                    .hello(.current), .listReply(1, Self.windows), .appsReply(2, Self.apps),
+                    .hello(.current), .appsReply(2, Self.apps), .listReply(1, Self.windows),
                 ])
             #expect(rig.capture.started.map(\.windowID) == [42])
             #expect(rig.launcher.opened == [Fixtures.notesBundle.url])

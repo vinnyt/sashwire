@@ -16,12 +16,16 @@ enum AppFixtures {
     }
 
     // Notes with one window, id `windowID`, titled `title`.
-    static func notes(_ windowID: UInt32, _ title: String) -> AppEntry {
+    static func notes(
+        _ windowID: UInt32, _ title: String, at place: WindowPlace? = nil
+    ) -> AppEntry {
         AppEntry(
             pid: 200,
             bundleID: "com.apple.Notes",
             name: "Notes",
-            windows: [WindowEntry(id: windowID, title: title, width: 800, height: 600)]
+            windows: [
+                WindowEntry(id: windowID, title: title, width: 800, height: 600, place: place)
+            ]
         )
     }
 
@@ -31,8 +35,10 @@ enum AppFixtures {
     }
 
     // A window with id `windowID` titled `title`.
-    static func window(_ windowID: UInt32, _ title: String) -> WindowEntry {
-        WindowEntry(id: windowID, title: title, width: 640, height: 480)
+    static func window(
+        _ windowID: UInt32, _ title: String, at place: WindowPlace? = nil
+    ) -> WindowEntry {
+        WindowEntry(id: windowID, title: title, width: 640, height: 480, place: place)
     }
 
     // An installed app called `name` whose bundle is `fileName` in `folder`.
