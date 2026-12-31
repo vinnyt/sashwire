@@ -11,8 +11,10 @@ extension SetupCoordinatorTests {
     @MainActor
     @Suite("Setup coordinator: grant notice", .timeLimit(.minutes(1)))
     struct Notice {
-        static let screenRecordingOn = SetupText.notice(for: [.screenRecording])
-        static let accessibilityOn = SetupText.notice(for: [.accessibility])
+        static let screenRecordingOn = SetupText.notice(
+            for: [.screenRecording], control: .accessibility, reach: .everyApp)
+        static let accessibilityOn = SetupText.notice(
+            for: [.accessibility], control: .accessibility, reach: .everyApp)
 
         // A record that awaits `awaiting`, with nothing put off unless the
         // test says so and no setup under way.
@@ -26,6 +28,13 @@ extension SetupCoordinatorTests {
         private static func tick(_ rig: Rig) async {
             rig.sleeper.advance()
             await rig.sleeper.waitForPark()
+        }
+
+        // Launches, then lets the window move on from the step it came back
+        // to: the notice shows on the page after it.
+        private static func launchAndMoveOn(_ rig: Rig) async {
+            await rig.coordinator.launched()
+            await tick(rig)
         }
 
         // MARK: - Awaiting a grant
@@ -72,9 +81,9 @@ extension SetupCoordinatorTests {
         func launchAnnouncesGrant() async {
             let rig = Rig(record: Self.awaiting([.screenRecording]), probes: [.accepted])
 
-            await rig.coordinator.launched()
+            await Self.launchAndMoveOn(rig)
 
-            #expect(rig.focuses == [.front])
+            #expect(rig.focuses == [.front, .front])
             #expect(rig.window.presented.last?.page.notice == Self.screenRecordingOn)
             #expect(rig.presentedStep == .done)
             #expect(rig.memory.saved.last?.awaiting == [])
@@ -84,7 +93,7 @@ extension SetupCoordinatorTests {
         func launchNoticeAboveNextStep() async {
             let rig = Rig(record: Self.awaiting([.screenRecording]))
 
-            await rig.coordinator.launched()
+            await Self.launchAndMoveOn(rig)
 
             #expect(rig.window.presented.last?.page.notice == Self.screenRecordingOn)
             #expect(rig.presentedStep == .remoteLogin)
@@ -105,9 +114,10 @@ extension SetupCoordinatorTests {
             let record = Self.awaiting([.screenRecording, .accessibility])
             let rig = Rig(input: .available, record: record)
 
-            await rig.coordinator.launched()
+            await Self.launchAndMoveOn(rig)
 
-            let both = SetupText.notice(for: [.screenRecording, .accessibility])
+            let both = SetupText.notice(
+                for: [.screenRecording, .accessibility], control: .accessibility, reach: .everyApp)
             #expect(rig.window.presented.last?.page.notice == both)
         }
 
@@ -184,19 +194,20 @@ extension SetupCoordinatorTests {
         @Test("the notice stays while the step stays")
         func noticeStaysWithStep() async {
             let rig = Rig(record: Self.awaiting([.screenRecording]))
-            await rig.coordinator.launched()
+            await Self.launchAndMoveOn(rig)
 
             await Self.tick(rig)
 
-            #expect(rig.window.presented.count == 1)
+            #expect(rig.window.presented.count == 2)
             #expect(rig.window.updates == [])
         }
 
         @Test("the notice goes once another step is current")
         func noticeGoesWithStep() async {
             let rig = Rig(
-                record: Self.awaiting([.screenRecording]), probes: [.notAccepted, .accepted])
-            await rig.coordinator.launched()
+                record: Self.awaiting([.screenRecording]),
+                probes: [.notAccepted, .notAccepted, .accepted])
+            await Self.launchAndMoveOn(rig)
 
             await Self.tick(rig)
 
@@ -207,7 +218,7 @@ extension SetupCoordinatorTests {
         @Test("the notice goes at the next button press")
         func noticeGoesOnPress() async {
             let rig = Rig(record: Self.awaiting([.screenRecording]))
-            await rig.coordinator.launched()
+            await Self.launchAndMoveOn(rig)
 
             rig.window.send(.chose(.openSettings(.sharing)))
 
@@ -219,7 +230,7 @@ extension SetupCoordinatorTests {
         @Test("a window opened again after it closed shows no old notice")
         func noticeGoesOnClose() async {
             let rig = Rig(record: Self.awaiting([.screenRecording]))
-            await rig.coordinator.launched()
+            await Self.launchAndMoveOn(rig)
             rig.window.send(.closed)
 
             await rig.coordinator.openFromMenu()
@@ -261,12 +272,12 @@ extension SetupCoordinatorTests {
         @Test("a notice celebrates as it first shows, not when the window shows it again")
         func celebratesOnce() async {
             let rig = Rig(record: Self.awaiting([.screenRecording]))
-            await rig.coordinator.launched()
+            await Self.launchAndMoveOn(rig)
 
             await Self.tick(rig)
             await rig.coordinator.openFromMenu()
 
-            #expect(rig.window.presented.map(\.page.celebrates) == [true, false])
+            #expect(rig.window.presented.map(\.page.celebrates) == [false, true, false])
             #expect(rig.window.presented.last?.page.notice == Self.screenRecordingOn)
             #expect(rig.window.updates == [])
         }
@@ -276,13 +287,13 @@ extension SetupCoordinatorTests {
             let rig = Rig(
                 accessibility: .denied, input: .available,
                 record: Self.awaiting([.screenRecording]))
-            await rig.coordinator.launched()
+            await Self.launchAndMoveOn(rig)
             rig.window.send(.chose(.openSettings(.accessibility)))
             rig.permissions.set(.accessibility, .granted)
 
             await Self.tick(rig)
 
-            #expect(rig.window.presented.map(\.page.celebrates) == [true, true])
+            #expect(rig.window.presented.map(\.page.celebrates) == [false, true, true])
             #expect(rig.window.presented.last?.page.notice == Self.accessibilityOn)
             #expect(rig.window.updates.map(\.celebrates) == [false])
         }

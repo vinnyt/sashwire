@@ -45,6 +45,7 @@ public enum MenuText {
     private static let markSeparator = "  "
     private static let grantedMark = "✓"
     private static let deniedMark = "✗"
+    private static let chosenAppsMark = " (chosen apps)"
 
     // SF Symbols: hollow when idle, filled while sharing.
     private static let idleSymbol = "circle"
@@ -57,29 +58,28 @@ public enum MenuText {
     }
 
     /// The permissions line: a mark for Screen Recording, then one for
-    /// Accessibility (as "Input") only once Sashwire has input. It opens
-    /// setup when a mark it shows is ✗, and only informs otherwise.
+    /// Accessibility (as "Input") only once Sashwire has input, which says
+    /// so when it is for chosen apps. It opens setup when a mark it shows
+    /// is ✗, and only informs otherwise.
     ///
     ///     Permissions: Screen ✓           (inform)
     ///     Permissions: Screen ✓  Input ✗  (opensSetup)
     public static func permissionsLine(
         screenRecording: Permission,
-        accessibility: Permission,
+        control: ControlReach,
         input: InputSupport
     ) -> MenuLine {
-        let shown: [(name: String, permission: Permission)] =
-            switch input {
-            case .unavailable:
-                [(screenName, screenRecording)]
-            case .available:
-                [(screenName, screenRecording), (inputName, accessibility)]
-            }
+        var marks = [screenName + nameSeparator + mark(screenRecording)]
+        var needsSetup = screenRecording == .denied
+        if input == .available {
+            let limit = control == .chosenApps ? chosenAppsMark : ""
+            marks.append(inputName + nameSeparator + mark(control.permission) + limit)
+            needsSetup = needsSetup || control == .noApps
+        }
 
-        let marks = shown.map { $0.name + nameSeparator + mark($0.permission) }
-        let role: MenuLineRole =
-            shown.contains { $0.permission == .denied } ? .opensSetup : .inform
         return MenuLine(
-            title: permissionsPrefix + marks.joined(separator: markSeparator), role: role)
+            title: permissionsPrefix + marks.joined(separator: markSeparator),
+            role: needsSetup ? .opensSetup : .inform)
     }
 
     /// The line for one share: app name (30 cells), quoted title (40

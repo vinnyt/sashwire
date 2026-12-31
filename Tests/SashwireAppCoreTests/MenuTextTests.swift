@@ -37,37 +37,41 @@ struct MenuTextTests {
         "the permissions line marks each permission Sashwire uses; a ✗ opens setup",
         arguments: [
             (
-                Permission.granted, Permission.granted, InputSupport.unavailable,
+                Permission.granted, ControlReach.everyApp, InputSupport.unavailable,
                 MenuLine(title: "Permissions: Screen ✓", role: .inform)
             ),
             (
-                .denied, .granted, .unavailable,
+                .denied, .everyApp, .unavailable,
                 MenuLine(title: "Permissions: Screen ✗", role: .opensSetup)
             ),
             (
-                .granted, .denied, .unavailable,
+                .granted, .noApps, .unavailable,
                 MenuLine(title: "Permissions: Screen ✓", role: .inform)
             ),
             (
-                .granted, .granted, .available,
+                .granted, .everyApp, .available,
                 MenuLine(title: "Permissions: Screen ✓  Input ✓", role: .inform)
             ),
             (
-                .granted, .denied, .available,
+                .granted, .noApps, .available,
                 MenuLine(title: "Permissions: Screen ✓  Input ✗", role: .opensSetup)
             ),
             (
-                .denied, .granted, .available,
+                .granted, .chosenApps, .available,
+                MenuLine(title: "Permissions: Screen ✓  Input ✓ (chosen apps)", role: .inform)
+            ),
+            (
+                .denied, .everyApp, .available,
                 MenuLine(title: "Permissions: Screen ✗  Input ✓", role: .opensSetup)
             ),
         ]
     )
     func permissionsLine(
-        screenRecording: Permission, accessibility: Permission, input: InputSupport,
+        screenRecording: Permission, control: ControlReach, input: InputSupport,
         line: MenuLine
     ) {
         let shown = MenuText.permissionsLine(
-            screenRecording: screenRecording, accessibility: accessibility, input: input)
+            screenRecording: screenRecording, control: control, input: input)
 
         #expect(shown == line)
     }

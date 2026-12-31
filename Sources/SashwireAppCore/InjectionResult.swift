@@ -15,6 +15,11 @@ enum DropReason: Equatable {
     /// to no point, as on the backdrop of an Open or Save panel.
     case outsideWindow
 
+    /// An Open or Save panel has the focus, and Sashwire may control only
+    /// chosen apps: macOS runs these panels in a process of its own, which
+    /// can't be chosen.
+    case systemPanel
+
     /// The event plans no input.
     case nothingToPost
 }

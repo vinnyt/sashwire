@@ -21,12 +21,20 @@ public struct AppEntry: Codable, Equatable, Sendable {
     /// The app's windows that can be shown.
     public let windows: [WindowEntry]
 
+    /// Whether macOS lets Sashwire.app control the app. When denied, its
+    /// windows can be shown but take no input.
+    public let control: Permission
+
     /// An entry for the app with process ID `pid`.
-    public init(pid: Int32, bundleID: String, name: String, windows: [WindowEntry]) {
+    public init(
+        pid: Int32, bundleID: String, name: String, windows: [WindowEntry],
+        control: Permission = .granted
+    ) {
         self.pid = pid
         self.bundleID = bundleID
         self.name = name
         self.windows = windows
+        self.control = control
     }
 
     // Throws `.malformed(type)` when a string is over its limit. `type` is
@@ -226,6 +234,9 @@ public enum ErrorCode: String, Codable, Equatable, Sendable {
 
     /// The app lacks a permission the request needs.
     case permissionMissing
+
+    /// Input was refused, and the window it was for is still shown.
+    case viewOnly
 
     /// No window has the given ID.
     case noSuchWindow

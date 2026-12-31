@@ -2,10 +2,10 @@ import AppKit
 import SashwireAppCore
 import SashwireCore
 
-/// The drag helper: a small floating card showing Sashwire's icon in a
-/// dashed ring beside `SetupText.helperAction` and, more quietly,
-/// `SetupText.helperHint`. Dragging the icon drags Sashwire.app's bundle
-/// as a file, into System Settings' list.
+/// The drag helper: a small floating card showing Sashwire's icon beside
+/// its `HelperText`: what to do and, more quietly, a hint. Where System
+/// Settings takes a drag, the icon is in a dashed ring, and dragging it
+/// drags Sashwire.app's bundle as a file, into System Settings' list.
 ///
 /// It never takes focus: a non-activating panel that becomes key only
 /// for a view that needs typing, and none does. It floats above other
@@ -30,15 +30,20 @@ public final class DragHelperPanel: NSObject, NSWindowDelegate, DragHelperShowin
     private static let hintSize: CGFloat = 12
 
     private let panel: NSPanel
+    private let bundleURL: URL
+
+    // The icon and text showing now; nil until the first `explain`.
+    private var content: NSView?
 
     // Runs when the person closes the panel; set by `show`, cleared by
     // `close` so that closing from here runs nothing.
     private var onClose: (@MainActor () -> Void)?
 
-    /// A helper whose icon drags the bundle at `bundleURL`, not yet on
-    /// screen. Its title is hidden but names it in the window list and to
-    /// VoiceOver.
+    /// A helper for the bundle at `bundleURL`, not yet on screen and empty
+    /// until `explain`. Its title is hidden but names it in the window list
+    /// and to VoiceOver.
     public init(bundleURL: URL) {
+        self.bundleURL = bundleURL
         panel = NSPanel(contentRect: .zero, styleMask: Self.style, backing: .buffered, defer: true)
         super.init()
         panel.title = SetupText.helperTitle
@@ -51,7 +56,13 @@ public final class DragHelperPanel: NSObject, NSWindowDelegate, DragHelperShowin
         panel.becomesKeyOnlyIfNeeded = true
         panel.isReleasedWhenClosed = false
         panel.delegate = self
-        panel.fitContent(Self.content(bundleURL: bundleURL), replacing: nil)
+    }
+
+    /// Shows `text` beside the icon, and fits the panel to it.
+    public func explain(_ text: HelperText) {
+        let updated = Self.content(text, bundleURL: bundleURL)
+        panel.fitContent(updated, replacing: content)
+        content = updated
     }
 
     /// The panel's frame size, title bar included, in points.
@@ -97,20 +108,43 @@ public final class DragHelperPanel: NSObject, NSWindowDelegate, DragHelperShowin
     }
 
     // The icon beside what to do, over the quieter hint.
-    private static func content(bundleURL: URL) -> NSView {
+    private static func content(_ text: HelperText, bundleURL: URL) -> NSView {
         let action = SetupViews.wrapping(
-            SetupText.helperAction, width: textWidth, size: actionSize, weight: .medium)
+            text.action, width: textWidth, size: actionSize, weight: .medium)
         let hint = SetupViews.wrapping(
-            SetupText.helperHint, width: textWidth, size: hintSize, color: .secondaryLabelColor)
-        let text = SetupViews.stack(
+            text.hint, width: textWidth, size: hintSize, color: .secondaryLabelColor)
+        let lines = SetupViews.stack(
             [action, hint], .vertical, spacing: lineGap, alignment: .leading)
+        let icon: NSView =
+            switch text.icon {
+            case .draggable(let spokenName):
+                BundleIconView(bundleURL: bundleURL, name: spokenName)
+            case .plain:
+                plainIcon(bundleURL: bundleURL)
+            }
 
         let stack = SetupViews.stack(
-            [BundleIconView(bundleURL: bundleURL), text], .horizontal, spacing: spacing,
-            alignment: .top)
+            [icon, lines], .horizontal, spacing: spacing, alignment: .top)
         stack.edgeInsets = NSEdgeInsets(
             top: topInset, left: inset, bottom: bottomInset, right: inset)
+
+        // The stack keeps its bottom inset only under the icon, so text
+        // taller than the icon needs its own.
+        stack.bottomAnchor.constraint(
+            greaterThanOrEqualTo: lines.bottomAnchor, constant: bottomInset
+        ).isActive = true
         return stack
+    }
+
+    // The icon alone, for a page that takes no drag. VoiceOver skips it:
+    // the text names Sashwire.
+    private static func plainIcon(bundleURL: URL) -> NSImageView {
+        let icon = NSImageView()
+        icon.image = NSWorkspace.shared.icon(forFile: bundleURL.path(percentEncoded: false))
+        icon.imageScaling = .scaleProportionallyUpOrDown
+        icon.setAccessibilityElement(false)
+        SetupViews.fix(icon, width: BundleIconView.side, height: BundleIconView.side)
+        return icon
     }
 }
 
@@ -121,7 +155,7 @@ public final class DragHelperPanel: NSObject, NSWindowDelegate, DragHelperShowin
 // active.
 private final class BundleIconView: NSView, NSDraggingSource {
     // Points.
-    private static let side: CGFloat = 52
+    fileprivate static let side: CGFloat = 52
     private static let ringRadius: CGFloat = 12
     private static let ringWidth: CGFloat = 1.5
     private static let dash: [CGFloat] = [4, 3]
@@ -140,13 +174,14 @@ private final class BundleIconView: NSView, NSDraggingSource {
         }
     }
 
-    init(bundleURL: URL) {
+    // `name` is how VoiceOver names the icon.
+    init(bundleURL: URL, name: String) {
         self.bundleURL = bundleURL
         icon = NSWorkspace.shared.icon(forFile: bundleURL.path(percentEncoded: false))
         super.init(frame: NSRect(x: 0, y: 0, width: Self.side, height: Self.side))
         setAccessibilityElement(true)
         setAccessibilityRole(.image)
-        setAccessibilityLabel(SetupText.helperIconName)
+        setAccessibilityLabel(name)
         addTrackingArea(
             NSTrackingArea(
                 rect: .zero, options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect],

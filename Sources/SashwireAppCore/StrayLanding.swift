@@ -48,4 +48,7 @@ struct PressPart: Equatable {
 
     /// Whether the window server found one of the app's menus there.
     let isMenu: Bool
+
+    /// The window the window server found there.
+    let window: ScreenWindow
 }

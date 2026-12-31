@@ -250,6 +250,7 @@ struct InjectorRig {
     let focus: FakeFocus
     let sleeper: FakePollSleeper
     let clock: FakeInputClock
+    let permissions = FakePermissions()
     let injector: InputInjector
 
     init(
@@ -265,6 +266,6 @@ struct InjectorRig {
             poster: poster, focus: focus, sleeper: sleeper, clock: clock)
         injector = InputInjector(
             target: FocusTarget(pid: 100, windowID: 42), geometry: geometry,
-            dependencies: dependencies)
+            dependencies: dependencies, permissions: permissions)
     }
 }

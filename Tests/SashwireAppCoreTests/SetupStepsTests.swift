@@ -31,7 +31,7 @@ struct SetupStepsTests {
     ) -> SetupFacts {
         SetupFacts(
             screenRecording: screenRecording,
-            accessibility: accessibility,
+            reach: ControlReach(accessibility),
             input: input,
             deferred: deferred,
             remoteLogin: remoteLogin,
@@ -69,6 +69,7 @@ struct SetupStepsTests {
                 == SetupPanel(
                     message: "Sashwire needs Screen Recording to show your windows in a terminal.",
                     detail: nil,
+                    caution: nil,
                     commands: [],
                     iconNote: nil,
                     buttons: [
@@ -157,7 +158,8 @@ struct SetupStepsTests {
                 Line(.done, .upcoming),
             ]
         )
-        #expect(page.panel.message == SetupText.message(of: .accessibility))
+        #expect(
+            page.panel.message == SetupText.message(of: .accessibility, control: .accessibility))
         #expect(
             page.panel.buttons == [
                 SetupButton(
@@ -254,6 +256,7 @@ struct SetupStepsTests {
                 == SetupPanel(
                     message: "Sashwire is ready.",
                     detail: "Connect from another computer:",
+                    caution: nil,
                     commands: ["ssh v@Vs-Mac.local", "sashwire show Safari"],
                     iconNote: SetupText.iconNote,
                     buttons: [SetupButton(title: "Done", action: .done, emphasis: .prominent)],
@@ -270,7 +273,7 @@ struct SetupStepsTests {
         let page = SetupSteps.page(for: Self.facts(screenRecording: .needsReopen))
 
         for row in page.rows {
-            #expect(row.title == SetupText.title(of: row.step))
+            #expect(row.title == SetupText.title(of: row.step, control: .accessibility))
             #expect(row.reason == SetupText.reason(of: row.step))
         }
     }

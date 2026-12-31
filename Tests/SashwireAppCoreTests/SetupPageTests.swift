@@ -19,7 +19,7 @@ struct SetupPageTests {
     ) -> SetupFacts {
         SetupFacts(
             screenRecording: screenRecording,
-            accessibility: .denied,
+            reach: .noApps,
             input: input,
             deferred: deferred,
             remoteLogin: remoteLogin,

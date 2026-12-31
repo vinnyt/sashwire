@@ -244,7 +244,10 @@ public struct CLIEnvironment: Sendable {
     /// The user the CLI runs as.
     public let userID: UInt32
 
-    /// The environment of one run.
+    /// Whether the run has splits (`SplitsSwitch`).
+    let splits: SplitsSwitch
+
+    /// The environment of one run, with splits off unless `splits` says.
     public init(
         transport: any Transport,
         runner: any CommandRunner,
@@ -257,7 +260,8 @@ public struct CLIEnvironment: Sendable {
         terminal: any TerminalIO,
         sshConnection: String?,
         resolvedExecutable: String?,
-        userID: UInt32
+        userID: UInt32,
+        splits: SplitsSwitch = .off
     ) {
         self.transport = transport
         self.runner = runner
@@ -271,5 +275,6 @@ public struct CLIEnvironment: Sendable {
         self.sshConnection = sshConnection
         self.resolvedExecutable = resolvedExecutable
         self.userID = userID
+        self.splits = splits
     }
 }

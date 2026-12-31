@@ -29,26 +29,35 @@ enum PickerCommand: Equatable, Sendable {
     /// Chooses the selected row.
     case choose
 
-    /// A click on 0-based screen row `row`.
+    /// A click on 0-based row `row`: the terminal's row as the keys read
+    /// it; the pane's, counted from its top, once the flow hands it to
+    /// the picker (ShowFlow+Picker).
     case click(row: Int)
 
-    /// Esc: back to what was there before, or quit.
+    /// Esc: back to what was there before, or out of the pane.
     case back
 
-    /// Ends the session.
+    /// Prefix `q`: ends the session.
     case quit
+
+    /// Ctrl-C: out of the pane, whatever waits.
+    case interrupt
 
     /// Opens the key help.
     case help
+
+    /// With splits on, a pane key: prefix `|`, `-`, `o`, `x` or an arrow.
+    case pane(PaneCommand)
 }
 
 /// Turns what the terminal sends while a picker is up into picker
 /// commands:
 ///
 /// ```
-/// Ctrl-C ------------------------------> quit, whatever waits
+/// Ctrl-C ------------------------------> interrupt, whatever waits
 /// Kitty tap a stall left behind (KittyTaps) --> nothing
-/// key --prefix (PrefixKeys)--> q quit, ? help, any other prefix key nothing
+/// key --prefix (PrefixKeys)--> q quit, ? help, with splits on a pane key
+///                               pane, any other prefix key nothing
 ///     --not the prefix's-----> named keys, Ctrl-U, Ctrl-P, Ctrl-N, text
 /// left press ---------------------------> click(row:)
 /// wheel up, down -----------------------> move(-1), move(1)
@@ -76,7 +85,7 @@ struct PickerKeys {
         .escape: .back,
     ]
 
-    /// What each character does with Control alone; Ctrl-C quits apart.
+    /// What each character does with Control alone; Ctrl-C is apart.
     private static let controlCommands: [Unicode.Scalar: PickerCommand] = [
         "u": .clearQuery, "p": rowUp, "n": rowDown,
     ]
@@ -88,11 +97,19 @@ struct PickerKeys {
     private let mouse: MouseEncoding
     private var prefix: PrefixKeys
 
-    /// Picker keys reading keys and mouse positions as `modes` report them.
-    init(modes: InputModes) {
+    /// Picker keys reading keys and mouse positions as `modes` report
+    /// them, with the pane keys acting only when `splits` is on.
+    init(modes: InputModes, splits: SplitsSwitch = .off) {
         keyboard = modes.keyboard
         mouse = modes.mouse
-        prefix = PrefixKeys(keyboard: modes.keyboard)
+        prefix = PrefixKeys(keyboard: modes.keyboard, splits: splits)
+    }
+
+    /// Forgets a prefix waiting for its key, as focus leaving the pane
+    /// does: the pickers share these keys, so a prefix armed in one
+    /// mustn't act in another.
+    mutating func disarm() {
+        prefix.disarm()
     }
 
     /// The commands `input` makes. `cell` turns pixel mouse positions into
@@ -104,7 +121,7 @@ struct PickerKeys {
     /// The command `input` makes, if any.
     private mutating func command(for input: TerminalInput, cell: CellSize) -> PickerCommand? {
         if ShowFlow.isInterrupt(input) {
-            return .quit
+            return .interrupt
         }
 
         switch input {
@@ -144,6 +161,8 @@ struct PickerKeys {
             return .quit
         case .help:
             return .help
+        case .pane(let command):
+            return .pane(command)
         case .swallow, .windows, .sendPrefix, .sendWithCommand:
             return nil
         }
@@ -167,29 +186,20 @@ struct PickerKeys {
         return typed(press.text)
     }
 
-    /// A left press clicks the row under it; the wheel moves a row.
+    /// A left press clicks the screen row under it (`PaneMouse`); the
+    /// wheel moves a row.
     private func pointer(_ report: MouseReport, cell: CellSize) -> PickerCommand? {
         switch report.action {
         case .press(.left):
-            return row(atY: report.y, cell: cell).map { .click(row: $0) }
+            return PaneMouse.row(atY: report.y, encoding: mouse, cell: cell).map {
+                .click(row: $0)
+            }
         case .wheel(.up):
             return Self.rowUp
         case .wheel(.down):
             return Self.rowDown
         case .press, .release, .motion, .wheel:
             return nil
-        }
-    }
-
-    /// The 0-based screen row of a report at `y`. Cell reports are
-    /// 1-based, and 0, which a terminal shouldn't send, counts as 1; pixel
-    /// reports are 0-based, `nil` when the cell has no height.
-    private func row(atY y: Int, cell: CellSize) -> Int? {
-        switch mouse {
-        case .cells:
-            return max(y - 1, 0)
-        case .pixels:
-            return cell.height > 0 ? y / cell.height : nil
         }
     }
 

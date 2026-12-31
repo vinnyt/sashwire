@@ -21,6 +21,8 @@ struct HelperTrackerTests {
     // Right of System Settings, top-aligned.
     private static let besideSettings = Point(x: 927, y: 665)
 
+    private static let text = HelperText(for: .screenRecording, control: .accessibility)
+
     private let helper: FakeDragHelper
     private let finder: FakeSettingsWindows
     private let tracker: HelperTracker
@@ -32,7 +34,8 @@ struct HelperTrackerTests {
     }
 
     private func showForScreenRecording() {
-        tracker.show(for: .screenRecording, setupFrame: Self.setupFrame)
+        tracker.show(
+            for: .screenRecording, text: Self.text, setupFrame: Self.setupFrame)
     }
 
     private func track(_ current: SetupStep = .screenRecording) {
@@ -66,6 +69,19 @@ struct HelperTrackerTests {
         track()
 
         #expect(helper.moves == [Self.besideSettings])
+    }
+
+    // The text sets the panel's height, so it comes first: here it makes
+    // the panel 40 points taller, and its top still meets the setup
+    // window's.
+    @Test("the helper is placed at the size its text gives it")
+    func placedAtTextSize() {
+        helper.explainedSize = Size(width: 240, height: 200)
+
+        showForScreenRecording()
+
+        #expect(helper.texts == [Self.text])
+        #expect(helper.shown == [Point(x: 972, y: 400)])
     }
 
     // MARK: - When it closes

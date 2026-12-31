@@ -162,7 +162,7 @@ public final class StatusMenu: NSObject, NSMenuDelegate {
     private func permissionsItem() -> NSMenuItem {
         let line = MenuText.permissionsLine(
             screenRecording: permissions.screenRecording(),
-            accessibility: permissions.accessibility(),
+            control: permissions.reach(),
             input: input)
         switch line.role {
         case .inform:

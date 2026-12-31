@@ -24,6 +24,10 @@ public final class FakeSetupWindow: SetupWindowShowing {
     /// Every page `update` was given, in order.
     public private(set) var updates: [SetupPage] = []
 
+    /// Every origin `move` was given, in AppKit space (bottom-left origin,
+    /// y up).
+    public private(set) var moves: [Point] = []
+
     /// How many times `close()` was called.
     public private(set) var closeCount = 0
 
@@ -48,6 +52,12 @@ public final class FakeSetupWindow: SetupWindowShowing {
     /// Records the page.
     public func update(_ page: SetupPage) {
         updates.append(page)
+    }
+
+    /// Records `origin` and moves `frame` there.
+    public func move(to origin: Point) {
+        moves.append(origin)
+        frame = frame.map { Rect(origin: origin, size: $0.size) }
     }
 
     /// Counts the call. Sends no event.

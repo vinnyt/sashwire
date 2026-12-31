@@ -133,12 +133,16 @@ extension CatalogFilter {
         let windows = app.windows.map { window in
             WindowEntry(id: window.id, title: "", width: window.width, height: window.height)
         }
-        return AppEntry(pid: app.pid, bundleID: app.bundleID, name: app.name, windows: windows)
+        return AppEntry(
+            pid: app.pid, bundleID: app.bundleID, name: app.name, windows: windows,
+            control: app.control)
     }
 
     // `app` with every string empty.
     private static func emptied(_ app: AppEntry) -> AppEntry {
-        AppEntry(pid: app.pid, bundleID: "", name: "", windows: withoutTitles(app).windows)
+        AppEntry(
+            pid: app.pid, bundleID: "", name: "", windows: withoutTitles(app).windows,
+            control: app.control)
     }
 
     // `app` with its name and bundle ID cut to `nameCap` bytes, and its
@@ -161,7 +165,8 @@ extension CatalogFilter {
             pid: app.pid,
             bundleID: prefix(of: app.bundleID, costing: nameCap, estimate),
             name: prefix(of: app.name, costing: nameCap, estimate),
-            windows: windows
+            windows: windows,
+            control: app.control
         )
     }
 

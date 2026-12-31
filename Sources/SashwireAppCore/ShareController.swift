@@ -59,8 +59,9 @@ struct ShareController: Sendable {
 
     // Posts `event` into the window it names, if the session shares it:
     // input for any other window is dropped without a reply. While remote
-    // viewing is off it is refused instead, and the share goes on; while
-    // setup isn't finished the share stops. A posted event wakes the
+    // viewing is off, or macOS doesn't let Sashwire control the window's
+    // app or the panel it shows, it is refused instead, and the share goes
+    // on; while setup isn't finished the share stops. A posted event wakes the
     // share's tracker as it asks (`TrackerWakeup.posted(_:)`). Returns
     // `.ioError` when a refusal can't be sent; nil to go on. The caller
     // awaits each event, so a press waiting for focus holds back the
@@ -79,21 +80,31 @@ struct ShareController: Sendable {
             return await stopUnfinished(windowID)
         }
 
-        let result = await share.input.inject(event)
-        if result == .posted {
-            share.wakeup.posted(event)
+        guard dependencies.permissions.control(of: share.bundleID) == .granted else {
+            return await refuseInput(SessionReplies.viewOnly(share.appName), by: share)
         }
-        return nil
+
+        switch await share.input.inject(event) {
+        case .posted:
+            share.wakeup.posted(event)
+            return nil
+        case .dropped(.systemPanel):
+            return await refuseInput(SessionReplies.panelViewOnly, by: share)
+        case .dropped:
+            return nil
+        }
     }
 
     // Raises window `windowID` and confirms it focused, as before a key
     // (`InputInjector.raise()`), posting nothing. It acts only under
     // input's gates: if the session shares the window, remote viewing is
-    // on and setup is finished. Otherwise it does nothing: unlike input,
-    // a raise is never refused and stops no share, and it gets no reply.
+    // on, setup is finished and Sashwire may control the window's app.
+    // Otherwise it does nothing: unlike input, a raise is never refused
+    // and stops no share, and it gets no reply.
     func raise(_ windowID: UInt32) async {
         guard let share = await state.share(of: windowID),
-            dependencies.settings.remoteViewing() == .allowed, gate.isFinished
+            dependencies.settings.remoteViewing() == .allowed, gate.isFinished,
+            dependencies.permissions.control(of: share.bundleID) == .granted
         else {
             return
         }
@@ -138,11 +149,12 @@ struct ShareController: Sendable {
         let input = InputInjector(
             target: target,
             geometry: ShareGeometry(display: plan.display.frame, config: plan.config),
-            dependencies: dependencies.input)
+            dependencies: dependencies.input, permissions: dependencies.permissions)
         let fitter = WindowFitter(
             target: target, display: plan.display, wakeup: wakeup, using: dependencies.fitting)
         let share = ActiveShare(
-            id: id, windowID: windowID, stream: stream, sink: sink, wakeup: wakeup, input: input,
+            id: id, windowID: windowID, bundleID: plan.window.bundleID,
+            appName: plan.window.appName, stream: stream, sink: sink, wakeup: wakeup, input: input,
             picture: SharePicture(backdrops: dependencies.backdrops, start: plan.config),
             fitter: fitter, pane: plan.pane)
         let refused = await state.install(share) { [self] installed in

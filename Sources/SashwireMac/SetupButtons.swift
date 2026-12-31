@@ -79,6 +79,12 @@ final class ProminentButton: ChoiceButton {
         bounds
     }
 
+    // Off, or the translucent window behind lightens the teal in dark
+    // mode, until its white title can't be read.
+    override var allowsVibrancy: Bool {
+        false
+    }
+
     // Darker while pressed, faded while disabled. The title is centred
     // both ways.
     override func draw(_ dirtyRect: NSRect) {

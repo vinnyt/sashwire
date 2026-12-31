@@ -307,12 +307,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         SetupDependencies(
             permissions: permissions,
             settings: WorkspaceSettingsOpener(),
+            asking: ScreenRecordingRequest(),
             settingsWindows: SettingsWindowFinder(),
             remoteLogin: NetworkRemoteLoginProbe(),
             memory: DefaultsSetupMemory(),
             relauncher: ProcessRelauncher(),
             window: SetupWindowController(),
             helper: DragHelperPanel(bundleURL: Bundle.main.bundleURL),
+            pointing: RowPointing(
+                rows: SettingsRowFinder(), ring: RowRingPanel(), sleeper: ClockSleeper()),
             sleeper: ClockSleeper(),
             host: MacHostFacts.read(),
             input: InputSupport.current,

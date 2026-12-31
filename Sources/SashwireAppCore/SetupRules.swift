@@ -122,7 +122,12 @@ public enum RemoteLoginProbe: Equatable, Sendable {
 // Both permissions as read at one moment.
 struct PermissionSnapshot: Equatable {
     let screenRecording: Permission
-    let accessibility: Permission
+    let reach: ControlReach
+
+    // Whether Sashwire may control any app.
+    var accessibility: Permission {
+        reach.permission
+    }
 }
 
 // Why setup is asked to open.

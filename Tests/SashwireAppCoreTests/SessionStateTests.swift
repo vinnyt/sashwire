@@ -31,7 +31,8 @@ struct SessionStateTests {
         let (sink, _) = FrameSink.make()
         let wakeup = TrackerWakeup()
         let share = ActiveShare(
-            id: 1, windowID: 42, stream: stream, sink: sink, wakeup: wakeup,
+            id: 1, windowID: 42, bundleID: "com.apple.Safari", appName: "Safari",
+            stream: stream, sink: sink, wakeup: wakeup,
             input: InjectorRig().injector, picture: SharePicture(backdrops: FakeBackdrops()),
             fitter: WindowFitterTests.fitter(resizer, wakeup: wakeup), pane: WindowFitterTests.pane)
         async let stopped: Void = share.stop(
@@ -239,7 +240,8 @@ struct SessionStateTests {
         let (sink, _) = FrameSink.make()
         let wakeup = TrackerWakeup()
         return ActiveShare(
-            id: id, windowID: windowID, stream: stream, sink: sink, wakeup: wakeup,
+            id: id, windowID: windowID, bundleID: "com.apple.Safari",
+            appName: "Safari", stream: stream, sink: sink, wakeup: wakeup,
             input: InjectorRig().injector, picture: SharePicture(backdrops: FakeBackdrops()),
             fitter: WindowFitterTests.fitter(FakeResizer(), wakeup: wakeup),
             pane: PixelSize(width: 800, height: 460))

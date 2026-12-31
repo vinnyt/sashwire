@@ -10,17 +10,6 @@ public enum SetupText {
     /// The drag helper's title.
     public static let helperTitle = "Sashwire"
 
-    /// What the drag helper asks, beside Sashwire's icon. Setup never asks
-    /// macOS for a permission, so Sashwire is listed only once the person
-    /// adds it.
-    public static let helperAction = "Drag this icon into the list, then turn Sashwire on."
-
-    /// The drag helper's quieter line, under `helperAction`.
-    public static let helperHint = "Already listed? Just turn it on."
-
-    /// How VoiceOver names the drag helper's icon.
-    public static let helperIconName = "Sashwire.app, drag into the list"
-
     /// How VoiceOver names `mark`, which is drawn as a symbol.
     public static func spokenName(of mark: StepMark) -> String {
         switch mark {
@@ -66,18 +55,27 @@ public enum SetupText {
     // it.
     static let reopenDetail = "Turned it on? Reopen Sashwire to use it."
 
+    // The control step once the person allowed single apps, which macOS
+    // offers from 27.3: what that leaves out, then both ways on.
+    static let chosenAppsMessage =
+        "Sashwire can control only the apps you chose. Other apps, and every Open and Save "
+        + "panel, will be view-only."
+    static let chosenAppsDetail =
+        "To add an app, click ⓘ beside Sashwire in System Settings and set the app to Always. "
+        + "For everything, give it full access there."
+
     // Under Ready's message, above the commands that connect.
     static let connectDetail = "Connect from another computer:"
 
     // On Ready, under the commands. The notch or a full menu bar can hide
-    // the icon, and macOS 26 lets people turn it off; Sashwire can't tell
+    // the icon, and from macOS 26 people can turn it off; Sashwire can't tell
     // either (docs/research/2026-12-12-menu-bar-icon.md), so this says it
     // every time. A hidden icon can't be dragged, so room comes first.
     static let iconNote = """
         Sashwire's icon, a circle, is usually in the menu bar near the clock. \
         If you can't see it, the menu bar may be full: quit another menu bar app \
         or hide its icon, then hold ⌘ and drag Sashwire's icon right, toward the \
-        clock. On macOS 26, also check that Sashwire is on in System Settings › \
+        clock. From macOS 26, also check that Sashwire is on in System Settings › \
         Menu Bar, under Allow in the Menu Bar. To see this again, open Sashwire again.
         """
 
@@ -110,19 +108,29 @@ public enum SetupText {
 
     // The notice for the permissions in `kinds`, one line each in
     // `PermissionKind` order; empty when there are none.
-    static func notice(for kinds: Set<PermissionKind>) -> [GrantLine] {
-        PermissionKind.allCases.filter(kinds.contains).map(grantLine)
+    static func notice(
+        for kinds: Set<PermissionKind>, control: ControlPermission, reach: ControlReach
+    ) -> [GrantLine] {
+        PermissionKind.allCases.filter(kinds.contains).map {
+            grantLine($0, control: control, reach: reach)
+        }
     }
 
-    // The row's name for `step`.
-    static func title(of step: SetupStep) -> String {
+    // What the done row for the permission to control apps adds.
+    static func limit(of reach: ControlReach) -> String? {
+        reach == .chosenApps ? "chosen apps only" : nil
+    }
+
+    // The row's name for `step`. Accessibility has the name this macOS
+    // gives it, which the person looks for in System Settings.
+    static func title(of step: SetupStep, control: ControlPermission) -> String {
         switch step {
         case .screenRecording:
             "Screen Recording"
         case .reopen:
             "Reopen Sashwire"
         case .accessibility:
-            "Accessibility"
+            control.settingsName
         case .remoteLogin:
             "Remote Login"
         case .commandLineTool:
@@ -151,16 +159,14 @@ public enum SetupText {
     }
 
     // The panel's message while `step` is current.
-    static func message(of step: SetupStep) -> String {
+    static func message(of step: SetupStep, control: ControlPermission) -> String {
         switch step {
         case .screenRecording:
             "Sashwire needs Screen Recording to show your windows in a terminal."
         case .reopen:
             "Sashwire needs to reopen to use Screen Recording."
         case .accessibility:
-            "Sashwire needs Accessibility to type and click into windows for you, "
-                + "and to resize the one you show to fit your terminal. "
-                + "It can't be used until this is on."
+            controlMessage(control)
         case .remoteLogin:
             "Turn on Remote Login so you can connect to this Mac over SSH."
         case .commandLineTool:
@@ -168,6 +174,32 @@ public enum SetupText {
         case .done:
             "Sashwire is ready."
         }
+    }
+
+    // What to know before `step`: the permission to control apps lets
+    // whoever holds this user's SSH login do so too. From macOS 27.3 full
+    // access also covers data Sashwire doesn't need, as macOS grants it
+    // all together.
+    static func caution(for step: SetupStep, control: ControlPermission) -> SetupCaution? {
+        guard step == .accessibility else {
+            return nil
+        }
+
+        let covers =
+            switch control {
+            case .accessibility, .deviceControl:
+                "Sashwire acts only on windows you show, but that limit is its own: macOS can't "
+                    + "enforce it. "
+            case .protectionOverride:
+                "Full access also covers your messages, mail, photos and browsing, which Sashwire "
+                    + "doesn't need. It acts only on windows you show, but macOS can't enforce "
+                    + "that. "
+            }
+        return SetupCaution(
+            headline: "This is a powerful permission",
+            detail: covers
+                + "Anyone who can sign in to this Mac over SSH as you will be able to see and "
+                + "control its windows. You can turn it off at any time in System Settings.")
     }
 
     // The label of the button that does `action`.
@@ -181,6 +213,8 @@ public enum SetupText {
             "Reopen Sashwire"
         case .notNow:
             "Not now"
+        case .useChosenApps:
+            "Use Chosen Apps"
         case .skip:
             "Skip"
         case .installTool:
@@ -235,16 +269,35 @@ public enum SetupText {
         return homePrefix + shellWord(String(path.dropFirst(home.count)))
     }
 
+    // Why Sashwire needs the permission to control apps. From macOS 27.3
+    // the person can also allow single apps, so it says what full access
+    // adds.
+    private static func controlMessage(_ control: ControlPermission) -> String {
+        switch control {
+        case .accessibility, .deviceControl:
+            "Sashwire needs \(control.settingsName) to type and click into windows for you, "
+                + "and to resize the one you show to fit your terminal. "
+                + "It can't be used until this is on."
+        case .protectionOverride:
+            "Sashwire needs this to type, click and resize in the windows you show. Full access "
+                + "is best: it works in every app, and in their Open and Save panels."
+        }
+    }
+
     // The notice's line once `kind` is on.
-    private static func grantLine(_ kind: PermissionKind) -> GrantLine {
+    private static func grantLine(
+        _ kind: PermissionKind, control: ControlPermission, reach: ControlReach
+    ) -> GrantLine {
         switch kind {
         case .screenRecording:
             GrantLine(
                 headline: "Screen Recording is on.", detail: "Sashwire can now show your windows.")
         case .accessibility:
             GrantLine(
-                headline: "Accessibility is on.",
-                detail: "You can now type and click into windows.")
+                headline: "\(control.settingsName) is on.",
+                detail: reach == .chosenApps
+                    ? "Sashwire can now type and click in the apps you chose."
+                    : "Sashwire can now type and click for you.")
         }
     }
 
