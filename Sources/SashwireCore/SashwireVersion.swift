@@ -5,5 +5,5 @@ public enum SashwireVersion {
     public static let protocolVersion: UInt16 = 2
 
     /// Release version shown to people (semantic versioning).
-    public static let release = "1.1.1-dev"
+    public static let release = "1.2.0"
 }
