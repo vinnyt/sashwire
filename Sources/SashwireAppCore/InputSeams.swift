@@ -4,11 +4,25 @@ import SashwireCore
 // them to CGEvent and Accessibility; tests use the fakes in
 // SashwireTestSupport.
 
+/// How posted input reaches the shared window's app.
+public enum InputRoute: Equatable, Sendable {
+    /// Through the Mac's input stream, as a keyboard's and mouse's does:
+    /// macOS then sends it on to the window it is for. Allowed only to an
+    /// app that may control every app.
+    case stream
+
+    /// Straight to the app with process ID `pid`, for when Sashwire may
+    /// control only chosen apps. A pointer event is for `window`; a key,
+    /// which has none, goes to the window with the app's focus. The
+    /// pointer on the Mac's screen stays where it is.
+    case app(pid: Int32, window: ScreenWindow?)
+}
+
 /// Posts planned input on the Mac.
 public protocol InputPosting: Sendable {
-    /// Posts `inputs` in order. Synchronous, so two posts never
-    /// interleave.
-    func post(_ inputs: [PostedInput])
+    /// Posts `inputs` in order, by `route`. Synchronous, so two posts
+    /// never interleave.
+    func post(_ inputs: [PostedInput], by route: InputRoute)
 }
 
 /// The window input goes to: its app's process and its window ID.

@@ -38,7 +38,7 @@ struct PickerKeysTests {
         // timeout", "ctrl+c".
         ("\u{0D}", [.choose]),
         ("\u{1B}", [.back]),
-        ("\u{03}", [.quit]),
+        ("\u{03}", [.interrupt]),
         // ghostty-1.4.0-macos-legacy.tsv "ctrl+a", "option+a", "tab".
         ("\u{01}", []),
         ("\u{1B}a", []),
@@ -66,7 +66,7 @@ struct PickerKeysTests {
         // it can't answer the ask its press opened.
         ("\u{1B}[13u\u{1B}[13;1:2u\u{1B}[13;1:3u", [.choose]),
         // ghostty-1.4.0-macos-kitty.tsv "ctrl+c".
-        ("\u{1B}[99;5u", [.quit]),
+        ("\u{1B}[99;5u", [.interrupt]),
         // Ctrl-U, alone and with Caps Lock on.
         ("\u{1B}[117;5u", [.clearQuery]),
         ("\u{1B}[117;69u", [.clearQuery]),
@@ -88,8 +88,8 @@ struct PickerKeysTests {
         ("\u{1D}\u{1D}", []),
         // The prefix took a; the q after it is a letter again.
         ("\u{1D}aq", [.type("q")]),
-        // Ctrl-C quits with the prefix armed too.
-        ("\u{1D}\u{03}", [.quit]),
+        // Ctrl-C interrupts with the prefix armed too.
+        ("\u{1D}\u{03}", [.interrupt]),
     ]
 
     private static let kittyPrefix: [KeyCase] = [

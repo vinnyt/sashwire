@@ -7,7 +7,14 @@ import SashwireCore
 @MainActor
 public final class FakeDragHelper: DragHelperShowing {
     /// The panel's size, in points.
-    public let size: Size
+    public private(set) var size: Size
+
+    /// The size `explain` gives the panel, in points; nil leaves it as it
+    /// is.
+    public var explainedSize: Size?
+
+    /// Every text `explain` was given.
+    public private(set) var texts: [HelperText] = []
 
     /// Every origin `show` was given, in AppKit space (bottom-left origin,
     /// y up).
@@ -34,6 +41,12 @@ public final class FakeDragHelper: DragHelperShowing {
     /// The screens given at init.
     public func layout() -> ScreenLayout {
         screens
+    }
+
+    /// Records `text` and takes `explainedSize`, if set.
+    public func explain(_ text: HelperText) {
+        texts.append(text)
+        size = explainedSize ?? size
     }
 
     /// Records `origin` and keeps `onClose` for `pressClose()`.

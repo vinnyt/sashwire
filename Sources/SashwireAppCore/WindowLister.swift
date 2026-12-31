@@ -14,16 +14,19 @@ struct WindowLister: Sendable {
         self.dependencies = dependencies
     }
 
-    // The window list, each window off screen with its place, or why it
-    // couldn't be read. Once the task is cancelled, no further app is
+    // The window list, each window off screen with its place and each app
+    // with whether it takes input, or why it couldn't be read. Once the task is cancelled, no further app is
     // placed; the session, ending, sends no answer then.
     func read() async -> WindowList {
         do throws(CatalogError) {
             let own = dependencies.ownBundleID
+            let control = dependencies.permissions.control
             let catalog = try await dependencies.catalog.windows()
             let windows = await CatalogPlaces.placed(
-                catalog, excludingBundleID: own, reads: dependencies.places)
-            return WindowList(.success(CatalogFilter.apps(from: windows, excludingBundleID: own)))
+                catalog, excludingBundleID: own, reads: dependencies.places, control: control)
+            let apps = CatalogFilter.apps(
+                from: windows, excludingBundleID: own, control: control)
+            return WindowList(.success(apps))
         } catch {
             return WindowList(.failure(error))
         }

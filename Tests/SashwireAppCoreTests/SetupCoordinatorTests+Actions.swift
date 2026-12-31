@@ -42,16 +42,18 @@ extension SetupCoordinatorTests {
         }
 
         // A rig whose window opened at launch on the Accessibility step.
-        private static func openOnAccessibility() async -> Rig {
-            let rig = Rig(accessibility: .denied, input: .available)
+        private static func openOnAccessibility(
+            control: ControlPermission = .accessibility
+        ) async -> Rig {
+            let rig = Rig(accessibility: .denied, input: .available, control: control)
             await rig.coordinator.launched()
             return rig
         }
 
         // MARK: - Open System Settings
 
-        // Asking would raise macOS's own alert over the setup window.
-        @Test("Open System Settings only opens the permission's page; it never asks macOS")
+        // Its page takes the helper's icon, so nothing needs macOS's alert.
+        @Test("before macOS 27.3, Open System Settings opens the page and doesn't ask macOS")
         func openSettingsOnlyOpens() async {
             let rig = await Self.openOnScreenRecording()
 
@@ -68,6 +70,20 @@ extension SetupCoordinatorTests {
 
             #expect(rig.system.calls == [.probe, .open(.accessibility)])
             #expect(rig.helper.shown == [Self.besideWindow])
+        }
+
+        @Test(
+            "the drag helper explains the page as this Mac's macOS has it",
+            arguments: [
+                ControlPermission.accessibility, .deviceControl, .protectionOverride,
+            ]
+        )
+        func helperExplainsPage(control: ControlPermission) async {
+            let rig = await Self.openOnAccessibility(control: control)
+
+            rig.window.send(.chose(.openSettings(.accessibility)))
+
+            #expect(rig.helper.texts == [HelperText(for: .accessibility, control: control)])
         }
 
         @Test("once System Settings was opened for Screen Recording, the step offers a reopen")

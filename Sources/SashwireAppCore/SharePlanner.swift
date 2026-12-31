@@ -77,7 +77,8 @@ struct SharePlanner: Sendable {
     }
 
     // Window `windowID`, with its place, if `CatalogFilter` would list it.
-    // Only a candidate off screen is placed, which only reads.
+    // Only a candidate off screen is placed, which only reads, and only
+    // when its app may be controlled, as bringing it here acts on the app.
     private func listedWindow(_ windowID: UInt32) async throws(Refusal) -> CatalogWindow {
         let catalog: [CatalogWindow]
         do throws(CatalogError) {
@@ -94,7 +95,8 @@ struct SharePlanner: Sendable {
             throw Refusal(reply: SessionReplies.noSuchWindow(windowID))
         }
 
-        let placed = await CatalogPlaces.placed(candidate, reads: dependencies.places)
+        let placed = await CatalogPlaces.placed(
+            candidate, reads: dependencies.places, control: dependencies.permissions.control)
         guard
             let window = CatalogFilter.window(
                 windowID, in: [placed], excludingBundleID: ownBundleID)

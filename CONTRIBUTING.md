@@ -12,7 +12,7 @@ don't open a public issue for one.
 
 ## Set up
 
-You need a Mac with macOS 15 or later, Xcode 26 or later (Swift 6.2+;
+You need a Mac with macOS 26 or later, Xcode 26 or later (Swift 6.2+;
 CI and releases use Xcode 27.2), and [Homebrew](https://brew.sh).
 
 ```sh

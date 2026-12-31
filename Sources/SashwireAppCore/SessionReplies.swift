@@ -24,6 +24,22 @@ enum SessionReplies {
     static let remoteViewingOff = ErrorReply(
         code: .notAllowed, message: "Remote viewing is turned off in Sashwire's menu on the Mac.")
 
+    // The person chose which apps Sashwire may control, and `name` isn't
+    // one of them. Its window goes on being shown.
+    static func viewOnly(_ name: String) -> ErrorReply {
+        ErrorReply(
+            code: .viewOnly,
+            message: WireLimits.clampedForWire(
+                "View only: allow \(name) in Sashwire's setup on the Mac to type here."))
+    }
+
+    // The person chose which apps Sashwire may control, which leaves out
+    // the process that runs every app's Open and Save panels. The window
+    // goes on being shown.
+    static let panelViewOnly = ErrorReply(
+        code: .viewOnly,
+        message: "Open and Save panels need full access. Turn it on in Sashwire's setup.")
+
     // The person at the Mac stopped every share from the menu. It ends
     // what is shown, without refusing: the CLI can pick again.
     static let stoppedAtMac = ErrorReply(

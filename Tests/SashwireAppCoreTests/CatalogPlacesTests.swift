@@ -19,10 +19,17 @@ struct CatalogPlacesTests {
         FocusTarget(pid: pid, windowID: id)
     }
 
+    // `catalog` placed by `places`, every app under Sashwire's control.
     private static func placed(_ catalog: [CatalogWindow], _ places: FakePlaces) async
         -> [CatalogWindow]
     {
-        await CatalogPlaces.placed(catalog, excludingBundleID: Fixtures.ownBundleID, reads: places)
+        await CatalogPlaces.placed(
+            catalog, excludingBundleID: Fixtures.ownBundleID, reads: places, control: granted)
+    }
+
+    // Every app is under Sashwire's control.
+    private static func granted(_ bundleID: String) -> Permission {
+        .granted
     }
 
     @Test("a minimised window of an app that isn't hidden is in the Dock")
@@ -154,11 +161,33 @@ struct CatalogPlacesTests {
         #expect(places.minimisedBatchReads == [[Self.target(100, 2)]])
     }
 
+    // 4,095 windows on screen leave room for one more: the chosen app's,
+    // though the other app's is first in the catalog.
+    @Test("a window of an app Sashwire may not control isn't asked about and takes no room")
+    func otherAppTakesNoRoom() async {
+        let places = FakePlaces(minimised: [5001: .minimised, 5002: .minimised])
+        let shown = (1...4095).map { Fixtures.window(id: UInt32($0)) }
+        let other = Fixtures.window(
+            id: 5001, pid: 200, bundleID: "com.example.other", title: "Other", place: .otherSpace)
+
+        let placed = await CatalogPlaces.placed(
+            shown + [other, Self.away(5002, 300)], excludingBundleID: Fixtures.ownBundleID,
+            reads: places
+        ) { $0 == "com.example.other" ? .denied : .granted }
+
+        #expect(placed.suffix(2).map(\.place) == [.otherSpace, .dock])
+        #expect(places.hiddenReads == [300])
+        #expect(places.minimisedBatchReads == [[Self.target(300, 5002)]])
+    }
+
     @Test("one window is placed the same way")
     func oneWindowPlaced() async {
         let places = FakePlaces(minimised: [2: .minimised])
 
-        #expect(await CatalogPlaces.placed(Self.away(2, 100), reads: places).place == .dock)
+        let placed = await CatalogPlaces.placed(
+            Self.away(2, 100), reads: places, control: Self.granted)
+
+        #expect(placed.place == .dock)
         #expect(places.minimisedReads == [Self.target(100, 2)])
         #expect(places.minimisedBatchReads.isEmpty)
     }
@@ -167,7 +196,10 @@ struct CatalogPlacesTests {
     func oneOnScreenPassesThrough() async {
         let places = FakePlaces()
 
-        #expect(await CatalogPlaces.placed(Fixtures.w42, reads: places) == Fixtures.w42)
+        let placed = await CatalogPlaces.placed(
+            Fixtures.w42, reads: places, control: Self.granted)
+
+        #expect(placed == Fixtures.w42)
         #expect(places.hiddenReads.isEmpty)
         #expect(places.minimisedReads.isEmpty)
         #expect(places.minimisedBatchReads.isEmpty)

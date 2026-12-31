@@ -49,7 +49,7 @@ extension ShowFlow {
                 throw end
             }
 
-            state.eventPostedAt = stopwatch.now() - timed.waited
+            state.eventPostedAt = timed.readAt ?? stopwatch.now() - timed.waited
             switch event {
             case .input(let bytes):
                 if let result = try Self.read(bytes, into: &probe, &state) {
@@ -102,9 +102,10 @@ extension ShowFlow {
     }
 }
 
-// The key that quits while the terminal is probed, in the picker, and
-// before the first frame of a window chosen there. Otherwise, while a
-// window is shown, Ctrl-C goes to it.
+// The key that quits while the terminal is probed, and closes the pane,
+// or in the last pane quits, in the picker and before the first frame of
+// a window chosen there. Otherwise, while a window is shown, Ctrl-C goes
+// to it.
 extension ShowFlow {
     /// Ctrl-C's key, with control: raw mode delivers it as a byte (ETX),
     /// Kitty keys as a key event.

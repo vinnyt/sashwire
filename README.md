@@ -15,7 +15,7 @@
 <p align="center">
   <a href="https://github.com/vinnyt/sashwire/actions/workflows/ci.yml"><img src="https://github.com/vinnyt/sashwire/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-GPL--3.0-blue" alt="License: GPL-3.0"></a>
-  <img src="https://img.shields.io/badge/macOS-15%20%7C%2026-black" alt="macOS 15 or 26">
+  <img src="https://img.shields.io/badge/macOS-26%20%7C%2027-black" alt="macOS 26 or 27">
   <img src="https://img.shields.io/badge/Swift-6-orange" alt="Swift 6">
   <a href="https://github.com/vinnyt/sashwire/releases/latest"><img src="https://img.shields.io/github/v/release/vinnyt/sashwire" alt="Latest release"></a>
 </p>
@@ -95,8 +95,9 @@ It predates the rename, so it uses the old name, Casement.
 
 **The Mac you connect to**
 
-- macOS 15 or 26, Apple Silicon or Intel. Not macOS 27 yet: version 27.3
-  changed the permissions Sashwire needs.
+- macOS 26 or 27, Apple Silicon or Intel. On macOS 15, use
+  [Sashwire 1.1.0](https://github.com/vinnyt/sashwire/releases/tag/v1.1.0),
+  the last version for it.
 - Logged in, awake and unlocked, with a display (built-in with the lid open,
   or external). Sashwire never unlocks your Mac.
 - Remote Login (SSH) turned on: System Settings → General → Sharing.
@@ -180,7 +181,9 @@ update, it says so, with a little confetti. Below the shared windows:
   are refused, and every shared window stops. It doesn't stop someone
   with a shell as you (see [Security](#security)).
 - The permissions line marks Screen Recording and Accessibility, and
-  opens setup when one is off. **Set Up Sashwire…** opens setup.
+  opens setup when one is off. It says **chosen apps** if Sashwire may
+  control only those (see [Permissions](#permissions)).
+  **Set Up Sashwire…** opens setup.
 - **Open at Login** is on after Sashwire's first launch. While macOS
   waits for your approval, choosing it opens System Settings › Login
   Items.
@@ -199,7 +202,7 @@ that don't fit, without saying so; on a Mac with a notch, no icon shows
 behind it. Sashwire can't tell when its icon is hidden. Make room: quit
 another menu bar app or hide its icon. Then hold ⌘ and drag Sashwire's
 icon right, toward the clock, so it stays visible once the others come
-back. On macOS 26, also check that Sashwire is on under **Allow in the
+back. From macOS 26, also check that Sashwire is on under **Allow in the
 Menu Bar**, in System Settings › Menu Bar. Opening Sashwire again while
 it runs, from Finder, Spotlight or `open -a Sashwire`, brings its setup
 window forward, and its Ready step says the same.
@@ -332,20 +335,26 @@ the windows by itself once setup is finished; so does the launch list.
 Key bindings use a prefix, then a key. The default prefix is **Ctrl-]**,
 chosen because Mac apps rarely use it. Ctrl-B, tmux's default, moves the
 cursor in Mac text fields. Keys marked *coming* are reserved: they do
-nothing yet.
+nothing yet. For now the pane keys after the prefix work only in
+development builds that turn splits on.
 
 | Keys | Action |
 |---|---|
-| prefix `\|` | split: new pane to the right (*coming*) |
-| prefix `-` | split: new pane below (*coming*) |
-| prefix arrows / `o` | move focus between panes (*coming*) |
+| prefix `\|` | split right (*coming*) |
+| prefix `-` | split below (*coming*) |
+| prefix arrows | move focus that way (*coming*) |
+| prefix `o` | move focus to the next pane (*coming*) |
 | prefix `w` | pick a different window |
 | prefix `m` | open the app's menu bar as a text menu (*coming*) |
-| prefix `x` | close the pane (*coming*) |
+| prefix `x` | close the pane, quitting in the last (*coming*) |
 | prefix `q` | quit |
 | prefix `?` | show the bindings |
 | prefix prefix | send Ctrl-] itself |
 | prefix *key* | send Cmd+*key* (for Cmd shortcuts your terminal keeps) |
+
+A new pane takes focus and opens with the picker. Esc and Ctrl-C close
+a pane where they would quit, as in a picker with no window to go back
+to, and quit in the last one.
 
 Everything else you type goes to the window, `q` and Ctrl-C included.
 A paste is typed into it too. If the pasted text holds the code that
@@ -381,8 +390,11 @@ seconds: frames drawn and skipped, bytes sent, how long frames took to
 encode and write, how long frames and input from the terminal (keys,
 mouse and focus reports, and the terminal's answers) waited, how long a
 key press took to show, and how long the terminal took to answer a
-status question Sashwire asks while you type. Numbers only, never keys,
-titles or pixels, and no count of inputs, key presses or round trips.
+status question Sashwire asks while you type, and how far apart it
+answered two such questions asked 10 ms apart. Pairs whose questions
+went out 12 ms or more apart are left out. Numbers only, never keys,
+titles or pixels, and no count of inputs, key presses, round trips or
+answers.
 
 The summary is logged at debug level, so macOS doesn't keep it on disk:
 it is captured only while someone watches for it. Even without counts,
@@ -488,14 +500,22 @@ caffeinate -d
 
 The first time it runs, Sashwire.app opens a setup window on the Mac that
 walks you through each permission: it opens the right page of System
-Settings, and a small helper beside it holds Sashwire's icon. Drag the icon
-into the list, then turn Sashwire on; if Sashwire is already listed, just turn
-it on. Screen Recording takes effect once Sashwire reopens; the window has a
-button for that. An Accessibility step follows: Sashwire types and clicks
-into windows for you, and resizes the one you show to fit your terminal, so
-it can't be used until this is on either; **Not now** only closes the
-window. A Remote Login step
-makes sure the Mac accepts SSH connections. An optional last step offers the
+Settings, with a small helper beside it that says what to do there.
+
+- **Before macOS 27.3**, Screen Recording comes first, then Accessibility.
+  The helper holds Sashwire's icon: drag it into the list, then turn Sashwire
+  on. If Sashwire is already listed, just turn it on.
+- **From macOS 27.3**, control of your Mac comes first, then Screen
+  Recording. The lists there take no drag. For Screen Recording, Sashwire
+  asks macOS instead: click **Open System Settings** in its alert, then turn
+  Sashwire on. With full access, Sashwire reads that page to find itself in
+  the list, and draws a ring around it.
+
+Screen Recording takes effect once Sashwire reopens; the window has a button
+for that. Sashwire types and clicks into windows for you, and resizes the one
+you show to fit your terminal, so it can't be used until both permissions are
+on; **Not now** only puts the step off. A Remote Login step makes sure the Mac
+accepts SSH connections. An optional last step offers the
 command-line tool; **Skip**, or closing the window, leaves it to
 **Install Command-Line Tool…** in the menu. Ready, at the end, shows how to
 connect and where to find Sashwire's menu bar icon. **Set Up Sashwire…** in
@@ -506,6 +526,43 @@ runs.
 |---|---|
 | Screen Recording | to capture the windows you choose to share |
 | Accessibility | to type and click into them, bring them to the front, and resize them to fit your pane |
+
+macOS 27 renamed Accessibility, and setup uses the name your Mac shows:
+
+| macOS | Name in System Settings | How to turn it on |
+|---|---|---|
+| 26 | Accessibility | drag Sashwire's icon into the list, then turn it on |
+| 27.0 to 27.2 | Device Control and Data Access | drag Sashwire's icon into the list, then turn it on |
+| 27.3 and later | System & App Protection Override | click **+**, choose Sashwire, click **Override System Protections**, then **OK** beside each item, then **Allow** |
+
+The page macOS 27.3 calls Accessibility is for assistive apps such as screen
+readers; Sashwire can't be added there.
+
+### Full access or chosen apps
+
+From macOS 27.3 you can let Sashwire control every app, or only the ones you
+choose. Setup recommends full access, as everything works with it.
+
+Full access covers five things that macOS grants only together. Sashwire needs
+just part of one, **Control Your Mac, Apps, and Settings**. It never uses the
+rest: your messages, mail and photos, hidden photos, your browsing, and
+monitoring what you type. macOS can't enforce that; the limit is Sashwire's
+own. It types and clicks only for the windows you show. (Another app's window
+on top of one can still take a click meant for it.)
+
+To choose apps instead, click ⓘ beside Sashwire in System Settings, add each
+app and set it to **Always**; apps start at **Ask First**, which gives
+Sashwire nothing. Then click **Use Chosen Apps** in setup. **Set Up
+Sashwire…** offers full access again. With chosen apps:
+
+- Every other app is view-only: you can watch it, but not type, click or
+  resize. The picker and the title row say so. Its windows in the Dock, or
+  hidden with it, aren't listed.
+- Open and Save panels are view-only in every app, as macOS runs them outside
+  the app.
+- Moving a window by its title bar doesn't work.
+- To choose from a menu, click it, then click the item. Pressing, dragging to
+  an item and letting go leaves the menu open.
 
 Only Sashwire.app receives these permissions.
 **Don't grant Screen Recording to `sshd-keygen-wrapper` or to Terminal for
@@ -528,7 +585,7 @@ around macOS's own checks:
   into the signed command-line tool.
 - **Sharing shows in the menu bar.** The menu bar icon fills in while
   anything is shared. It isn't always visible: a full menu bar can hide
-  it, worst on a Mac with a notch, and on macOS 26 it can be turned off
+  it, worst on a Mac with a notch, and from macOS 26 it can be turned off
   in System Settings › Menu Bar. Sashwire can't tell either. If you can't
   see it, make room and ⌘-drag it toward the clock, or turn it back on
   under **Allow in the Menu Bar** (see **Can't see the icon?** under
@@ -574,7 +631,7 @@ These are planned, and not in 1.1.0:
 
 ## Building from source
 
-Requirements: Xcode 26 or later (Swift 6.2+), macOS 15+. CI and releases
+Requirements: Xcode 26 or later (Swift 6.2+), macOS 26+. CI and releases
 use Xcode 27.2.
 
 ```sh

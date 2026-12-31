@@ -60,10 +60,15 @@ public struct TimedEvent: Equatable, Sendable {
     /// to a waiting `nextTimed()`.
     public let waited: Duration
 
-    /// `event`, which waited `waited`.
-    public init(event: ShowEvent, waited: Duration) {
+    /// When the terminal read behind an input event returned, a stopwatch
+    /// reading; nil unless the event was posted with `post(_:readAt:)`.
+    public let readAt: Duration?
+
+    /// `event`, which waited `waited`, and was read at `readAt`.
+    public init(event: ShowEvent, waited: Duration, readAt: Duration? = nil) {
         self.event = event
         self.waited = waited
+        self.readAt = readAt
     }
 }
 
@@ -134,6 +139,7 @@ public actor ShowInbox {
     private struct Stamped {
         let event: ShowEvent
         let postedAt: Duration
+        let readAt: Duration?
     }
 
     /// The frames never handed out so far.
@@ -181,6 +187,17 @@ public actor ShowInbox {
     /// window's one already waiting; a frame of a window not shown is
     /// dropped. Ignored after `close()`.
     public func post(_ event: ShowEvent) {
+        post(event, readAt: nil)
+    }
+
+    /// `post(_:)` for an event read from the terminal at `readAt`, a
+    /// stopwatch reading: the event comes out carrying it.
+    public func post(_ event: ShowEvent, readAt: Duration) {
+        post(event, readAt: Optional(readAt))
+    }
+
+    // Posts `event`, which carries `readAt` out if it has one.
+    private func post(_ event: ShowEvent, readAt: Duration?) {
         let event = Self.normalised(event)
         guard state == .open else {
             return
@@ -193,13 +210,13 @@ public actor ShowInbox {
         let isFrame = if case .frame = event { true } else { false }
         if let waiter, !(isFrame && framesHeld) {
             self.waiter = nil
-            waiter.resume(returning: TimedEvent(event: event, waited: .zero))
+            waiter.resume(returning: TimedEvent(event: event, waited: .zero, readAt: readAt))
             return
         }
 
         let postedAt = stopwatch.now()
         guard case .frame(let frame) = event else {
-            queue.append(Stamped(event: event, postedAt: postedAt))
+            queue.append(Stamped(event: event, postedAt: postedAt, readAt: readAt))
             return
         }
 
@@ -282,7 +299,9 @@ public actor ShowInbox {
     private func takeReady() -> TimedEvent? {
         if !queue.isEmpty {
             let stamped = queue.removeFirst()
-            return TimedEvent(event: stamped.event, waited: stopwatch.now() - stamped.postedAt)
+            return TimedEvent(
+                event: stamped.event, waited: stopwatch.now() - stamped.postedAt,
+                readAt: stamped.readAt)
         }
 
         guard !framesHeld, let taken = slots.takeFirst() else {

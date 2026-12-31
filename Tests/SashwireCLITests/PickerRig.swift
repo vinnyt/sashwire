@@ -29,19 +29,22 @@ struct PickerRig {
     let link: FakeLink
     let terminal: FakeTerminal
     let sleeper: FakeSleeper
+    let splits: SplitsSwitch
 
     // A run against an app whose sends do as `sending` says, in
-    // `terminal`. The probe's timeout, the ticker, the parser's idle timer
-    // and the drain sleep on `sleeper`, which by default never wakes: the
-    // ticker never ticks.
+    // `terminal`, with splits as `splits` says. The probe's timeout, the
+    // ticker, the parser's idle timer and the drain sleep on `sleeper`,
+    // which by default never wakes: the ticker never ticks.
     init(
         sending: FakeLink.Sending = .succeeds,
         terminal: FakeTerminal = FakeTerminal(.size(ShowRig.fullSize)),
-        sleeper: FakeSleeper = FakeSleeper(.never)
+        sleeper: FakeSleeper = FakeSleeper(.never),
+        splits: SplitsSwitch = .off
     ) {
         link = FakeLink([.message(.hello(.current))], then: .staysOpen, sending: sending)
         self.terminal = terminal
         self.sleeper = sleeper
+        self.splits = splits
     }
 
     // `sashwire`, with no arguments.
@@ -54,12 +57,15 @@ struct PickerRig {
             runner: FakeRunner([]),
             sleeper: sleeper,
             answerTimer: FakeSleeper(.never),
+            questionTimer: FakeSleeper(.never),
+            questionLead: FixedQuestionLead(.zero),
             stopwatch: FakeStopwatch(),
             timingLog: RecordingTimingLog(),
             terminal: terminal,
             sshConnection: ShowRig.sshConnection,
             resolvedExecutable: nil,
-            userID: EnvironmentFixtures.userID
+            userID: EnvironmentFixtures.userID,
+            splits: splits
         )
         return await CLIRunner.run([], environment: environment)
     }
@@ -95,7 +101,8 @@ struct PickerRig {
         state.terminal = fullTerminal
         state.cell = CellSize(width: 10, height: 20)
         let flow = ShowFlow(
-            link: link, terminal: terminal, sleeper: sleeper, stopwatch: stopwatch,
+            link: link, terminal: terminal, sleeper: sleeper, questionTimer: FakeSleeper(.never),
+            questionLead: FixedQuestionLead(.zero), stopwatch: stopwatch,
             timingLog: RecordingTimingLog())
         return (flow, state)
     }

@@ -76,7 +76,7 @@ CLI_PRODUCT = "sashwire"
 APP_PRODUCT = "SashwireApp"
 APP_BUNDLE = "Sashwire.app"
 APP_EXECUTABLE = "Sashwire"
-MINIMUM_SYSTEM_VERSION = "15.0"
+MINIMUM_SYSTEM_VERSION = "26.0"
 
 # (source, name in Contents/Resources): the About window's Licenses shows
 # them (AboutContent.swift), and shipping Sparkle requires its license.

@@ -56,18 +56,7 @@ public final class FileDescriptorStream: Sendable {
     /// Up to `count` bytes (`count` > 0) as soon as any are available, or
     /// empty at end of file or once a pending read is ended by `close()`.
     public func read(upTo count: Int) async throws(SystemError) -> Data {
-        // Zero would read nothing and look like end of file.
-        precondition(count > 0, "a read needs a count above zero")
-        return try await perform("read", on: readQueue) { [fileDescriptor] () throws(SystemError) in
-            var buffer = Data(count: count)
-            let received = try SystemCall.retrying("read") {
-                buffer.withUnsafeMutableBytes { bytes in
-                    Darwin.read(fileDescriptor, bytes.baseAddress, bytes.count)
-                }
-            }
-            buffer.count = received
-            return buffer
-        }
+        try await read(upTo: count) { $0 }
     }
 
     /// Writes every byte of `segments`, in order. Concurrent writes never
@@ -100,10 +89,22 @@ public final class FileDescriptorStream: Sendable {
     /// input: it stays pending until input arrives, end of file or
     /// `close()`. Call `close()` when done with the stream.
     public func chunks(maxLength: Int = 4096) -> AsyncThrowingStream<Data, any Error> {
+        chunks(maxLength: maxLength) { $0 }
+    }
+
+    /// `chunks(maxLength:)`, each chunk turned into an element by `make`.
+    /// `make` runs on the read queue as `read` returns, before the chunk
+    /// is yielded, so it can note the moment the bytes arrived: the
+    /// consumer may take them much later. It also runs for the empty read
+    /// that ends the stream.
+    public func chunks<Element: Sendable>(
+        maxLength: Int = 4096,
+        _ make: @escaping @Sendable (Data) -> Element
+    ) -> AsyncThrowingStream<Element, any Error> {
         precondition(maxLength > 0, "chunks need a maxLength above zero")
         return AsyncThrowingStream { continuation in
             let reading = Task {
-                continuation.finish(throwing: await yieldChunks(maxLength, to: continuation))
+                continuation.finish(throwing: await yieldChunks(maxLength, make, to: continuation))
             }
             continuation.onTermination = { _ in reading.cancel() }
         }
@@ -210,22 +211,46 @@ public final class FileDescriptorStream: Sendable {
         state.withLock { $0.closed }
     }
 
-    // Yields chunks to `continuation` until end of file, the consumer stops
-    // or a read fails. Returns the failure, or nil for a clean end, which
-    // includes a read refused because the owner closed the stream.
-    private func yieldChunks(
+    // One read of up to `count` bytes (`count` > 0), as `make` turns it:
+    // `make` runs on the read queue right after `Darwin.read` returns, not
+    // once the awaiting task resumes.
+    private func read<Element: Sendable>(
+        upTo count: Int,
+        _ make: @escaping @Sendable (Data) -> Element
+    ) async throws(SystemError) -> Element {
+        // Zero would read nothing and look like end of file.
+        precondition(count > 0, "a read needs a count above zero")
+        return try await perform("read", on: readQueue) { [fileDescriptor] () throws(SystemError) in
+            var buffer = Data(count: count)
+            let received = try SystemCall.retrying("read") {
+                buffer.withUnsafeMutableBytes { bytes in
+                    Darwin.read(fileDescriptor, bytes.baseAddress, bytes.count)
+                }
+            }
+            buffer.count = received
+            return make(buffer)
+        }
+    }
+
+    // Yields chunks, each as `make` turns it, to `continuation` until end
+    // of file, the consumer stops or a read fails. Returns the failure, or
+    // nil for a clean end, which includes a read refused because the owner
+    // closed the stream.
+    private func yieldChunks<Element: Sendable>(
         _ maxLength: Int,
-        to continuation: AsyncThrowingStream<Data, any Error>.Continuation
+        _ make: @escaping @Sendable (Data) -> Element,
+        to continuation: AsyncThrowingStream<Element, any Error>.Continuation
     ) async -> SystemError? {
         while true {
-            let chunk: Data
+            // The bytes ride along so an empty read can end the stream.
+            let chunk: (isEmpty: Bool, element: Element)
             do throws(SystemError) {
-                chunk = try await read(upTo: maxLength)
+                chunk = try await read(upTo: maxLength) { (isEmpty: $0.isEmpty, element: make($0)) }
             } catch {
                 return isClosed ? nil : error
             }
 
-            guard !chunk.isEmpty, case .enqueued = continuation.yield(chunk) else {
+            guard !chunk.isEmpty, case .enqueued = continuation.yield(chunk.element) else {
                 return nil
             }
         }

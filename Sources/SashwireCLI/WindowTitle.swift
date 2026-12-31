@@ -8,6 +8,9 @@ import SashwireCore
 ///
 /// The hint stays whole however long the title: the title is cut first.
 enum WindowTitle {
+    /// What follows the title of a window that takes no input.
+    static let viewOnly = "  view only"
+
     /// `  +1 window, prefix w`, `  +2 windows, prefix w`: what follows the
     /// title when the shown app has `extra` windows more; empty for none.
     static func hint(_ extra: Int) -> String {
@@ -20,10 +23,14 @@ enum WindowTitle {
     }
 
     /// The title row's text: `title`, which comes from another app, fitted
-    /// to `columns` less the hint's cells, then the hint for `extra`; the
-    /// whole row cut to `columns`, so a hint wider than the row is cut too.
-    static func row(_ title: String, extra: Int, columns: Int) -> String {
-        row(title, suffix: hint(extra), columns: columns)
+    /// to `columns` less the cells of what follows it, then `viewOnly`
+    /// while `control` is denied and the hint for `extra`; the whole row
+    /// cut to `columns`, so one wider than the row is cut too.
+    static func row(
+        _ title: String, extra: Int, control: Permission = .granted, columns: Int
+    ) -> String {
+        let mark = control == .denied ? viewOnly : ""
+        return row(title, suffix: mark + hint(extra), columns: columns)
     }
 
     /// `title`, which comes from another app, fitted to `columns` less the

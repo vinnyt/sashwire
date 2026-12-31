@@ -49,7 +49,7 @@ enum SetupPageView {
     static let bodySize = NSFont.systemFontSize
     static let smallSize: CGFloat = 12
 
-    static func make(_ page: SetupPage, target: AnyObject, action: Selector) -> NSView {
+    static func make(_ page: SetupPage, target: AnyObject, action: Selector) -> DrawnPage {
         let header = header(subtitle: page.subtitle)
         let notices = page.notice.map(notice)
         let cards = page.rows.map { row in
@@ -60,15 +60,18 @@ enum SetupPageView {
         }
 
         let stack = SetupViews.stack(
-            [header] + notices + cards, .vertical, spacing: cardGap, alignment: .leading)
-        stack.setCustomSpacing(headerGap, after: header)
+            [header.view] + notices + cards, .vertical, spacing: cardGap, alignment: .leading)
+        stack.setCustomSpacing(headerGap, after: header.view)
         if let last = notices.last {
             stack.setCustomSpacing(noticeGap, after: last)
         }
 
         stack.edgeInsets = NSEdgeInsets(top: topInset, left: inset, bottom: inset, right: inset)
         SetupViews.fix(stack, width: width)
-        return stack
+        let steps = page.rows.map(\.step)
+        return DrawnPage(
+            page: page, view: stack, header: header, notices: notices,
+            cards: Dictionary(uniqueKeysWithValues: zip(steps, cards)))
     }
 
     // The mark's symbol: done in green, current in the accent, to do in
@@ -91,7 +94,7 @@ enum SetupPageView {
     // The current row gets the panel in its card; Ready's is its own.
     private static func card(
         for row: SetupRow, panel: SetupPanel, target: AnyObject, action: Selector
-    ) -> NSView {
+    ) -> CardView {
         guard row.mark == .current else {
             return compactRow(row)
         }
@@ -106,7 +109,7 @@ enum SetupPageView {
 
     // Sashwire's icon, then the window's title over the step count. The
     // icon is decoration: VoiceOver reads the title.
-    private static func header(subtitle: String) -> NSView {
+    private static func header(subtitle: String) -> DrawnHeader {
         let icon = NSImageView()
         icon.image = NSApp.applicationIconImage
         icon.imageScaling = .scaleProportionallyUpOrDown
@@ -117,12 +120,14 @@ enum SetupPageView {
         let count = SetupViews.label(subtitle, size: subtitleSize, color: .secondaryLabelColor)
         let text = SetupViews.stack(
             [title, count], .vertical, spacing: subtitleGap, alignment: .leading)
-        return SetupViews.stack([icon, text], .horizontal, spacing: iconGap, alignment: .centerY)
+        let header = SetupViews.stack(
+            [icon, text], .horizontal, spacing: iconGap, alignment: .centerY)
+        return DrawnHeader(view: header, fixed: [icon, title], count: count)
     }
 
     // A green check, then what came on in bold over what that allows.
     // VoiceOver reads both sentences as one.
-    private static func notice(_ line: GrantLine) -> NSView {
+    private static func notice(_ line: GrantLine) -> CardView {
         let check = SetupViews.symbol(
             StepCard.checkSymbol, side: noticeSymbolSide, colors: [.white, SetupPalette.green],
             spoken: nil)
@@ -141,10 +146,9 @@ enum SetupPageView {
     // A step that is done or to do: its mark, its name, and its caption.
     // VoiceOver reads the row as one element, such as "Done: Screen
     // Recording", instead of its parts.
-    private static func compactRow(_ row: SetupRow) -> NSView {
-        var views: [NSView] = [
-            symbol(for: row, side: symbolSide), SetupViews.label(row.title, size: bodySize),
-        ]
+    private static func compactRow(_ row: SetupRow) -> CardView {
+        let mark = symbol(for: row, side: symbolSide)
+        var views: [NSView] = [mark, SetupViews.label(row.title, size: bodySize)]
 
         // Short of room, the caption shortens before the name.
         if let caption = row.caption {
@@ -159,7 +163,7 @@ enum SetupPageView {
         }
 
         let content = SetupViews.stack(views, .horizontal, spacing: rowGap, alignment: .centerY)
-        let card = CardView(content, insets: rowInsets, style: .step)
+        let card = CardView(content, insets: rowInsets, style: .step, mark: mark)
         card.setAccessibilityElement(true)
         card.setAccessibilityRole(.staticText)
         card.setAccessibilityLabel(SetupText.spokenRow(row))
@@ -174,7 +178,7 @@ enum StepCard {
     private static let warningSymbol = "exclamationmark.triangle.fill"
 
     // Points. A step's card: its mark beside a column of title, message,
-    // detail and buttons.
+    // detail, caution and buttons.
     private static let insets = NSEdgeInsets(top: 14, left: 12, bottom: 16, right: 16)
     private static let symbolSide: CGFloat = 20
     private static let columnGap: CGFloat = 10
@@ -183,6 +187,12 @@ enum StepCard {
     private static let messageGap: CGFloat = 2
     private static let detailGap: CGFloat = 6
     private static let buttonsGap: CGFloat = 14
+
+    // The caution's box: a warning sign beside its headline and detail.
+    private static let cautionInsets = NSEdgeInsets(top: 9, left: 10, bottom: 10, right: 10)
+    private static let cautionSide: CGFloat = 16
+    private static let cautionSpacing: CGFloat = 8
+    private static let beforeCaution: CGFloat = 10
     private static let buttonSpacing: CGFloat = 14
 
     // Ready's card: a large check or warning over the message, then the
@@ -204,25 +214,37 @@ enum StepCard {
     private static let commandInsets = NSEdgeInsets(top: 7, left: 10, bottom: 7, right: 7)
     private static let commandSpacing: CGFloat = 8
 
-    static func current(_ row: SetupRow, panel: SetupPanel, buttons: [NSButton]) -> NSView {
+    static func current(_ row: SetupRow, panel: SetupPanel, buttons: [NSButton]) -> CardView {
         let title = SetupViews.label(row.title, size: SetupPageView.bodySize, weight: .semibold)
         let message = SetupViews.wrapping(
             panel.message, width: columnWidth, size: SetupPageView.bodySize)
-        var text: NSView = message
+        var last: NSView = message
         var views: [NSView] = [title, message]
         if let detail = panel.detail {
-            text = SetupViews.wrapping(
+            last = SetupViews.wrapping(
                 detail, width: columnWidth, size: SetupPageView.smallSize,
                 color: .secondaryLabelColor)
-            views.append(text)
+            views.append(last)
         }
 
-        let actions = SetupViews.stack(
-            buttons, .horizontal, spacing: buttonSpacing, alignment: .centerY)
+        let text = last
+        if let caution = panel.caution {
+            last = cautionBox(caution)
+            views.append(last)
+        }
+
+        // A step shown only to say it is on has none.
+        if !buttons.isEmpty {
+            views.append(
+                SetupViews.stack(
+                    buttons, .horizontal, spacing: buttonSpacing, alignment: .centerY))
+        }
+
         let column = SetupViews.stack(
-            views + [actions], .vertical, spacing: detailGap, alignment: .leading)
+            views, .vertical, spacing: detailGap, alignment: .leading)
         column.setCustomSpacing(messageGap, after: title)
-        column.setCustomSpacing(buttonsGap, after: text)
+        column.setCustomSpacing(beforeCaution, after: text)
+        column.setCustomSpacing(buttonsGap, after: last)
 
         let symbol = SetupPageView.symbol(for: row, side: symbolSide)
         let content = SetupViews.stack(
@@ -230,7 +252,30 @@ enum StepCard {
         return CardView(content, insets: insets, style: .current)
     }
 
-    static func ready(_ panel: SetupPanel, buttons: [NSButton]) -> NSView {
+    // A warning sign, then the caution's headline over its detail.
+    // VoiceOver reads both as one.
+    private static func cautionBox(_ caution: SetupCaution) -> NSView {
+        let width =
+            columnWidth - cautionInsets.left - cautionInsets.right - cautionSide - cautionSpacing
+        let sign = SetupViews.symbol(
+            warningSymbol, side: cautionSide, colors: [.black, .systemYellow], spoken: nil)
+        let headline = SetupViews.wrapping(
+            caution.headline, width: width, size: SetupPageView.smallSize, weight: .semibold)
+        headline.setAccessibilityLabel(caution.spoken)
+        let detail = SetupViews.wrapping(
+            caution.detail, width: width, size: SetupPageView.smallSize)
+        detail.setAccessibilityElement(false)
+
+        let text = SetupViews.stack(
+            [headline, detail], .vertical, spacing: messageGap, alignment: .leading)
+        let content = SetupViews.stack(
+            [sign, text], .horizontal, spacing: cautionSpacing, alignment: .top)
+        let box = CardView(content, insets: cautionInsets, style: .caution)
+        SetupViews.fix(box, width: columnWidth)
+        return box
+    }
+
+    static func ready(_ panel: SetupPanel, buttons: [NSButton]) -> CardView {
         let mark = panel.readyMark ?? .ready
         let hero = SetupViews.stack(
             [heroMark(mark), heroTitle(panel.message)],

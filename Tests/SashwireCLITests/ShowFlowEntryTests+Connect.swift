@@ -28,6 +28,7 @@ extension ShowFlowEntryTests {
             let environment = CLIEnvironment(
                 transport: transport, runner: FakeRunner([]),
                 sleeper: FakeSleeper(.never), answerTimer: FakeSleeper(.never),
+                questionTimer: FakeSleeper(.never), questionLead: FixedQuestionLead(.zero),
                 stopwatch: FakeStopwatch(),
                 timingLog: RecordingTimingLog(), terminal: terminal,
                 sshConnection: "10.0.0.12 50000 10.0.0.2 22",

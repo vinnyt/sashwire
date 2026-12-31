@@ -29,15 +29,15 @@ from build_steps import BuildError, StepFailed
 from test_build_app import SHELL_SECRET, make_executable
 
 PACKAGE_RESOLVED = build_app.ROOT / "Package.resolved"
-# Verbatim: the archive SwiftPM fetches for Sparkle 2.10.1's binary
-# target, and its checksum in Sparkle's Package.swift at 2.10.1 (commit
-# ab7d71291238df6e0492143b120c9b696a35f603), which SwiftPM checks too.
+# Verbatim: the archive SwiftPM fetches for Sparkle 2.11.0's binary
+# target, and its checksum in Sparkle's Package.swift at 2.11.0 (commit
+# bef2743ccad93e1c04e70c44cd80252d90d2637f), which SwiftPM checks too.
 ARCHIVE_URL = (
-    "https://github.com/sparkle-project/Sparkle/releases/download/2.10.1/"
+    "https://github.com/sparkle-project/Sparkle/releases/download/2.11.0/"
     "Sparkle-for-Swift-Package-Manager.zip"
 )
-ARCHIVE_SHA256 = "4c2e48a3e50ebcc2c88a58a4c7264a1a99c3c31857ce754357afb9cdb323022a"
-# sign_update 2.10.1's code directory hashes, arm64's then x86_64's: its
+ARCHIVE_SHA256 = "f5328479d1cc4474e22ee872b4bba05f1db736490aedf9edfa50cf07f98a6c15"
+# sign_update 2.11.0's code directory hashes, arm64's then x86_64's: its
 # designated requirement, as Sparkle signs it ad hoc, with no team.
 TOOL_REQUIREMENT = (
     'cdhash H"2af8957e4ad39f049c3cdaa35154564606201a82"'
@@ -251,7 +251,7 @@ class FetchTests(FetchTestCase):
 
         reason = self.fetch_fails(fake, "signature: ")
 
-        self.assertIn(f"{self.tool} isn't Sparkle 2.10.1's sign_update", reason)
+        self.assertIn(f"{self.tool} isn't Sparkle 2.11.0's sign_update", reason)
 
 
 class CheckToolTests(FetchTestCase):
@@ -299,7 +299,7 @@ class CheckToolTests(FetchTestCase):
             sparkle_tools.check_tool(fake, self.tool)
 
         message = str(refused.exception)
-        self.assertIn(f"{self.tool} isn't Sparkle 2.10.1's sign_update", message)
+        self.assertIn(f"{self.tool} isn't Sparkle 2.11.0's sign_update", message)
         self.assertIn("codesign exited with status 3", message)
         self.assertEqual(refused.exception.output, "codesign: failed\n")
 
@@ -400,7 +400,7 @@ class SwiftPMCopyTests(unittest.TestCase):
         with self.assertRaises(BuildError) as refused:
             sparkle_tools.check_tool(run, impostor)
 
-        self.assertIn("isn't Sparkle 2.10.1's sign_update", str(refused.exception))
+        self.assertIn("isn't Sparkle 2.11.0's sign_update", str(refused.exception))
 
 
 @unittest.skipUnless(

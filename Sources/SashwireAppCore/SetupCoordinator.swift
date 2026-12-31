@@ -7,12 +7,12 @@ import SashwireCore
 /// and lets `SetupRules` decide whether and how the window opens. The
 /// first open probes Remote Login before it shows anything, so the first
 /// page is already right. While the window is open, the coordinator reads
-/// the permissions about once a second and shows what changed. A
+/// the permissions again and again and shows what changed. A
 /// permission the person was sent to grant is announced once it is on.
 @MainActor
 public final class SetupCoordinator {
     private let dependencies: SetupDependencies
-    private let tracker: HelperTracker
+    private let visit: SettingsVisit
     private let remoteLogin: RemoteLoginTracker
 
     // What setup remembers between launches, as last saved.
@@ -44,7 +44,7 @@ public final class SetupCoordinator {
     /// remember.
     public init(dependencies: SetupDependencies) {
         self.dependencies = dependencies
-        tracker = HelperTracker(helper: dependencies.helper, finder: dependencies.settingsWindows)
+        visit = SettingsVisit(dependencies: dependencies)
         remoteLogin = RemoteLoginTracker(probing: dependencies.remoteLogin)
         record = dependencies.memory.load()
     }
@@ -56,10 +56,12 @@ public final class SetupCoordinator {
 
     /// Sashwire.app started, by itself or from the CLI: the window opens,
     /// without focus, when setup is unfinished, a permission is missing, or
-    /// one the person was sent to grant is now on, which it announces.
+    /// one the person was sent to grant is now on, which it announces. If
+    /// that is Screen Recording, it comes back on its step, then moves on.
     public func launched() async {
         let permissions = read()
         let trigger: SetupTrigger = announce(permissions).isEmpty ? .launch : .granted
+        notice = notice.heldAtLaunch
         await open(for: trigger, permissions: permissions)
     }
 
@@ -122,6 +124,11 @@ public final class SetupCoordinator {
         page?.current
     }
 
+    // How long to wait for the next poll.
+    private var interval: Duration {
+        SetupPolling.interval(on: shown, notice: notice)
+    }
+
     // Updates the record for `trigger`, then opens the window, or brings
     // it to the front, as the rules say.
     private func open(for trigger: SetupTrigger, permissions: PermissionSnapshot) async {
@@ -140,16 +147,20 @@ public final class SetupCoordinator {
 
         // Another open may have shown the window during the probe; the
         // first to get here opens it and starts the one poll.
-        if shown == nil {
+        let opening = shown == nil
+        if opening {
             update { $0.progress = .inProgress }
-            startPolling()
         }
 
         // The latest reading: another way in may have read the permissions
-        // during the probe. A new step closes the old step's drag helper.
+        // during the probe. A new step ends the old step's trip to System
+        // Settings.
         let newPage = makePage(last ?? permissions)
         present(newPage, focus: focus)
-        tracker.track(current: newPage.current, setupFrame: dependencies.window.frame)
+        visit.follow(current: newPage.current)
+        if opening {
+            startPolling()
+        }
     }
 
     // Reads both permissions. Each reading is remembered, and a missing
@@ -157,7 +168,7 @@ public final class SetupCoordinator {
     private func read() -> PermissionSnapshot {
         let reader = dependencies.permissions
         let permissions = PermissionSnapshot(
-            screenRecording: reader.screenRecording(), accessibility: reader.accessibility())
+            screenRecording: reader.screenRecording(), reach: reader.reach())
         last = permissions
         history = SetupRules.history(history, after: permissions.screenRecording)
         return permissions
@@ -172,7 +183,7 @@ public final class SetupCoordinator {
             awaiting: record.awaiting,
             screenRecording: SetupRules.screenRecording(
                 permissions.screenRecording, history: history),
-            accessibility: permissions.accessibility,
+            accessibility: permissions.reach.settled(record.deferred),
             input: dependencies.input
         )
         guard !granted.isEmpty else {
@@ -209,7 +220,7 @@ public final class SetupCoordinator {
         let facts = SetupFacts(
             screenRecording: SetupRules.screenRecording(
                 permissions.screenRecording, history: history),
-            accessibility: permissions.accessibility,
+            reach: permissions.reach,
             input: dependencies.input,
             deferred: record.deferred,
             remoteLogin: remoteLogin.state,
@@ -231,8 +242,8 @@ public final class SetupCoordinator {
     }
 
     // Shows what changed: a new current step comes to the front, without
-    // focus; other changes update the window in place. The helper is
-    // tracked either way.
+    // focus; other changes update the window in place. A trip to System
+    // Settings goes on either way.
     private func redraw(_ permissions: PermissionSnapshot) {
         let newPage = makePage(permissions)
         if newPage.current != shown {
@@ -242,43 +253,29 @@ public final class SetupCoordinator {
             dependencies.window.update(newPage)
         }
 
-        tracker.track(current: newPage.current, setupFrame: dependencies.window.frame)
+        visit.follow(current: newPage.current)
     }
 }
 
 // MARK: - Polling
 
 extension SetupCoordinator {
-    // How often the permissions are read while the window is open.
-    static let pollInterval: Duration = .seconds(1)
-
-    // Reads the permissions every `pollInterval` until a sleep throws, as
-    // it does once the poll is cancelled, or the coordinator is gone. The
-    // task holds the coordinator only during a tick, so it never keeps one
-    // alive. Starts none if one runs: this backs up `open`'s second look
-    // at the window (`shown == nil` after the probe), which already lets
-    // only the first open start one.
+    // Reads the permissions, as often as `SetupPolling` says, until the
+    // poll is cancelled or the coordinator is gone: the task holds it only
+    // during a tick. Starts none if one runs, which backs up `open`'s
+    // second look at the window after its probe.
     private func startPolling() {
         guard polling == nil else {
             return
         }
 
         let sleeper = dependencies.sleeper
+        let first = interval
         polling = Task { [weak self] in
-            while await Self.pollDue(after: sleeper), let self {
-                await self.tick()
+            var wait = first
+            while await SetupPolling.due(after: wait, on: sleeper), let self {
+                wait = await self.tick()
             }
-        }
-    }
-
-    // Sleeps `pollInterval`: true when the next poll is due, false once
-    // the sleep throws.
-    private static func pollDue(after sleeper: any PollSleeper) async -> Bool {
-        do {
-            try await sleeper.sleep(for: pollInterval)
-            return true
-        } catch {
-            return false
         }
     }
 
@@ -286,17 +283,19 @@ extension SetupCoordinator {
     // it, announces awaited grants now in effect, and shows what changed.
     // A window closed during the probe cancelled this poll (one opened
     // again meanwhile has its own): it draws nothing, and its next sleep
-    // ends it.
-    private func tick() async {
+    // ends it. Returns how long to wait for the next poll.
+    private func tick() async -> Duration {
         let permissions = read()
         await remoteLogin.probeIfNeeded(record: record)
         guard !Task.isCancelled else {
-            return
+            return interval
         }
 
         let latest = last ?? permissions
+        notice = notice.released
         announce(latest)
         redraw(latest)
+        return interval
     }
 
     // Stops the poll, if one runs.
@@ -321,11 +320,13 @@ extension SetupCoordinator {
         notice = .empty
         switch event {
         case .chose(.openSettings(let pane)):
-            openSettings(pane, permissions: permissions)
+            openSettings(pane, for: current, permissions: permissions)
         case .chose(.reopen):
             reopen()
         case .chose(.notNow):
             putOff(.accessibility, permissions: permissions)
+        case .chose(.useChosenApps):
+            putOff(.fullAccess, permissions: permissions)
         case .chose(.skip):
             putOff(SetupSteps.skipped(on: current), permissions: permissions)
         case .chose(.installTool):
@@ -342,23 +343,23 @@ extension SetupCoordinator {
         }
     }
 
-    // Opens the pane; for a permission's pane, also shows the drag helper
-    // and awaits the grant, to announce it once it is on. macOS is never
-    // asked for the permission, which would raise its own alert over the
-    // window. Without input, Accessibility's pane doesn't open.
-    private func openSettings(_ pane: SettingsPane, permissions: PermissionSnapshot) {
+    // Starts the trip to `pane` for `step`; a permission's grant is then
+    // awaited, to announce it once it is on. Without input, Accessibility's
+    // pane doesn't open.
+    private func openSettings(
+        _ pane: SettingsPane, for step: SetupStep, permissions: PermissionSnapshot
+    ) {
         guard pane.permission != .accessibility || dependencies.input == .available else {
             return
         }
 
-        dependencies.settings.open(pane)
         if let kind = pane.permission {
             settingsOpened.insert(kind)
             update { $0.awaiting.insert(kind) }
-            tracker.show(for: kind.step, setupFrame: dependencies.window.frame)
         }
 
         redraw(permissions)
+        visit.start(pane, for: step)
     }
 
     // Starts the command that opens Sashwire again once this copy has
@@ -393,7 +394,7 @@ extension SetupCoordinator {
     private func finish() {
         page = nil
         stopPolling()
-        tracker.hide()
+        visit.end()
         update { $0.progress = .idle }
     }
 }

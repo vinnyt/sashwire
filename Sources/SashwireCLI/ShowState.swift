@@ -6,8 +6,9 @@ import SashwireCore
 ///
 /// The session's panes sit in `layout`, and what each shows in `panes`;
 /// `shown`, `picker` and `launcher` are the current pane's (see
-/// `ShowPane.swift`), the focused one as each event starts. A session has
-/// one pane, filling the terminal.
+/// `ShowPane.swift`), the focused one as each event starts. A session
+/// starts with one pane, filling the terminal; with splits on, pane keys
+/// split and close panes (ShowFlow+Panes).
 struct ShowState {
     /// How far setting up got, in order. The cleanup undoes every stage
     /// reached, newest first.
@@ -84,6 +85,10 @@ struct ShowState {
     /// How a pane beside another deletes its images (`ImageDeletes`).
     var deletes = ImageDeletes.chosen
 
+    /// Whether the run has splits, as its environment says
+    /// (`SplitsSwitch`): the pane keys act only with `.on`.
+    var splits = SplitsSwitch.off
+
     /// Turns what the terminal sends while the picker is up into picker
     /// commands. The session makes it for the input modes the probe found.
     var keys = PickerKeys(modes: InputModes(keyboard: .legacy, mouse: .cells))
@@ -116,8 +121,9 @@ struct ShowState {
     /// What the session's pane did since the last timing summary.
     var timings: ShowTimings
 
-    /// When the event being handled reached the inbox, a stopwatch
-    /// reading: when a key was read, or a frame arrived.
+    /// When the event being handled happened, a stopwatch reading: for
+    /// input, when its terminal read returned; otherwise when the event
+    /// reached the inbox, as a frame arrived.
     var eventPostedAt: Duration = .zero
 
     /// The status questions asked of the terminal, to time round trips.

@@ -18,8 +18,8 @@ private func json(_ message: Message) throws -> String {
 // nothing) among its keys, spelled as the app sends it.
 private func listBody(window extra: String) -> Data {
     let window = #"{"height":600,"id":7,\#(extra)"title":"Groceries","width":800}"#
-    let app = #"{"bundleID":"com.apple.Notes","name":"Notes","pid":200,"windows":[\#(window)]}"#
-    return Data(#"{"apps":[\#(app)],"requestID":1}"#.utf8)
+    let owner = #""bundleID":"com.apple.Notes","control":"granted","name":"Notes","pid":200"#
+    return Data(#"{"apps":[{\#(owner),"windows":[\#(window)]}],"requestID":1}"#.utf8)
 }
 
 @Suite("Window places on the wire", .timeLimit(.minutes(1)))
@@ -39,7 +39,7 @@ struct WindowPlaceMessageTests {
         #expect(WindowPlace.allCases.map(\.rawValue) == ["dock", "hiddenApp", "otherSpace"])
     }
 
-    @Test("a list without places, as an app before this change sends it, is all on screen")
+    @Test("a list without places is all on screen")
     func absentPlace() throws {
         var decoder = try decoderAfterHello()
         decoder.append(framed(type: .listReply, body: listBody(window: "")))

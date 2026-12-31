@@ -17,8 +17,13 @@ enum PickerOutcome: Equatable, Sendable {
     /// Draws the picker again.
     case redraw
 
-    /// Ends the session.
+    /// Ends the session: prefix `q`.
     case quit
+
+    /// Leaves the pane: Esc with no window to go back to, or Ctrl-C. The
+    /// session closes the pane, and in the last pane ends
+    /// (`ShowFlow.closePane(_:)`).
+    case leave
 
     /// Opens the key help.
     case help
@@ -55,6 +60,12 @@ struct WindowPicker {
 
     /// The Launch… row's text.
     static let launchLabel = "Launch…"
+
+    /// Marks a window that can be shown but takes no input.
+    private static let viewOnly = "view only"
+
+    /// What joins the mark to the title.
+    private static let markJoin = " · "
 
     /// The footer when Esc quits.
     static let quitFooter = "↑↓ move · Enter show · Esc quit · Ctrl-] ? keys"
@@ -103,11 +114,10 @@ struct WindowPicker {
     /// Lists the windows of `apps`, in order. The window to go back to is
     /// taken as `apps` list it now, its app's windows and its title with
     /// it, so going back counts new windows from this list. When it isn't
-    /// among them it has closed, so Esc quits from then on. The ask stays
-    /// on its window's row as `apps` list it now (`openAsk(_:)`), so its
-    /// text follows the window's place; it closes when the window is
-    /// gone, on screen, or its row is filtered out. A setup notice ends:
-    /// setup is done.
+    /// among them it has closed, so from then on Esc ends the run in one
+    /// pane and closes the pane beside others. The ask stays on its row as
+    /// listed now (`openAsk(_:)`), its text following the window's place, or
+    /// closes when no row asks. A setup notice ends: setup is done.
     mutating func listed(_ apps: [AppEntry]) {
         status = .listed
         list.setItems(WindowRow.rows(apps))
@@ -156,38 +166,15 @@ struct WindowPicker {
     }
 
     /// Carries out `command` on a terminal of `terminalRows` rows. Every
-    /// command first clears the notice and closes the ask; showing a
-    /// tagged window asks first (`asked(_:of:open:)`).
+    /// command first clears the notice and closes the ask, then edits the
+    /// list if it is a filter edit or a move; showing a tagged window asks
+    /// first (`asked(_:of:open:)`).
     mutating func handle(_ command: PickerCommand, terminalRows: Int) -> PickerOutcome {
         let open = asking
         asking = nil
-        return asked(handled(command, terminalRows: terminalRows), of: command, open: open)
-    }
-
-    // What `command` does, the ask aside.
-    private mutating func handled(_ command: PickerCommand, terminalRows: Int) -> PickerOutcome {
         notice = nil
-        switch command {
-        case .choose:
-            return chosen
-        case .click(let row):
-            return clicked(row, terminalRows: terminalRows)
-        case .back:
-            return returnWindow.map(PickerOutcome.show) ?? .quit
-        case .quit:
-            return .quit
-        case .help:
-            return .help
-        case .type(let text):
-            list.type(text)
-        case .deleteBackward:
-            list.deleteBackward()
-        case .clearQuery:
-            list.clearQuery()
-        case .move, .pageUp, .pageDown, .first, .last:
-            move(command, terminalRows: terminalRows)
-        }
-        return .redraw
+        edit(command, terminalRows: terminalRows)
+        return asked(outcome(command, terminalRows: terminalRows), of: command, open: open)
     }
 
     // `outcome`, what `command` did, with the ask. With an ask open
@@ -288,6 +275,44 @@ struct WindowPicker {
         return Self.counts(apps: apps.count, windows: windows.count)
     }
 
+    /// Edits the filter or moves the selection; other commands leave the
+    /// list alone.
+    private mutating func edit(_ command: PickerCommand, terminalRows: Int) {
+        switch command {
+        case .type(let text):
+            list.type(text)
+        case .deleteBackward:
+            list.deleteBackward()
+        case .clearQuery:
+            list.clearQuery()
+        case .move, .pageUp, .pageDown, .first, .last:
+            move(command, terminalRows: terminalRows)
+        case .choose, .click, .back, .quit, .interrupt, .help, .pane:
+            return
+        }
+    }
+
+    /// What the session does after `command`; list edits redraw.
+    private mutating func outcome(_ command: PickerCommand, terminalRows: Int) -> PickerOutcome {
+        switch command {
+        case .choose:
+            return chosen
+        case .click(let row):
+            return clicked(row, terminalRows: terminalRows)
+        case .back:
+            return returnWindow.map(PickerOutcome.show) ?? .leave
+        case .quit:
+            return .quit
+        case .interrupt:
+            return .leave
+        case .help:
+            return .help
+        case .type, .deleteBackward, .clearQuery, .move, .pageUp, .pageDown, .first, .last,
+            .pane:
+            return .redraw
+        }
+    }
+
     /// Enter: shows the selected window, or opens the launch list from the
     /// Launch… row.
     private var chosen: PickerOutcome {
@@ -332,15 +357,19 @@ struct WindowPicker {
     }
 
     /// A row's line: the app name, then the window's title, left empty
-    /// when blank (`TerminalText.isBlank`) so the app name shows alone.
+    /// when blank (`TerminalText.isBlank`) so the app name shows alone. An
+    /// app Sashwire may not control has `view only` before the title,
+    /// where a long title can't push it out.
     private static func line(_ row: WindowRow) -> PickerLine {
         switch row {
         case .window(let resolved):
             let title = resolved.window.title
-            let secondary = TerminalText.isBlank(title) ? "" : title
+            let shown = TerminalText.isBlank(title) ? [] : [title]
+            let mark = resolved.app.control == .denied ? [viewOnly] : []
             let tag = resolved.window.place.map(PlaceText.tag) ?? ""
             return PickerLine(
-                primary: resolved.app.name, secondary: secondary, style: .plain, tag: tag)
+                primary: resolved.app.name, secondary: (mark + shown).joined(separator: markJoin),
+                style: .plain, tag: tag)
         case .launch:
             return PickerLine(primary: launchLabel, secondary: "", style: .plain)
         }

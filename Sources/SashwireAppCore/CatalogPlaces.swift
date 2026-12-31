@@ -9,6 +9,10 @@ import SashwireCore
 /// it unhides the app, so every window of the app shows. Otherwise a
 /// minimised window is `.dock`, and any other, or one Accessibility can't
 /// tell, stays `.otherSpace`.
+///
+/// Showing a window off screen acts on its app, so a window whose app
+/// macOS doesn't let Sashwire control stays `.otherSpace` too, and nothing
+/// is asked about it.
 enum CatalogPlaces {
     // Some windows of the app with process ID `pid`: their indices in the
     // catalog, in catalog order.
@@ -16,9 +20,9 @@ enum CatalogPlaces {
 
     // `catalog`, in the same order, with the windows off screen the list
     // has room for placed: the candidates
-    // (`CatalogFilter.isCandidate(_:excludingBundleID:)`) that fit
-    // `WireLimits.maxListWindows` after the candidates on screen, in
-    // catalog order. Apps are read in the order of their first such window:
+    // (`CatalogFilter.isCandidate(_:excludingBundleID:)`) of apps whose
+    // bundle IDs `control` grants that fit `WireLimits.maxListWindows`
+    // after the candidates on screen, in catalog order. Apps are read in the order of their first such window:
     // whether each is hidden, then, unless it is, its windows' minimised
     // states in one read. Once the task is cancelled, no further app is
     // read. Every window not placed passes through unchanged.
@@ -29,10 +33,12 @@ enum CatalogPlaces {
     static func placed(
         _ catalog: [CatalogWindow],
         excludingBundleID ownBundleID: String,
-        reads: any PlaceReading
+        reads: any PlaceReading,
+        control: (String) -> Permission
     ) async -> [CatalogWindow] {
         var placed = catalog
-        for app in appsToPlace(in: catalog, excludingBundleID: ownBundleID) {
+        let apps = appsToPlace(in: catalog, excludingBundleID: ownBundleID, control: control)
+        for app in apps {
             guard !Task.isCancelled else {
                 break
             }
@@ -49,10 +55,12 @@ enum CatalogPlaces {
     // `window` placed as the list's windows are, asking about it alone.
     // The caller passes a candidate, as
     // `CatalogFilter.candidate(_:in:excludingBundleID:)` finds one, so this
-    // doesn't check again. A window on screen passes through, and nothing
-    // is asked.
-    static func placed(_ window: CatalogWindow, reads: any PlaceReading) async -> CatalogWindow {
-        guard !window.isOnScreen else {
+    // doesn't check again. A window on screen, or of an app `control`
+    // doesn't grant, passes through, and nothing is asked.
+    static func placed(
+        _ window: CatalogWindow, reads: any PlaceReading, control: (String) -> Permission
+    ) async -> CatalogWindow {
+        guard !window.isOnScreen, control(window.bundleID) == .granted else {
             return window
         }
 
@@ -65,18 +73,22 @@ enum CatalogPlaces {
         return window.moved(to: place(for: await reads.minimisedState(of: target)))
     }
 
-    // The windows off screen `placed(_:excludingBundleID:reads:)` places,
-    // by app, apps in the order of their first window.
+    // The windows off screen `placed(_:excludingBundleID:reads:control:)`
+    // places, by app, apps in the order of their first window. Each app's
+    // control is asked once.
     private static func appsToPlace(
         in catalog: [CatalogWindow],
-        excludingBundleID ownBundleID: String
+        excludingBundleID ownBundleID: String,
+        control: (String) -> Permission
     ) -> [AppWindows] {
         let candidates = catalog.indices.filter { index in
             CatalogFilter.isCandidate(catalog[index], excludingBundleID: ownBundleID)
         }
         let onScreen = candidates.count { catalog[$0].isOnScreen }
         let room = max(WireLimits.maxListWindows - onScreen, 0)
-        let away = candidates.filter { !catalog[$0].isOnScreen }.prefix(room)
+        let offScreen = candidates.filter { !catalog[$0].isOnScreen }
+        let granted = Set(offScreen.map { catalog[$0].bundleID }).filter { control($0) == .granted }
+        let away = offScreen.filter { granted.contains(catalog[$0].bundleID) }.prefix(room)
 
         var apps: [AppWindows] = []
         var positions: [Int32: Int] = [:]

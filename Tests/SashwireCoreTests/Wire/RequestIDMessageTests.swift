@@ -89,7 +89,7 @@ struct RequestIDMessageTests {
             (.appsReply(8, []), .appsReply, #"{"apps":[],"requestID":8}"#),
             (
                 .launchReply(4, launched), .launchReply,
-                #"{"bundleID":"com.apple.Notes","name":"Notes","pid":7,"requestID":4,"#
+                #"{"bundleID":"com.apple.Notes","control":"granted","name":"Notes","pid":7,"requestID":4,"#
                     + #""windows":[{"height":400,"id":9,"title":"Groceries","width":600}]}"#
             ),
             (
@@ -125,7 +125,7 @@ struct RequestIDMessageTests {
             (.appsReply, #"{"apps":[]}"#),
             (
                 .launchReply,
-                #"{"bundleID":"com.apple.Notes","name":"Notes","pid":7,"#
+                #"{"bundleID":"com.apple.Notes","control":"granted","name":"Notes","pid":7,"#
                     + #""windows":[{"height":400,"id":9,"title":"Groceries","width":600}]}"#
             ),
             (

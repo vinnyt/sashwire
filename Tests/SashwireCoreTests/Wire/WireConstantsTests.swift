@@ -41,6 +41,7 @@ struct WireConstantsTests {
             (ErrorCode.versionMismatch, "versionMismatch"),
             (.notAllowed, "notAllowed"),
             (.permissionMissing, "permissionMissing"),
+            (.viewOnly, "viewOnly"),
             (.noSuchWindow, "noSuchWindow"),
             (.noSuchApp, "noSuchApp"),
             (.malformed, "malformed"),

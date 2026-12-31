@@ -91,6 +91,36 @@ struct PaneSet {
         all.first { Self.framed(by: $0) == windowID }?.id
     }
 
+    /// Whether a pane other than `current` has window `windowID`'s frames
+    /// (`framing(_:)`): it shows the window, and isn't waiting for the
+    /// app's new one since it closed.
+    func framedElsewhere(_ windowID: UInt32) -> Bool {
+        all.contains { $0.id != current.id && Self.framed(by: $0) == windowID }
+    }
+
+    /// The windows the panes other than `pane` show, including one a pane
+    /// waits on since it closed (`showing(_:)`): those the hint and the
+    /// follow pass over.
+    func windows(besides pane: PaneID) -> Set<UInt32> {
+        Set(all.filter { $0.id != pane }.compactMap { $0.shown?.window.window.id })
+    }
+
+    /// Drops every question whose premise has gone: the pane it names no
+    /// longer has the window's frames (`framing(_:)`), as that pane
+    /// closed, let the window go or waits for the app's new one. Returns
+    /// the ids of the panes that asked them, in order of their numbers.
+    mutating func dropStaleQuestions() -> [PaneID] {
+        let stale = all.filter { isStale($0.question) }.map(\.id)
+        for id in stale {
+            if id == current.id {
+                current.question = nil
+            } else {
+                others[id]?.question = nil
+            }
+        }
+        return stale
+    }
+
     // Every pane, in the order of `ids`.
     private var all: [ShowPane] {
         ids.compactMap { pane($0) }
@@ -103,6 +133,16 @@ struct PaneSet {
         return (0...UInt32(held.count)).lazy.compactMap(ImageBand.init(index:)).first {
             !held.contains($0)
         }
+    }
+
+    // Whether `question` names a pane that no longer has its window's
+    // frames; false for none.
+    private func isStale(_ question: SameWindowQuestion?) -> Bool {
+        guard let question else {
+            return false
+        }
+
+        return framing(question.window.window.id) != question.other
     }
 
     // The window whose frames `pane` has: the one it shows, unless that

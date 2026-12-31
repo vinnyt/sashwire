@@ -119,9 +119,21 @@ public protocol PermissionReading: Sendable {
     /// The Screen Recording permission now.
     func screenRecording() -> Permission
 
-    /// The Accessibility permission now, which lets Sashwire.app post
-    /// input and raise windows. Reading never asks macOS for it.
-    func accessibility() -> Permission
+    /// Which apps the Accessibility permission lets Sashwire.app post input
+    /// to and raise windows of, now. Reading never asks macOS for it.
+    func reach() -> ControlReach
+
+    /// Whether Sashwire.app may control the app `bundleID` now. Reading
+    /// never asks macOS for it.
+    func control(of bundleID: String) -> Permission
+}
+
+extension PermissionReading {
+    /// The Accessibility permission now: granted once Sashwire.app may
+    /// control any app.
+    public func accessibility() -> Permission {
+        reach().permission
+    }
 }
 
 /// Reads the app's sharing settings.

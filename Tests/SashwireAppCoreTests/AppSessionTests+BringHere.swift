@@ -195,6 +195,21 @@ extension AppSessionTests {
             #expect(rig.places.hiddenReads == [])
         }
 
+        // Its app was chosen when the list was read, say, and isn't now.
+        @Test("an agreed show of a window whose app isn't chosen is refused and changes nothing")
+        func otherAppsWindowNotBrought() async {
+            let rig = Self.rig()
+            rig.permissions.choose([Fixtures.w42.bundleID])
+
+            await rig.session.run()
+
+            let refusal = SessionReplies.noSuchWindow(7).keyed(.window(7))
+            #expect(rig.connection.sent.contains(.error(refusal)))
+            #expect(rig.bringing.calls == [])
+            #expect(rig.places.hiddenReads == [])
+            #expect(rig.places.minimisedReads == [])
+        }
+
         // A session whose CLI sends `messages`, then `ending`; window 7,
         // the catalog's only window, is in the Dock unless `places` says.
         static func rig(

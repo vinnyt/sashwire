@@ -43,7 +43,8 @@ enum AppCoreFixtures {
         localHostName: "Vs-Mac",
         homeDirectory: "/Users/v",
         bundlePath: "/Users/v/Applications/Sashwire.app",
-        processID: 4321
+        processID: 4321,
+        controlPermission: .accessibility
     )
 
     // A window on layer 0, on screen unless `place` says where it is;

@@ -25,8 +25,9 @@ public final class FakePollSleeper: PollSleeper {
         case held(Gate)
 
         /// Waits until `advance()`, or until the task is cancelled, then
-        /// throws `CancellationError`. An `advance()` while no sleep waits
-        /// lets the next sleep return at once.
+        /// throws `CancellationError`, counted as `.never` counts it. An
+        /// `advance()` while no sleep waits lets the next sleep return at
+        /// once.
         case stepped
     }
 
@@ -82,13 +83,14 @@ public final class FakePollSleeper: PollSleeper {
         durations.withLock { $0 }
     }
 
-    /// How many `.never` sleeps ended because their task was cancelled.
+    /// How many `.never` or `.stepped` sleeps ended because their task
+    /// was cancelled.
     public var cancelledCount: Int {
         cancellations.elements.count
     }
 
-    /// Returns once `count` `.never` sleeps were cancelled, or the task is
-    /// cancelled.
+    /// Returns once `count` `.never` or `.stepped` sleeps were cancelled,
+    /// or the task is cancelled.
     public func waitForCancellations(_ count: Int) async {
         await cancellations.wait(forCount: count)
     }
@@ -152,7 +154,7 @@ public final class FakePollSleeper: PollSleeper {
     }
 
     // A `.stepped` sleep: returns on an unused or later `advance()`; throws
-    // `CancellationError` if the task is cancelled first.
+    // `CancellationError`, and counts it, if the task is cancelled first.
     private func waitForAdvance() async throws {
         let (wake, continuation) = AsyncStream<Void>.makeStream()
         let parking = steps.withLock { steps -> (number: Int, advances: Int)? in
@@ -182,6 +184,7 @@ public final class FakePollSleeper: PollSleeper {
             return true
         }
         if cancelled {
+            cancellations.append(())
             throw CancellationError()
         }
     }

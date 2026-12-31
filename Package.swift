@@ -22,7 +22,7 @@ let swiftLintRelease = "https://github.com/realm/SwiftLint/releases/download/\(s
 let package = Package(
     name: "Sashwire",
     platforms: [
-        .macOS(.v15)
+        .macOS(.v26)
     ],
     products: [
         .executable(name: "sashwire", targets: ["sashwire"]),
@@ -35,7 +35,7 @@ let package = Package(
     dependencies: [
         // Self-updates. The only third-party dependency
         // (docs/superpowers/specs/2026-12-04-menu-and-updates-design.md).
-        .package(url: "https://github.com/sparkle-project/Sparkle", exact: "2.10.1")
+        .package(url: "https://github.com/sparkle-project/Sparkle", exact: "2.11.0")
     ],
     targets: [
         // Pure logic shared by the app and the CLI. No GUI, capture or

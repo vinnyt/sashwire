@@ -54,6 +54,12 @@ struct SetupRig {
     let helper: FakeDragHelper
     let sleeper: FakePollSleeper
 
+    // Sashwire's row in System Settings, the ring around it, and what the
+    // ring's looks at the row wait on.
+    let rows = FakeSettingsRows()
+    let ring = FakeRowRing()
+    let ringSleeper = FakePollSleeper(.stepped)
+
     // The tool's paths, its password prompt and its alerts. A prompt that
     // ends `.installed` links the tool to `toolHelper` as it returns.
     let toolFiles: FakeToolPathInspector
@@ -77,7 +83,8 @@ struct SetupRig {
         relaunch: FakeRelauncher.Mode = .succeeds,
         sleeper: FakePollSleeper = FakePollSleeper(.stepped),
         tool: ToolFiles = .linked,
-        install: ToolInstallOutcome = .installed
+        install: ToolInstallOutcome = .installed,
+        control: ControlPermission = Fixtures.host.controlPermission
     ) {
         permissions = FakePermissions(
             screenRecording: screenRecording, accessibility: accessibility)
@@ -104,14 +111,16 @@ struct SetupRig {
         let dependencies = SetupDependencies(
             permissions: permissions,
             settings: system,
+            asking: system,
             settingsWindows: finder,
             remoteLogin: system,
             memory: memory,
             relauncher: relauncher,
             window: window,
             helper: helper,
+            pointing: RowPointing(rows: rows, ring: ring, sleeper: ringSleeper),
             sleeper: sleeper,
-            host: Self.host(bundlePath: bundlePath),
+            host: Self.host(bundlePath: bundlePath, control: control),
             input: input,
             tool: ToolInstaller(
                 helper: helperPath, inspector: files, runner: runner, presenter: presenter)
@@ -129,15 +138,17 @@ struct SetupRig {
         window.presented.last?.page.current
     }
 
-    // The fixture Mac, with Sashwire.app at `bundlePath`.
-    private static func host(bundlePath: String) -> HostFacts {
+    // The fixture Mac, with Sashwire.app at `bundlePath` and the permission
+    // to control apps in the form `control`.
+    private static func host(bundlePath: String, control: ControlPermission) -> HostFacts {
         let host = Fixtures.host
         return HostFacts(
             userName: host.userName,
             localHostName: host.localHostName,
             homeDirectory: host.homeDirectory,
             bundlePath: bundlePath,
-            processID: host.processID
+            processID: host.processID,
+            controlPermission: control
         )
     }
 }

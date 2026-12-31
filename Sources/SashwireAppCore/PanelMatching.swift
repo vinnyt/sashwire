@@ -59,8 +59,21 @@ public struct PanelMatch: Equatable, Sendable {
         case sheet
     }
 
+    /// Which process draws the controls of a panel or sheet, and takes
+    /// their input.
+    public enum Host: Equatable, Sendable {
+        /// The app itself.
+        case app
+
+        /// The one macOS runs every app's Open and Save panels in.
+        case panelService
+    }
+
     /// Which it is.
     public let kind: Kind
+
+    /// Which process takes the input of the window with the focus.
+    public let host: Host
 
     /// Their frames in global points: the focused window first, then each
     /// window it hangs from, up to the panel, or up to but not including
@@ -73,9 +86,11 @@ public struct PanelMatch: Equatable, Sendable {
 
     /// `frames` of `kind`, numbered `windowIDs` in the same order; a
     /// number missing at the end is unknown, and one past the frames is
-    /// ignored.
-    public init(kind: Kind, frames: [Rect], windowIDs: [UInt32?] = []) {
+    /// ignored. A `.panel` is always the panel service's; a sheet is
+    /// `host`'s.
+    public init(kind: Kind, frames: [Rect], windowIDs: [UInt32?] = [], host: Host = .app) {
         self.kind = kind
+        self.host = kind == .panel ? .panelService : host
         self.frames = frames
         self.windowIDs = frames.indices.map { windowIDs.indices.contains($0) ? windowIDs[$0] : nil }
     }
@@ -226,19 +241,22 @@ public enum PanelMatching {
     ) -> PanelMatch? {
         var windows = [summary]
         var node = window
+        var host = PanelMatch.Host.app
         while windows.count <= maxChain {
             switch node.role() {
             case windowRole:
-                let identifier = node.identifier()
-                let isPanel = identifier.map(panelIdentifiers.contains) ?? false
-                return isPanel ? matched(.panel, windows) : nil
+                return isSystemPanel(node) ? matched(.panel, windows, host: .panelService) : nil
             case sheetRole:
+                // A Save sheet, or an alert hanging from one.
+                if isSystemPanel(node) {
+                    host = .panelService
+                }
                 guard let parent = node.parent(), let attached = parent.summary() else {
                     return nil
                 }
 
                 if isShared(attached, shared) {
-                    return matched(.sheet, windows)
+                    return matched(.sheet, windows, host: host)
                 }
                 windows.append(attached)
                 node = parent
@@ -249,15 +267,25 @@ public enum PanelMatching {
         return nil
     }
 
+    // Whether `window` is one of AppKit's Open and Save panels.
+    private static func isSystemPanel(_ window: some AXWindowNode) -> Bool {
+        window.identifier().map(panelIdentifiers.contains) ?? false
+    }
+
     // Whether `window` is the shared window, by `WindowMatching`'s raise
     // rule: the same number when known, else frame and title.
     private static func isShared(_ window: WindowSummary, _ shared: TargetWindow) -> Bool {
         WindowMatching.raiseTarget(target: shared, windows: .value([window])) != nil
     }
 
-    // The match of `kind` for `windows`, with their frames and numbers.
-    private static func matched(_ kind: PanelMatch.Kind, _ windows: [WindowSummary]) -> PanelMatch {
-        PanelMatch(kind: kind, frames: windows.map(\.frame), windowIDs: windows.map(\.windowID))
+    // The match of `kind` for `windows`, with their frames and numbers,
+    // whose input `host` takes.
+    private static func matched(
+        _ kind: PanelMatch.Kind, _ windows: [WindowSummary], host: PanelMatch.Host
+    ) -> PanelMatch {
+        PanelMatch(
+            kind: kind, frames: windows.map(\.frame), windowIDs: windows.map(\.windowID),
+            host: host)
     }
 
     // Whether `frame` and `other` are the same within

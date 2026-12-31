@@ -2,8 +2,9 @@ import CoreGraphics
 import SashwireAppCore
 import SashwireCore
 
-/// Posts planned input as CGEvents from a HID system state source to the
-/// HID event tap. Logs nothing: input never reaches a log.
+/// Posts planned input as CGEvents: from a HID system state source to the
+/// HID event tap, or to one app, its pointer events addressed to a window
+/// (`WindowEvent`). Logs nothing: input never reaches a log.
 public struct CGEventPoster: InputPosting {
     // Each modifier and the CGEvent flag that carries it.
     private static let flagMasks: [(modifier: Modifiers, mask: CGEventFlags)] = [
@@ -19,17 +20,41 @@ public struct CGEventPoster: InputPosting {
     // Scroll events carry the vertical and the horizontal wheel.
     private static let wheelCount: UInt32 = 2
 
-    /// A poster to the HID event tap.
+    /// A poster of events.
     public init() {}
 
     /// Posts `inputs` in order. An event CGEvent can't create is skipped.
-    public func post(_ inputs: [PostedInput]) {
+    public func post(_ inputs: [PostedInput], by route: InputRoute) {
         guard let source = CGEventSource(stateID: .hidSystemState) else {
             return
         }
 
         for input in inputs {
-            Self.event(for: input, source: source)?.post(tap: .cghidEventTap)
+            switch route {
+            case .stream:
+                Self.event(for: input, source: source)?.post(tap: .cghidEventTap)
+            case .app(let pid, let window):
+                Self.event(for: input, in: window, source: source)?.postToPid(pid)
+            }
+        }
+    }
+
+    // `input`'s event for the app that owns `window`; nil for a pointer
+    // event with no window, which no app would take.
+    private static func event(
+        for input: PostedInput, in window: ScreenWindow?, source: CGEventSource
+    ) -> CGEvent? {
+        guard let event = event(for: input, source: source) else {
+            return nil
+        }
+
+        switch input {
+        case .key:
+            return event
+        case .mouse(let mouse):
+            return window.flatMap { WindowEvent.event(event, at: mouse.point, in: $0) }
+        case .scroll(let scroll):
+            return window.flatMap { WindowEvent.event(event, at: scroll.point, in: $0) }
         }
     }
 
