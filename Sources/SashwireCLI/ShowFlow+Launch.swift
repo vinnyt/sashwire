@@ -3,9 +3,10 @@ import SashwireCore
 // The launch list in the pane, in place of the window list: the apps it
 // asks for, the launch it sends and the app's answers.
 //
-//     Launch… -> stop the ticker, a fresh list, draw, ask for the apps
+//     Launch… -> drop the pane's ticks, a fresh list, draw, ask for the
+//         apps
 //     appsReply -> list the apps          error -> the refusal
-//         refused for setup (permissionMissing) -> a ticker asks again
+//         refused for setup (permissionMissing) -> the pane asks again
 //         every WindowPicker.refreshInterval until the apps come
 //     Enter -> launch; the banner and the row read Starting…, but no
 //              launch while this pane's launch of that app waits: its
@@ -15,14 +16,16 @@ import SashwireCore
 //     Esc -> the window list, even while an app starts: that launch's
 //            answer is dropped when it comes, unless a fresh launch
 //            list is starting the app again
+//     Ctrl-C -> the pane closes, or in the last pane the run ends
+//            (ShowFlow+Panes); a launch's answer then finds no pane
 //
 // Each answer names the request it answers by id (`PickerRequests`,
 // ShowFlow+Replies), so nothing waits on a launch: while one starts, the
 // session sends as at any other time, a launch of another app included.
 extension ShowFlow {
-    /// Launch…: stops the window list's ticker, puts a fresh launch list
-    /// up, draws it and asks the app for the installed apps, while a launch
-    /// waits too. With an apps request already out, none is sent: that
+    /// Launch…: drops the window list's need of ticks (`stopTicker(_:)`),
+    /// puts a fresh launch list up, draws it and asks the app for the
+    /// installed apps, while a launch waits too. With an apps request already out, none is sent: that
     /// one's answer lists the apps here.
     func openLaunchList(_ state: inout ShowState) async throws(ShowEnd) {
         stopTicker(&state)
@@ -37,7 +40,8 @@ extension ShowFlow {
     /// or the same app's from another pane, but not while this pane's
     /// launch of it waits: that launch's answer shows its window
     /// (`ask(_:by:_:)`); prefix `?` opens the help over the list
-    /// (`openHelp(_:)`).
+    /// (`openHelp(_:)`); Ctrl-C closes the pane (`closePane(_:)`), which
+    /// in the last pane throws `.quit`.
     func launchStep(_ outcome: LaunchOutcome, _ state: inout ShowState)
         async throws(ShowEnd) -> PickStep
     {
@@ -46,6 +50,9 @@ extension ShowFlow {
             return .changed
         case .quit:
             throw .quit
+        case .leave:
+            try await closePane(&state)
+            return .closed
         case .help:
             try await openHelp(&state)
             return .drawn
@@ -88,7 +95,7 @@ extension ShowFlow {
     /// isn't a list request. A refused apps list replaces the launch
     /// list's rows with the app's message, unless none is up or an app
     /// starts in it. Refused for setup (`.permissionMissing`), the list
-    /// asks again on a ticker, as the window list does, until the apps
+    /// asks again on the ticker, as the window list does, until the apps
     /// come (`tickAsk(_:)`). A failed launch, a setup refusal among
     /// them, shows the message in the header and the list stays, when the
     /// launch list is starting the bundle that launch named; otherwise it

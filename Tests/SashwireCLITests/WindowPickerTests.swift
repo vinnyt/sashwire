@@ -35,7 +35,7 @@ struct WindowPickerTests {
         var picker = Self.listed()
 
         #expect(picker.page(terminalRows: Self.rows).footer == WindowPicker.quitFooter)
-        #expect(picker.handle(.back, terminalRows: Self.rows) == .quit)
+        #expect(picker.handle(.back, terminalRows: Self.rows) == .leave)
 
         let shown = Self.window(AppFixtures.safari, 0)
         picker.returnWindow = shown
@@ -58,7 +58,7 @@ struct WindowPickerTests {
         picker.listed([Self.notes])
         #expect(picker.returnWindow == nil)
         #expect(picker.page(terminalRows: Self.rows).footer == WindowPicker.quitFooter)
-        #expect(picker.handle(.back, terminalRows: Self.rows) == .quit)
+        #expect(picker.handle(.back, terminalRows: Self.rows) == .leave)
     }
 
     @Test("Enter shows the selected window")

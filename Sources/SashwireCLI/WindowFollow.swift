@@ -8,10 +8,11 @@ import SashwireCore
 /// wait of up to `limit`. The session asks for the list at once and every
 /// `interval`, one request at a time, and shows the first window of the
 /// same app (pid) that wasn't among its windows in the list the show
-/// started from. A list without the app counts as no new window yet:
-/// Sashwire.app lists only apps with a listable window, so an app between
-/// two windows looks the same as one that quit. Once `limit` has passed,
-/// the picker opens with `WindowPicker.closedNotice(_:)`.
+/// started from and that no other pane shows. A list without the app
+/// counts as no new window yet: Sashwire.app lists only apps with a
+/// listable window, so an app between two windows looks the same as one
+/// that quit. Once `limit` has passed, the picker opens with
+/// `WindowPicker.closedNotice(_:)`.
 ///
 ///     GitHub closed, showing Untitled
 ///
@@ -47,27 +48,29 @@ enum WindowFollow {
 
     /// The window to follow `closed` to in `apps`: the first window of its
     /// app, by pid, whose id wasn't among the app's windows when the show
-    /// started. Nil when there is none yet, the app missing from `apps`
-    /// included.
-    static func newWindow(after closed: ResolvedWindow, in apps: [AppEntry]) -> ResolvedWindow? {
+    /// started, nor in `skipping`, the windows other panes show. Nil when
+    /// there is none yet, the app missing from `apps` included.
+    static func newWindow(
+        after closed: ResolvedWindow, in apps: [AppEntry], skipping: Set<UInt32> = []
+    ) -> ResolvedWindow? {
         guard let app = apps.first(where: { $0.pid == closed.app.pid }) else {
             return nil
         }
 
-        let started = Set(closed.app.windows.map(\.id))
-        return app.windows.first { !started.contains($0.id) }.map {
+        let passed = Set(closed.app.windows.map(\.id)).union(skipping)
+        return app.windows.first { !passed.contains($0.id) }.map {
             ResolvedWindow(app: app, window: $0)
         }
     }
 
-    /// Whether the wait is over at the follow ticker's `ticks`-th tick.
+    /// Whether the wait is over at the follow's `ticks`-th tick.
     static func waitEnds(atTick ticks: Int) -> Bool {
         interval * ticks >= limit
     }
 
     /// Whether the follow notice ends at the `ticks`-th hint tick after the
-    /// followed window's first frame. The hint's ticker keeps its own pace,
-    /// so the first tick may come at once: by the n-th, at least n − 1
+    /// followed window's first frame. The pane's hint ticks keep their own
+    /// pace, so the first may come at once: by the n-th, at least n − 1
     /// hint intervals have passed.
     static func noticeEnds(atTick ticks: Int) -> Bool {
         ShownWindow.hintInterval * (ticks - 1) >= noticeTime
@@ -84,12 +87,12 @@ enum WindowFollow {
 /// (`WindowFollow`); a show with neither has none.
 enum FollowStage: Equatable, Sendable {
     /// The window closed after its first frame, and the session waits for
-    /// the app's new window. `ticks` counts the follow ticker's ticks since
+    /// the app's new window. `ticks` counts the follow's ticks since
     /// the close.
     case waiting(ticks: Int)
 
-    /// The window was followed to, or refused input: its title row reads
-    /// `notice` until it ends. `ticks` counts the hint's ticks since the window's first
-    /// frame, or since the refusal.
+    /// The window was followed to: its title row reads `notice` until it
+    /// ends. `ticks` counts the hint's ticks since the window's first
+    /// frame.
     case followed(notice: String, ticks: Int)
 }

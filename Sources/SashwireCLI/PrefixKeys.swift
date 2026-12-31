@@ -1,5 +1,22 @@
 import SashwireCore
 
+/// What a pane key does after the prefix, with splits on.
+enum PaneCommand: Equatable, Sendable {
+    /// An arrow: focus moves to the pane bordering the focused one on
+    /// that side, if there is one.
+    case focus(Direction)
+
+    /// `o`: focus moves to the next pane in reading order.
+    case focusNext
+
+    /// `|` or `-`: the focused pane splits that way, right or below, and
+    /// the new pane takes focus, if there is room.
+    case split(SplitAxis)
+
+    /// `x`: the focused pane closes; in the last pane the run ends.
+    case close
+}
+
 /// What the prefix makes of a key.
 enum PrefixDecision: Equatable {
     /// Not the prefix's: the key goes to the window as it is.
@@ -23,6 +40,9 @@ enum PrefixDecision: Equatable {
     /// The prefix, then another key: that key goes to the window with
     /// Command, without its text.
     case sendWithCommand
+
+    /// With splits on, a pane key: nothing is sent.
+    case pane(PaneCommand)
 }
 
 /// The prefix, Ctrl-], and the key after it. There is no timeout: once
@@ -35,6 +55,12 @@ enum PrefixDecision: Equatable {
 ///                        --Ctrl-]-----------------> send Ctrl-]
 ///                        --reserved key or arrow--> nothing
 ///                        --any other key----------> the key + Command
+///
+/// With splits on (`SplitsSwitch`):
+///                        --arrow------------------> focus that way
+///                        --o----------------------> focus the next pane
+///                        --| or - ----------------> split right or below
+///                        --x----------------------> close the pane
 ///
 /// With legacy keys a capital letter is matched as its lowercase: W as w.
 /// ```
@@ -49,8 +75,11 @@ enum PrefixDecision: Equatable {
 /// report the two apart, so Shift-W is Cmd-Shift-W.
 struct PrefixKeys {
     /// Characters kept for later bindings (splits, the menu). After the
-    /// prefix they do nothing yet, so adding those bindings never changes
-    /// what a key does. The arrows are kept too.
+    /// prefix they do nothing until bound, so adding those bindings never
+    /// changes what a key does. The arrows are kept too. With splits off,
+    /// as in every release build, none acts, as in 1.0; with splits on,
+    /// `|`, `-`, `o`, `x` and the arrows act (`paneCharacters`, `arrows`),
+    /// and `m` still does nothing.
     static let reserved: Set<Character> = ["|", "-", "o", "m", "x"]
 
     /// Ctrl-], which arms the prefix, as `.sendPrefix` sends it.
@@ -67,9 +96,16 @@ struct PrefixKeys {
     /// Modifiers that make `q` a command rather than quit.
     private static let commandModifiers: KeyModifiers = [.control, .alt, .superKey]
 
-    /// The arrows, which do nothing after the prefix without modifiers.
-    private static let arrows: [TerminalKey] = [
-        .named(.left), .named(.right), .named(.up), .named(.down),
+    /// The reserved characters that act with splits on, and what each
+    /// does after the prefix.
+    private static let paneCharacters: [Character: PaneCommand] = [
+        "|": .split(.right), "-": .split(.below), "o": .focusNext, "x": .close,
+    ]
+
+    /// The arrows and the way each moves focus after the prefix, without
+    /// modifiers, with splits on; with splits off they do nothing.
+    private static let arrows: [NamedKey: Direction] = [
+        .left: .left, .right: .right, .up: .up, .down: .down,
     ]
 
     /// Whether Ctrl-] came and the next key hasn't yet.
@@ -78,10 +114,15 @@ struct PrefixKeys {
     /// How the terminal reports keys.
     private let keyboard: KeyboardProtocol
 
-    /// A prefix that isn't armed, reading keys in `keyboard`'s protocol.
-    init(keyboard: KeyboardProtocol) {
+    /// Whether the pane keys act.
+    private let splits: SplitsSwitch
+
+    /// A prefix that isn't armed, reading keys in `keyboard`'s protocol,
+    /// with the pane keys acting only when `splits` is on.
+    init(keyboard: KeyboardProtocol, splits: SplitsSwitch = .off) {
         isArmed = false
         self.keyboard = keyboard
+        self.splits = splits
     }
 
     /// What `press` does, given the keys before it.
@@ -154,12 +195,31 @@ struct PrefixKeys {
             return decision
         }
         if let character, Self.reserved.contains(character) {
-            return .swallow
+            return paneKey(Self.paneCharacters[character])
         }
-        if Self.arrows.contains(press.key), held.isEmpty {
-            return .swallow
+        if let direction = Self.arrow(press.key), held.isEmpty {
+            return paneKey(.focus(direction))
         }
         return .sendWithCommand
+    }
+
+    /// What a reserved key or an arrow does: `command`, with splits on;
+    /// nothing with splits off, or for a key not yet bound.
+    private func paneKey(_ command: PaneCommand?) -> PrefixDecision {
+        guard splits == .on, let command else {
+            return .swallow
+        }
+
+        return .pane(command)
+    }
+
+    /// The way the arrow `key` points; nil for a key that isn't an arrow.
+    private static func arrow(_ key: TerminalKey) -> Direction? {
+        guard case .named(let name) = key else {
+            return nil
+        }
+
+        return arrows[name]
     }
 
     /// The character the bindings match for `press`: the character it

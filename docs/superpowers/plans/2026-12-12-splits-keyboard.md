@@ -2126,6 +2126,17 @@ git commit -m "feat: list the pane keys in the help"
      pane.
   9. Release check: with a release build, `SASHWIRE_DEV_SPLITS=1
      sashwire` and prefix `|` do nothing, as in 1.1.
+  10. Note what the whole-branch review left open:
+      - **Pixel padding:** with two panes, in Ghostty's pixel mouse
+        mode, a click in the terminal's padding beside the outermost
+        pane is dropped; one pane takes it. Note whether that matters.
+      - **Legacy held keys:** in a terminal without the Kitty keyboard
+        protocol, holding Esc or Ctrl-C in a picker may close pane after
+        pane, since each repeat is a press. Note how far it goes.
+      - **● width:** in a terminal set to draw ambiguous-width
+        characters wide, the focused title row's ● may push one cell
+        into the divider. Note whether that's visible (owner question 8,
+        increment 5).
 
 ## Triage
 
@@ -2189,4 +2200,8 @@ git commit -m "feat: list the pane keys in the help"
     pane is unchanged.
 - **Increment 6:** the app leaves other panes' windows out of each
   capture.
-- **Increments 3–6:** the last removes `SplitsSwitch`.
+- **Increments 3–6:**
+  - The last removes `SplitsSwitch`.
+  - Before the last increment removes `SplitsSwitch`: stop a held Esc
+    or Ctrl-C in a legacy terminal from closing pane after pane
+    (Task 13's ruling).

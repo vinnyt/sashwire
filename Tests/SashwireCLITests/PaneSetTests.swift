@@ -188,4 +188,48 @@ struct PaneSetTests {
         #expect(panes.framing(7) == PaneID(framing))
         #expect(panes.framedWindows == [7])
     }
+
+    // What pane 1 does with window 7, which pane 2 asks about.
+    enum Premise: CaseIterable, Sendable {
+        // Keeps showing it, with its frames.
+        case keeps
+
+        // Lets it go, back in its picker.
+        case letsGo
+
+        // Waits for the app's new window since 7 closed.
+        case waits
+
+        // Shows another window in its place.
+        case showsAnother
+
+        // Closes, still showing it.
+        case closes
+    }
+
+    @Test(
+        "a question goes once the pane it names no longer has the window's frames",
+        arguments: Premise.allCases)
+    func dropsStale(_ premise: Premise) {
+        let first: ShownWindow? =
+            switch premise {
+            case .keeps, .closes: Self.shown(7)
+            case .letsGo: nil
+            case .waits: Self.shown(7, follow: .waiting(ticks: 0))
+            case .showsAnother: Self.shown(42)
+            }
+        var panes = Self.two(first, nil)
+        let question = SameWindowQuestion(window: Self.shown(7).window, other: ShowPane.firstID)
+        _ = panes.act(on: PaneID(2))
+        panes.current.question = question
+        if premise == .closes {
+            _ = panes.remove(ShowPane.firstID)
+        }
+        let drops = premise != .keeps
+
+        let dropped = panes.dropStaleQuestions()
+
+        #expect(dropped == (drops ? [PaneID(2)] : []))
+        #expect(panes.pane(PaneID(2))?.question == (drops ? nil : question))
+    }
 }

@@ -14,6 +14,9 @@ enum ForwardAction: Equatable {
     /// Open the key help: prefix `?`.
     case help
 
+    /// With splits on, a pane key: prefix `|`, `-`, `o`, `x` or an arrow.
+    case pane(PaneCommand)
+
     /// `actions` with each run of adjacent scrolls for one window, at one
     /// position, with the same modifiers, summed into one scroll, clamped
     /// to `Int16`. A trackpad sends dozens of wheel reports per gesture.
@@ -88,7 +91,7 @@ extension ForwardAction {
 }
 
 /// Turns what the terminal sends into input events for the shown window,
-/// and finds prefix `q`, `w` and `?`.
+/// and finds prefix `q`, `w` and `?`, and the pane keys with splits on.
 ///
 /// Keys go through the prefix (`PrefixKeys`) and `KeyTranslation`, mouse
 /// reports through `PointerMapping`. It remembers which keys and buttons it
@@ -106,9 +109,9 @@ struct InputForwarder {
     private var paste: PasteTyping
 
     /// A forwarder for window `windowID`, reading keys in `keyboard`'s
-    /// protocol.
-    init(windowID: UInt32, keyboard: KeyboardProtocol) {
-        keys = KeyForwarding(windowID: windowID, keyboard: keyboard)
+    /// protocol, with the pane keys acting only when `splits` is on.
+    init(windowID: UInt32, keyboard: KeyboardProtocol, splits: SplitsSwitch = .off) {
+        keys = KeyForwarding(windowID: windowID, keyboard: keyboard, splits: splits)
         mouse = MouseForwarding(windowID: windowID)
         paste = PasteTyping(windowID: windowID)
     }
