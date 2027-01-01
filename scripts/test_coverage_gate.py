@@ -1,5 +1,7 @@
 """Tests for coverage_gate.py. Run: python3 -I -m unittest discover -s scripts"""
 
+import contextlib
+import io
 import json
 import tempfile
 import unittest
@@ -90,9 +92,11 @@ class MainTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "report.json"
             path.write_text(json.dumps(data))
-            return coverage_gate.main(
-                ["--report", str(path), "--threshold", str(threshold), "--module", "SashwireCLI"]
-            )
+            # The gate prints its verdict; keep that out of the test run.
+            with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+                return coverage_gate.main(
+                    ["--report", str(path), "--threshold", str(threshold), "--module", "SashwireCLI"]
+                )
 
     def test_main_returns_zero_when_coverage_is_enough(self):
         data = report((f"{ROOT}/Sources/SashwireCLI/A.swift", 10, 10))
